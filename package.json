@@ -1,6 +1,6 @@
 {
   "name": "qavvi-agent-kit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Qavvi service discovery, quotes, calls and provider publishing for agents.",
   "type": "module",

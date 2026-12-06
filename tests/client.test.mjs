@@ -21,10 +21,10 @@ test('402 is returned without signing or retrying', async () => {
   const client = createClient({ fetchImpl: async (_url, options) => {
     calls++;
     assert.equal(options.headers['PAYMENT-SIGNATURE'], undefined);
-    assert.deepEqual(JSON.parse(options.body), { input: { city: 'LA' }, method: 'POST' });
+    assert.deepEqual(JSON.parse(options.body), { input: { city: 'LA' }, method: 'POST',reviewToken:'review',approved:true });
     return Response.json({ error: 'Payment required' }, { status: 402, headers: { 'payment-required': 'challenge' } });
   }});
-  const result = await client.call('weather', { city: 'LA' });
+  const result = await client.call('weather', { city: 'LA' },'POST',{reviewToken:'review',approved:true});
   assert.equal(result.automaticallyPaid, false);
   assert.equal(result.challenge, 'challenge');
   assert.equal(calls, 1);
@@ -36,6 +36,12 @@ test('HTML error does not cause an opaque JSON parsing error', async () => {
 test('provider errors do not leak response contents or retry', async () => {
   let calls = 0;
   const client = createClient({ fetchImpl: async () => { calls++; return Response.json({ secret: 'sensitive' }, { status: 500 }); } });
-  await assert.rejects(client.call('id', {}), { message: 'Gateway request failed (HTTP 500).' });
+  await assert.rejects(client.call('id', {},'POST',{reviewToken:'review',approved:true}), { message: 'Gateway request failed (HTTP 500).' });
   assert.equal(calls, 1);
+});
+
+test('low-level calls require a review and explicit approval before network access',()=>{
+ let calls=0;const client=createClient({fetchImpl:async()=>{calls++;return Response.json({});}});
+ assert.throws(()=>client.call('scope',{}),/explicitly approve/);
+ assert.throws(()=>client.call('scope',{},'POST',{reviewToken:'review',approved:false}),/explicitly approve/);assert.equal(calls,0);
 });

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-06
+
+- Bind reviewed requests to gateway-issued tokens; stop when input, method or service configuration changes.
+- Remove the local MCP direct-call bypass. Keep explicit approval and single-use session execution.
+- Add CLI prepare/save/review/approve flow and require review tokens in the low-level client.
+- Document the client-approval, replay, provider-trust and separate-payment boundaries.
+
+Breaking: direct calls now require review. See docs/reviewed-calls.md for migration.
+
 ## 0.2.0 — 2026-11-05
 
 - Add schema validation, expiring review plans, quote-change detection and single-use execution.

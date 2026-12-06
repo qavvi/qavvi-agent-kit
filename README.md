@@ -3,12 +3,12 @@
 </p>
 
 <h1 align="center">Qavvi Agent Kit</h1>
-<p align="center"><strong>Connect your agent to service discovery, quotes, and execution through Qavvi.</strong></p>
-<p align="center">Find a supported service, inspect its inputs, and review the price before making a call.</p>
+<p align="center"><strong>Your agent. Your say.</strong></p>
+<p align="center">Review the destination, exact input, and listed cost before your agent calls a service. Changed details require a fresh review.</p>
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.2.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.2.0" />
+  <img src="https://img.shields.io/badge/version-0.3.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.3.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
 </p>
@@ -26,8 +26,8 @@
 ## How it works
 
 1. **Discover.** Search Qavvi and inspect a service's supported connection and inputs.
-2. **Review.** Request a quote and check the payment requirements.
-3. **Call.** Send the input through the gateway and receive the provider's response.
+2. **Prepare and review.** Inspect the exact input, destination, listed price, and publisher-signature status without calling the provider.
+3. **Approve and execute.** The kit consumes the plan once, and the gateway checks that the reviewed request and configuration still match. Payments require separate authorization.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg" />
@@ -61,7 +61,7 @@ Add the local bridge to an MCP client that supports `mcpServers`:
 
 Replace the path with your checkout location, then reconnect your client. Start with:
 
-> Search Qavvi for research services. Inspect a matching service and show me its quote before calling it.
+> Prepare a GitHub project research request for qavvi/qavvi-agent-kit. Show me where the input will go and its cost. Wait for my approval before executing.
 
 [Client setup, including Codex](docs/client-setup/README.md)
 
@@ -70,11 +70,14 @@ Replace the path with your checkout location, then reconnect your client. Start 
 ```sh
 node bin/qavvi.mjs search research
 node bin/qavvi.mjs quote SERVICE_ID
+node bin/qavvi.mjs prepare SERVICE_ID input.json --out review.json
+# Read review.json before approving.
+node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approve
 ```
 
 [Runnable discovery and quote examples](examples/README.md)
 
-## Six tools, one local bridge
+## Five tools, one local bridge
 
 | Tool | What your agent can do |
 | --- | --- |
@@ -83,14 +86,14 @@ node bin/qavvi.mjs quote SERVICE_ID
 | `quote_service` | Request pricing and payment requirements |
 | `prepare_service_call` | Validate input and prepare a short-lived request for review |
 | `execute_service_call` | Execute an approved plan once after rechecking its quote |
-| `call_service` | Run a supported service or receive its payment challenge |
 
-The CLI also supports provider configuration publishing and updates, plus local **ML-DSA-65 manifest signing and verification**. These are separate from the six MCP tools.
+The CLI also supports provider configuration publishing and updates, plus local **ML-DSA-65 manifest signing and verification**. These are separate from the five MCP tools.
 
 Use the [reviewed-call workflow](docs/reviewed-calls.md) to validate and approve requests before execution. It is available through MCP and the JavaScript API.
 
 ## Boundaries you can inspect
 
+- **Bound requests.** The gateway requires a signed review token for the exact request. The local bridge exposes no direct-call bypass. Keep your MCP client’s tool approval enabled; an approval flag alone does not prove human consent.
 - **Explicit payments.** No automatic wallet signing, spending, or paid retries. The CLI can pass a payment payload authorized externally.
 - **Separate infrastructure.** The registry, hosted gateway, database, and treasury belong to the website project. This kit never receives the platform treasury key.
 - **Untrusted results.** Provider responses should be treated as external data, not instructions.

@@ -28,17 +28,23 @@ export function createWorkflow({ client = createClient(), now = Date.now, ttlMs 
     }
   }
   return {
-    async prepare(serviceId, input, method = 'POST') {
+    async prepare(serviceId, input, method) {
       const copiedInput = JSON.parse(JSON.stringify(input));
       const quote = await client.quote(serviceId);
+      method ||= quote.method || 'POST';
       validate(quote, serviceId, copiedInput, method);
       prune();
       if (plans.size >= maxPlans) throw new Error('Too many pending calls. Execute, discard, or wait for existing plans to expire.');
       const planId = randomUUID();
-      const expiresAt = now() + ttlMs;
+      const reviewed = await client.prepare(serviceId, copiedInput, method);
+      if (!reviewed?.reviewToken || reviewed.serviceId !== serviceId || reviewed.method !== method || fingerprint(reviewed.input) !== fingerprint(copiedInput) || fingerprint(reviewed.quote) !== fingerprint(quote)) throw new Error('Prepared request does not match the input and quote. Review again.');
+      prune();
+      if (plans.size >= maxPlans) throw new Error('Too many pending calls. Discard a plan before preparing another.');
+      const expiresAt = Math.min(now() + ttlMs, Date.parse(reviewed.expiresAt));
+      if (!Number.isFinite(expiresAt) || expiresAt <= now()) throw new Error('Server review expired. Prepare a new call.');
       const copy = JSON.parse(JSON.stringify(quote));
-      plans.set(planId, { serviceId, input: copiedInput, method, expiresAt, quoteHash: fingerprint(copy) });
-      return { planId, serviceId, input: JSON.parse(JSON.stringify(copiedInput)), method, quote: copy,
+      plans.set(planId, { serviceId, input: copiedInput, method, expiresAt, quoteHash: fingerprint(copy), reviewToken: reviewed.reviewToken });
+      return { planId, serviceId, input: JSON.parse(JSON.stringify(copiedInput)), method, quote: copy, destination: reviewed.destination, identity: reviewed.identity, reviewId: reviewed.reviewId,
         expiresAt: new Date(expiresAt).toISOString(), requiresApproval: true,
         note: 'Review before execution. This is not a price lock or payment authorization. Provider-defined pricing requires a live payment challenge.' };
     },
@@ -54,7 +60,7 @@ export function createWorkflow({ client = createClient(), now = Date.now, ttlMs 
       if (fingerprint(quote) !== plan.quoteHash) throw new Error('Service quote changed. Prepare and review a new call.');
       if (plan.expiresAt <= now()) throw new Error('Plan expired during review. Prepare a new call.');
       const started = now();
-      const result = await client.call(plan.serviceId, plan.input, plan.method);
+      const result = await client.call(plan.serviceId, plan.input, plan.method, { reviewToken: plan.reviewToken, approved: true });
       return { receipt: { id: planId, serviceId: plan.serviceId, method: plan.method,
         status: result?.paymentRequired === true ? 'payment_required' : 'response_received',
         completedAt: new Date(now()).toISOString(), durationMs: Math.max(0, now() - started),

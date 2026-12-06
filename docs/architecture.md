@@ -2,18 +2,19 @@
 
 The local kit contains the CLI, service-manifest signing utilities, reusable HTTP client and stdio MCP bridge. The website repository contains the hosted registry, gateway, provider workspace, database and treasury operations.
 
-Both browser and kit consume the hosted discovery, inspection, quote and call API. The kit does not duplicate the service catalogue. HTTP requests reject redirects and time out after 45 seconds; a timeout never implies an action can safely be retried.
+Both browser and kit consume the hosted discovery, inspection, quote, prepare and call API. The kit does not duplicate the service catalogue. HTTP requests reject redirects and time out after 45 seconds; a timeout never implies an action can safely be retried.
 
 ## Implemented
 
-- Local stdio MCP discovery, inspection, quote and execution tools.
+- Local stdio MCP discovery, inspection, quote, preparation and approved execution tools.
+- Server-bound request reviews and single-use session plans; changed or expired reviews are rejected.
 - Structured handling of non-JSON gateway errors and HTTP 402 challenges.
 - CLI publishing with an owner session token and optional externally authorized payment payloads.
 - Local ML-DSA-65 service-manifest signatures.
 
 ## Still to build
 
-Local wallet signing, payment review bound to exact request and recipient, a durable receipt ledger, reconciliation and bounded spending policies. No automatic payment negotiation, refunds or Private Mode are claimed.
+Local wallet signing, durable cross-process replay prevention, a receipt ledger, payment reconciliation and bounded spending policies. Request review binds the listed price and recipient, but does not authorize payment. No automatic payment negotiation, refunds or Private Mode are claimed.
 
 ## Source and history
 

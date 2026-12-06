@@ -4,7 +4,7 @@ import { createWorkflow } from '../src/workflow.mjs';
 const quote = () => ({id:'scope',callable:true,price:'0',input_schema:{type:'object',properties:{input:{type:'string',minLength:3}},required:['input'],additionalProperties:false}});
 function setup(options={}) {
  let calls=0, current=quote();
- const client={quote:async()=>current,call:async(_id,input)=>{calls++;return {output:input};}};
+ const client={quote:async()=>current,prepare:async(serviceId,input,method)=>({serviceId,input,method,quote:current,reviewToken:'bound-token',expiresAt:new Date(8640000000000000).toISOString()}),call:async(_id,input)=>{calls++;return {output:input};}};
  return {workflow:createWorkflow({client,...options}),client,setQuote:q=>current=q,count:()=>calls};
 }
 test('prepare validates input without dispatching; execution needs approval',async()=>{
@@ -51,4 +51,16 @@ test('plan capacity, disposal and expiry cleanup bound session memory',async()=>
  let time=0;const t=setup({maxPlans:1,ttlMs:100,now:()=>time});const p=await t.workflow.prepare('scope',{input:'abc'});
  await assert.rejects(t.workflow.prepare('scope',{input:'abc'}),/Too many/);assert.equal(t.workflow.discard(p.planId),true);
  await t.workflow.prepare('scope',{input:'abc'});time=101;await t.workflow.prepare('scope',{input:'abc'});
+});
+
+test('server review mismatches and missing tokens block plan creation',async()=>{
+ for(const patch of [{reviewToken:null},{input:{input:'changed'}},{method:'GET'},{quote:{...quote(),price:'10'}}]){
+  const t=setup();const prepare=t.client.prepare;t.client.prepare=async(...args)=>({...await prepare(...args),...patch});
+  await assert.rejects(t.workflow.prepare('scope',{input:'abc'}),/does not match/);assert.equal(t.count(),0);
+ }
+});
+test('execution passes the server token and explicit approval without regenerating a review',async()=>{
+ const t=setup();let preparations=0;const prepare=t.client.prepare;t.client.prepare=async(...args)=>{preparations++;return prepare(...args);};
+ t.client.call=async(id,input,method,approval)=>{assert.equal(approval.reviewToken,'bound-token');assert.equal(approval.approved,true);return{};};
+ const p=await t.workflow.prepare('scope',{input:'abc'});await t.workflow.execute(p.planId,{approved:true});assert.equal(preparations,1);
 });
