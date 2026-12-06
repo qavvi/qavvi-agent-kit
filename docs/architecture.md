@@ -7,14 +7,14 @@ Both browser and kit consume the hosted discovery, inspection, quote, prepare an
 ## Implemented
 
 - Local stdio MCP discovery, inspection, quote, preparation and approved execution tools.
-- Server-bound request reviews and single-use session plans; changed or expired reviews are rejected.
+- Durable, single-use gateway reviews and local plans; changed, reused, cancelled or expired reviews are rejected.
 - Structured handling of non-JSON gateway errors and HTTP 402 challenges.
 - CLI publishing with an owner session token and optional externally authorized payment payloads.
 - Local ML-DSA-65 service-manifest signatures.
 
 ## Still to build
 
-Local wallet signing, durable cross-process replay prevention, a receipt ledger, payment reconciliation and bounded spending policies. Request review binds the listed price and recipient, but does not authorize payment. No automatic payment negotiation, refunds or Private Mode are claimed.
+Local wallet signing, independent payment reconciliation and bounded spending policies. The gateway stores review state, payment digests and outcome metadata, without retaining request or response bodies. Wallet-authorized checkout binds the payment to one request; the kit does not create wallet signatures. No automatic payment negotiation, refunds or Private Mode are claimed.
 
 ## Source and history
 

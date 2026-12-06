@@ -49,6 +49,13 @@ export function createWorkflow({ client = createClient(), now = Date.now, ttlMs 
         note: 'Review before execution. This is not a price lock or payment authorization. Provider-defined pricing requires a live payment challenge.' };
     },
     discard(planId) { return plans.delete(planId); },
+    async cancel(planId) {
+      const plan = plans.get(planId);
+      if (!plan) throw new Error('Unknown or already used plan.');
+      const result = await client.revoke(plan.reviewToken);
+      plans.delete(planId);
+      return result;
+    },
     async execute(planId, { approved = false } = {}) {
       if (approved !== true) throw new Error('Explicit approval is required before execution.');
       const plan = plans.get(planId);

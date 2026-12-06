@@ -6,7 +6,7 @@ import { createServer } from '../src/mcp.mjs';
 
 test('MCP exposes only the reviewed execution path',async()=>{
  let invoked=0;const server=createServer({call:async()=>{invoked++;}});const client=new Client({name:'test',version:'1'});const[a,b]=InMemoryTransport.createLinkedPair();
- try{await server.connect(a);await client.connect(b);const{tools}=await client.listTools();assert.equal(tools.length,5);assert.equal(tools.some(t=>t.name==='call_service'),false);assert.equal(tools.find(t=>t.name==='execute_service_call').annotations.readOnlyHint,false);const old=await client.callTool({name:'call_service',arguments:{serviceId:'scope',input:{}}});assert.equal(old.isError,true);assert.equal(invoked,0);}
+ try{await server.connect(a);await client.connect(b);const{tools}=await client.listTools();assert.equal(tools.length,6);assert.equal(tools.some(t=>t.name==='call_service'),false);assert.equal(tools.find(t=>t.name==='execute_service_call').annotations.readOnlyHint,false);const old=await client.callTool({name:'call_service',arguments:{serviceId:'scope',input:{}}});assert.equal(old.isError,true);assert.equal(invoked,0);}
  finally{await client.close();await server.close();}
 });
 

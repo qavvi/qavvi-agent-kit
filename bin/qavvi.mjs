@@ -26,12 +26,32 @@ try{
  case 'discover':await request('/api/v1/services?scope=all&q='+encodeURIComponent(args.join(' ')));break;
  case 'quote':await request(`/api/v1/services/${encodeURIComponent(args[0])}/quote`);break;
  case 'prepare':{const input=await jsonFile(args[1]);const method=args.includes('--method')?args[args.indexOf('--method')+1]:undefined;const review=await request(`/api/v1/services/${encodeURIComponent(args[0])}/prepare`,{method:'POST',body:{input,...(method?{method}:{})}});const out=args.indexOf('--out');if(out>=0&&!process.exitCode)await writeFile(args[out+1],JSON.stringify(review,null,2),{flag:'wx',mode:0o600});break;}
- case 'call':{if(!args.includes('--approve'))throw new Error('Review the prepared request, then pass --approve and --review-file.');const reviewIndex=args.indexOf('--review-file');if(reviewIndex<0)throw new Error('Prepare a review first with prepare <id> <input.json> --out review.json.');const review=await jsonFile(args[reviewIndex+1]);if(review.serviceId!==args[0])throw new Error('Review belongs to another service.');const input=await jsonFile(args[1]);const i=args.indexOf('--payment-file');const payment=i>=0?(await readFile(args[i+1],'utf8')).trim():undefined;await request(`/api/v1/services/${encodeURIComponent(args[0])}/call`,{method:'POST',body:{input,method:args.includes('--method')?args[args.indexOf('--method')+1]:review.method,reviewToken:review.reviewToken,approved:true},payment});break;}
+ case 'call': {
+  if(!args.includes('--approve'))throw new Error('Review the prepared request, then pass --approve and --review-file.');
+  const option=name=>{const i=args.indexOf(name);return i<0?undefined:args[i+1];};
+  const review=await jsonFile(option('--review-file'));
+  if(review.serviceId!==args[0])throw new Error('Review belongs to another service.');
+  if(Date.parse(review.expiresAt)<=Date.now())throw new Error('Review expired. Prepare a new request.');
+  const input=await jsonFile(args[1]);
+  const paymentFile=option('--payment-file');
+  const payment=paymentFile?(await readFile(paymentFile,'utf8')).trim():undefined;
+  let checkoutAuthorization;
+  if(payment){
+   if(!review.singleUse||!review.payment)throw new Error('Use the payment review returned by the 402 response.');
+   checkoutAuthorization=await jsonFile(option('--authorization-file'));
+   if(!checkoutAuthorization.wallet||!checkoutAuthorization.signature)throw new Error('Checkout authorization needs wallet and base64 signature.');
+  }
+  const data=await request(`/api/v1/services/${encodeURIComponent(args[0])}/call`,{method:'POST',body:{input,method:option('--method')||review.method,reviewToken:review.reviewToken,approved:true,...(checkoutAuthorization?{checkoutAuthorization}:{})},payment});
+  if(data.review?.payment&&option('--out-payment-review'))await writeFile(option('--out-payment-review'),JSON.stringify(data.review,null,2),{flag:'wx',mode:0o600});
+  break;
+ }
+ case 'cancel': {const review=await jsonFile(args[0]);await request('/api/v1/reviews/revoke',{method:'POST',body:{reviewToken:review.reviewToken}});break;}
+ case 'status': {const review=await jsonFile(args[0]);await request('/api/v1/reviews/status',{method:'POST',body:{reviewToken:review.reviewToken}});break;}
  case 'publish':await request('/api/v1/services',{method:'POST',auth:true,body:await jsonFile(args[0])});break;
  case 'update':await request(`/api/v1/services/${encodeURIComponent(args[0])}`,{method:'PUT',auth:true,body:await jsonFile(args[1])});break;
  case 'test':await request(`/api/v1/services/${encodeURIComponent(args[0])}/test`,{method:'POST',auth:true,body:{input:await jsonFile(args[1])}});break;
  case 'mine':await request('/api/v1/mine',{auth:true});break;
  case 'init':{const target=args[0]||'qavvi-service.json';await writeFile(target,JSON.stringify({name:'My service',symbol:'SERVICE',description:'Describe what your service returns.',kind:'API',endpoint:'https://your-domain.example/api/run',docs_url:'https://your-domain.example/docs',method:'POST',price:'0.01',payout_wallet:'YOUR_SOLANA_PUBLIC_ADDRESS',published:false,input_schema:{type:'object',properties:{input:{type:'string'}},required:['input'],additionalProperties:false}},null,2)+'\n',{flag:'wx',mode:0o600});console.log(`Created ${target}. Replace the example endpoint and wallet before publishing.`);break;}
- default:console.log(`Qavvi CLI (Node 22+)\n\n  mcp                     Start local stdio MCP server\n  init [file.json]         Create a service configuration\n  search [query]           Find callable services\n  discover [query]         Include discovery-only listings\n  quote <id>              Inspect price and schema\n  prepare <id> <input.json> --out review.json  Save a request for review\n  call <id> <input.json> --review-file review.json --approve  Execute reviewed request (does not auto-pay)\n    --payment-file <file>  Supply an x402 payment payload\n    --method GET|POST     Native provider method (default POST)\n  publish <service.json>  Create a service (QAVVI_ACCESS_TOKEN required)\n  update <id> <file.json> Update a service\n  test <id> <input.json>  Send a real owner test to the provider\n  mine                    List your services\n  identity-init [keyfile] Create a local ML-DSA-65 key\n  sign <service> <key> [output] Sign a service configuration\n  verify <id> [fingerprint] Verify a signed configuration\n\nDownload: https://qavvi.xyz/qavvi.mjs\nDocs: https://qavvi.xyz/docs\nNever share your account token or commit it to a repository.`);
+ default:console.log(`Qavvi CLI (Node 22+)\n\n  mcp                     Start local stdio MCP server\n  init [file.json]         Create a service configuration\n  search [query]           Find callable services\n  discover [query]         Include discovery-only listings\n  quote <id>              Inspect price and schema\n  prepare <id> <input.json> --out review.json  Save a request for review\n  call <id> <input.json> --review-file review.json --approve  Execute reviewed request (does not auto-pay)\n    --out-payment-review <file> Save the new review from an HTTP 402 response\n    --payment-file <file> --authorization-file <file>  Submit both externally signed authorizations\n    --method GET|POST     Native provider method (default POST)\n  cancel <review.json>   Revoke a pending review\n  status <review.json>   Check the recorded checkout outcome\n  publish <service.json>  Create a service (QAVVI_ACCESS_TOKEN required)\n  update <id> <file.json> Update a service\n  test <id> <input.json>  Send a real owner test to the provider\n  mine                    List your services\n  identity-init [keyfile] Create a local ML-DSA-65 key\n  sign <service> <key> [output] Sign a service configuration\n  verify <id> [fingerprint] Verify a signed configuration\n\nDownload: https://qavvi.xyz/qavvi.mjs\nDocs: https://qavvi.xyz/docs\nNever share your account token or commit it to a repository.`);
  }
 }catch(error){console.error(error.message);process.exitCode=1;}

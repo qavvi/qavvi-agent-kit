@@ -6,7 +6,7 @@ import { createWorkflow } from './workflow.mjs';
 
 export function createServer(client = createClient()) {
   const workflow = createWorkflow({ client });
-  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.3.0' });
+  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.4.0' });
   const wrap = fn => async args => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }; }
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
@@ -33,6 +33,11 @@ export function createServer(client = createClient()) {
     inputSchema: { planId: z.string().uuid(), approved: z.boolean() },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   }, wrap(({ planId, approved }) => workflow.execute(planId, { approved })));
+  server.registerTool('cancel_service_call', {
+    description: 'Revoke a pending prepared call at the gateway and discard the local plan. Cannot undo a dispatched request.',
+    inputSchema: { planId: z.string().uuid() },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, wrap(({ planId }) => workflow.cancel(planId)));
   return server;
 }
 

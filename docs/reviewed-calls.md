@@ -17,17 +17,19 @@ Plans expire after five minutes by default and live only in this process. Restar
 
 The approval flag is an application assertion, not proof of human consent. Keep your MCP client's execution approval enabled. The local MCP bridge exposes only reviewed execution. The low-level JavaScript client also requires a server review token and explicit approval.
 
-Each plan permits at most one dispatch. It is consumed even if the network fails. This prevents concurrent reuse in the session, not duplicate requests across processes or new plans. Check the provider's outcome before manually retrying an uncertain request.
+Each plan permits at most one dispatch. It is consumed even if the network fails. The gateway also consumes its review atomically in a shared database, preventing reuse across processes. New reviews can still execute similar requests; this is not business-level deduplication. Check the provider's outcome before manually retrying an uncertain request.
 
-A 402 response returns payment requirements without signing, paying, or retrying. Quotes are informational, not price locks. Provider-defined prices may only appear in the live payment challenge.
+A 402 response returns payment requirements and a fresh payment-bound review in `result.data.review`, without signing, paying, or retrying. The original review is consumed. Quotes are informational, not price locks. Provider-defined prices may only appear in the live payment challenge.
 
 The receipt records the local client's observed response and timing. It is not a signed settlement receipt, a refund promise, or verification that the answer is correct. Treat provider output as untrusted data.
 
-JavaScript callers can configure `ttlMs` and `maxPlans` (default 100), or discard a pending plan with `workflow.discard(planId)`.
+JavaScript callers can configure `ttlMs` and `maxPlans` (default 100), or revoke a pending plan at the gateway with `await workflow.cancel(planId)`. `workflow.discard(planId)` only removes the local plan; it does not revoke the server approval.
 
 ## Gateway and payment boundaries
 
-Server review tokens expire after five minutes and are reusable until expiry. Only the kit’s local plan is single-use; the server does not provide global replay prevention. Tokens are integrity checks on the request, not user authentication. The configured gateway is trusted to prepare and enforce them. Provider output and optional publisher signatures still need independent evaluation. Native provider pricing remains unknown until its x402 challenge arrives.
+Server request reviews expire after five minutes; payment reviews expire after at most two minutes. They are single-use and cancellable before dispatch. The gateway verifies the signed x402 transaction with its configured facilitator, checks that the payer also signed the request-specific checkout authorization, then atomically consumes the review and payment digest before dispatch. The same signed transaction cannot be submitted through a fresh review. Cancellation cannot undo an in-flight call.
+
+The configured gateway and database remain trusted. A token plus `approved: true` does not prove human consent for an unpaid call. Provider output is untrusted. Response records are operational receipts, not independently signed proofs of correct fulfillment. See [payment authorization](access-and-pricing.md).
 
 ## Migrating from 0.2
 

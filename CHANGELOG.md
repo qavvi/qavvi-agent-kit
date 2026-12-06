@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Add gateway cancellation and status methods, plus the `cancel_service_call` MCP tool.
+- Add explicit paid submission with an externally signed x402 transaction and request-bound wallet authorization.
+- Add a checkout-consent message helper; no wallet keys or automatic signing.
+- Document durable single-use gateway approvals, replay checks and uncertain outcomes.
+
 ## 0.3.0 — 2026-12-06
 
 - Bind reviewed requests to gateway-issued tokens; stop when input, method or service configuration changes.

@@ -64,3 +64,11 @@ test('execution passes the server token and explicit approval without regenerati
  t.client.call=async(id,input,method,approval)=>{assert.equal(approval.reviewToken,'bound-token');assert.equal(approval.approved,true);return{};};
  const p=await t.workflow.prepare('scope',{input:'abc'});await t.workflow.execute(p.planId,{approved:true});assert.equal(preparations,1);
 });
+
+test('cancellation revokes the gateway review before removing the local plan',async()=>{
+ const t=setup();let revoked;
+ t.client.revoke=async token=>{revoked=token;return {state:'revoked'};};
+ const plan=await t.workflow.prepare('scope',{input:'qavvi/website'});
+ assert.equal((await t.workflow.cancel(plan.planId)).state,'revoked');assert.equal(revoked,'bound-token');
+ await assert.rejects(t.workflow.execute(plan.planId,{approved:true}),/already used/);assert.equal(t.count(),0);
+});
