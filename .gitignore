@@ -5,3 +5,8 @@ node_modules/
 *.private.json
 *.tgz
 .DS_Store
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.trust.json
+*.receipt.json

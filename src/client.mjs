@@ -25,10 +25,15 @@ export function createClient({ baseUrl = process.env.QAVVI_URL || 'https://qavvi
     return `/api/v1/services/${encodeURIComponent(id)}`;
   };
   return {
+    providerIdentity: id => request(`${idPath(id)}/provider-identity`),
+    protectedCall: (review,{approved,requestProof,paymentSignature,checkoutAuthorization}={}) => {
+      if(approved!==true || review?.protection?.mode!=='required' || !requestProof)throw new Error('A protected review, signature and explicit approval are required.');
+      return request(`${idPath(review.serviceId)}/call`,{input:review.input,method:review.method,reviewToken:review.reviewToken,protection:review.protection,approved,requestProof,...(checkoutAuthorization?{checkoutAuthorization}:{})},paymentSignature);
+    },
     search: (query = '', scope = 'callable') => request(`/api/v1/services?q=${encodeURIComponent(query)}${scope === 'all' ? '&scope=all' : ''}`),
     inspect: id => request(idPath(id)),
     quote: id => request(`${idPath(id)}/quote`),
-    prepare: (id, input, method) => request(`${idPath(id)}/prepare`, { input, ...(method ? { method } : {}) }),
+    prepare: (id, input, method, protection) => request(`${idPath(id)}/prepare`, { input, ...(method ? { method } : {}), ...(protection ? {protection} : {}) }),
     call: (id, input, method = 'POST', { reviewToken, approved = false } = {}) => {
       if (!reviewToken || approved !== true) throw new Error('Prepare and explicitly approve this request before execution.');
       if (!['GET', 'POST'].includes(method)) throw new Error('Unsupported method.');

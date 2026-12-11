@@ -3,10 +3,13 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { createClient } from './client.mjs';
 import { createWorkflow } from './workflow.mjs';
+import { readFile } from 'node:fs/promises';
+import { createProtectedClient } from './protected-client.mjs';
+import { createTrustStore } from './trust-store.mjs';
 
-export function createServer(client = createClient()) {
-  const workflow = createWorkflow({ client });
-  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.4.0' });
+export function createServer(client = createClient(), { protectedClient } = {}) {
+  const workflow = createWorkflow({ client, protectedClient });
+  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.5.0' });
   const wrap = fn => async args => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }; }
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
@@ -42,5 +45,15 @@ export function createServer(client = createClient()) {
 }
 
 export async function start() {
-  await createServer().connect(new StdioServerTransport());
+  const client = createClient();
+  const protectedClient = await protectedClientFromEnvironment(client);
+  await createServer(client, { protectedClient }).connect(new StdioServerTransport());
+}
+
+export async function protectedClientFromEnvironment(client, env = process.env) {
+  const configured = ['QAVVI_PROTECTION', 'QAVVI_PQ_CLIENT_KEY_FILE', 'QAVVI_TRUST_STORE', 'QAVVI_GATEWAY_FINGERPRINT'].some(name => env[name]);
+  if (!configured) return undefined;
+  if (env.QAVVI_PROTECTION !== 'required' || !env.QAVVI_PQ_CLIENT_KEY_FILE || !env.QAVVI_TRUST_STORE || !env.QAVVI_GATEWAY_FINGERPRINT) throw new Error('Incomplete protected MCP configuration. Set required mode, a local key file, trust store and gateway fingerprint.');
+  const key = JSON.parse(await readFile(env.QAVVI_PQ_CLIENT_KEY_FILE, 'utf8'));
+  return createProtectedClient({ client, key, trustStore: createTrustStore(env.QAVVI_TRUST_STORE), gatewayFingerprint: env.QAVVI_GATEWAY_FINGERPRINT });
 }

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.4.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.4.0" />
+  <img src="https://img.shields.io/badge/version-0.5.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.5.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
 </p>
@@ -132,3 +132,9 @@ This repository starts from Qavvi's CLI at website commit `e9a244bde13f5c1714350
 ---
 
 <p align="center"><strong>Build with Qavvi.</strong><br /><a href="https://qavvi.xyz">qavvi.xyz</a> · <a href="https://x.com/qavvixyz">X</a> · <a href="mailto:hello@qavvi.xyz">Contact</a></p>
+
+## Post-quantum protected services
+
+Agent kit 0.5 adds an explicit protected client for participating providers: persistent trusted keys, dual-signed rotation, revocation checks, ML-DSA-65 request/response signatures and downloadable proof bundles. It does not upgrade wallet or blockchain cryptography.
+
+Read the [protocol and setup guide](docs/post-quantum-protocol.md), [external review scope and current status](docs/security-review.md), and [provider example](examples/04-protected-provider/server.mjs). Run `node bin/qavvi-pq.mjs` for key management, protected execution and offline verification commands. Confirm provider and gateway fingerprints independently before pinning them.

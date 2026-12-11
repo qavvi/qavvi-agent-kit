@@ -1,0 +1,11 @@
+{
+  "node": "v25.1.0",
+  "platform": "darwin",
+  "architecture": "arm64",
+  "samples": 50,
+  "algorithm": "ML-DSA-65",
+  "averageSignMs": 10.703319240000003,
+  "averageVerifyMs": 2.2615799400000016,
+  "envelopeBytes": 7230,
+  "scope": "Local primitive/envelope benchmark. Excludes network, database, full identity history, provider execution and payment settlement."
+}

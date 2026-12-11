@@ -1,17 +1,20 @@
 {
   "name": "qavvi-agent-kit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Qavvi service discovery, quotes, calls and provider publishing for agents.",
   "type": "module",
   "bin": {
-    "qavvi": "bin/qavvi.mjs"
+    "qavvi": "bin/qavvi.mjs",
+    "qavvi-pq": "bin/qavvi-pq.mjs"
   },
   "files": [
     "bin",
     "docs",
     "README.md",
-    "src"
+    "src",
+    "examples",
+    "THREAT_MODEL.md"
   ],
   "engines": {
     "node": ">=22"
@@ -23,7 +26,7 @@
     "zod": "4.6.7"
   },
   "scripts": {
-    "check": "node --check bin/qavvi.mjs && node --check bin/qavvi-identity.mjs && node --check src/client.mjs && node --check src/mcp.mjs && node --check src/workflow.mjs && node --check src/index.mjs && node --check src/checkout.mjs",
+    "check": "node --check bin/qavvi.mjs && node --check bin/qavvi-identity.mjs && node --check src/client.mjs && node --check src/mcp.mjs && node --check src/workflow.mjs && node --check src/index.mjs && node --check src/checkout.mjs && node --check src/protection.mjs && node --check src/protected-client.mjs && node --check src/trust-store.mjs && node --check bin/qavvi-pq.mjs",
     "test": "node --test tests/*.test.mjs"
   },
   "repository": {

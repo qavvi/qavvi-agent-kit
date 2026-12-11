@@ -7,7 +7,7 @@ const canonical = value => Array.isArray(value) ? value.map(canonical) : value &
 const fingerprint = quote => createHash('sha256').update(JSON.stringify(canonical(quote))).digest('hex');
 
 /** Session-local reviewed calls. Never signs payments, sends payment headers, or retries. */
-export function createWorkflow({ client = createClient(), now = Date.now, ttlMs = 300000, maxPlans = 100 } = {}) {
+export function createWorkflow({ client = createClient(), protectedClient, now = Date.now, ttlMs = 300000, maxPlans = 100 } = {}) {
   if (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || !Number.isSafeInteger(maxPlans) || maxPlans < 1) throw new Error('Invalid plan limits.');
   const plans = new Map();
   const prune = () => { for (const [id, plan] of plans) if (plan.expiresAt <= now()) plans.delete(id); };
@@ -33,19 +33,21 @@ export function createWorkflow({ client = createClient(), now = Date.now, ttlMs 
       const quote = await client.quote(serviceId);
       method ||= quote.method || 'POST';
       validate(quote, serviceId, copiedInput, method);
+      if (protectedClient && method !== 'POST') throw new Error('Protected mode requires a participating POST provider.');
       prune();
       if (plans.size >= maxPlans) throw new Error('Too many pending calls. Execute, discard, or wait for existing plans to expire.');
       const planId = randomUUID();
-      const reviewed = await client.prepare(serviceId, copiedInput, method);
+      const reviewed = protectedClient ? await protectedClient.prepare(serviceId, copiedInput) : await client.prepare(serviceId, copiedInput, method);
+      if (protectedClient && reviewed?.protection?.mode !== 'required') throw new Error('Required protection is missing.');
       if (!reviewed?.reviewToken || reviewed.serviceId !== serviceId || reviewed.method !== method || fingerprint(reviewed.input) !== fingerprint(copiedInput) || fingerprint(reviewed.quote) !== fingerprint(quote)) throw new Error('Prepared request does not match the input and quote. Review again.');
       prune();
       if (plans.size >= maxPlans) throw new Error('Too many pending calls. Discard a plan before preparing another.');
       const expiresAt = Math.min(now() + ttlMs, Date.parse(reviewed.expiresAt));
       if (!Number.isFinite(expiresAt) || expiresAt <= now()) throw new Error('Server review expired. Prepare a new call.');
       const copy = JSON.parse(JSON.stringify(quote));
-      plans.set(planId, { serviceId, input: copiedInput, method, expiresAt, quoteHash: fingerprint(copy), reviewToken: reviewed.reviewToken });
+      plans.set(planId, { serviceId, input: copiedInput, method, expiresAt, quoteHash: fingerprint(copy), reviewToken: reviewed.reviewToken, protectedReview: protectedClient ? JSON.parse(JSON.stringify(reviewed)) : null });
       return { planId, serviceId, input: JSON.parse(JSON.stringify(copiedInput)), method, quote: copy, destination: reviewed.destination, identity: reviewed.identity, reviewId: reviewed.reviewId,
-        expiresAt: new Date(expiresAt).toISOString(), requiresApproval: true,
+        expiresAt: new Date(expiresAt).toISOString(), requiresApproval: true, protection: reviewed.protection || null,
         note: 'Review before execution. This is not a price lock or payment authorization. Provider-defined pricing requires a live payment challenge.' };
     },
     discard(planId) { return plans.delete(planId); },
@@ -67,7 +69,7 @@ export function createWorkflow({ client = createClient(), now = Date.now, ttlMs 
       if (fingerprint(quote) !== plan.quoteHash) throw new Error('Service quote changed. Prepare and review a new call.');
       if (plan.expiresAt <= now()) throw new Error('Plan expired during review. Prepare a new call.');
       const started = now();
-      const result = await client.call(plan.serviceId, plan.input, plan.method, { reviewToken: plan.reviewToken, approved: true });
+      const result = protectedClient ? await protectedClient.execute(plan.protectedReview, { approved: true }) : await client.call(plan.serviceId, plan.input, plan.method, { reviewToken: plan.reviewToken, approved: true });
       return { receipt: { id: planId, serviceId: plan.serviceId, method: plan.method,
         status: result?.paymentRequired === true ? 'payment_required' : 'response_received',
         completedAt: new Date(now()).toISOString(), durationMs: Math.max(0, now() - started),
