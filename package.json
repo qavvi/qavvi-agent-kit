@@ -1,6 +1,6 @@
 {
   "name": "qavvi-agent-kit",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Private AI infrastructure for apps and agents. Encrypt inference requests, verify signed replies and review tool calls.",
   "type": "module",
@@ -44,7 +44,9 @@
     "tests/paired-client.test.mjs",
     "tests/private-worker.test.mjs",
     "tests/paired-relay-cli.test.mjs",
-    "tests/paired-relay.test.mjs"
+    "tests/paired-relay.test.mjs",
+    "scripts/pack-capsules.mjs",
+    "tests/capsule-*.test.mjs"
   ],
   "engines": {
     "node": ">=22"
@@ -56,10 +58,11 @@
     "@noble/post-quantum": "0.7.1",
     "ajv": "8.20.0",
     "compromise": "14.21.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "bs58": "6.0.0"
   },
   "scripts": {
-    "check": "node --check bin/qavvi.mjs && node --check bin/qavvi-identity.mjs && node --check src/client.mjs && node --check src/mcp.mjs && node --check src/workflow.mjs && node --check src/index.mjs && node --check src/checkout.mjs && node --check src/protection.mjs && node --check src/protected-client.mjs && node --check src/trust-store.mjs && node --check bin/qavvi-pq.mjs && node --check bin/qavvi-sealed.mjs && node --check src/sealed.mjs && node --check src/sealed-client.mjs && node --check shared/sealed.js && node --check shared/entities.js && node --check shared/private-mask.js && node --check shared/private-models.js && node --check shared/prompt-guard.js && node --check src/sealed/client.js && node --check cli/verify-gpu-receipt.mjs && node --check review/src/confidential/receipt.js && node --check cli/private-relay.mjs && node --check cli/studio-file.mjs && node --check src/relay/http.mjs && node --check src/relay/retrieval.mjs && node --check retrieval/encoder.mjs && node --check src/relay/transcription.mjs && node --check speech/transcriber.mjs && node --check examples/local-transcribe.mjs && node --check src/relay/key.mjs && node --check src/relay/wire.mjs && node --check src/relay/confidential.mjs && node --check cli/verify-team-proof.mjs && node --check src/team-proof.mjs && node --check cli/verify-studio-agent.mjs && node --check src/studio-agent.mjs && node --check cli/schedule.mjs && node --check src/schedule.mjs && node --check cli/local-gateway.mjs && node --check src/relay/gateway.mjs && node --check cli/verify-offline.mjs && node --check shared/paired-client.js && node --check cli/private-worker.mjs && node --check cli/paired-call.mjs && node --check examples/self-hosted/worker.mjs && node --check src/chutes-transport.mjs && node --check cli/pair-file.mjs && node --check cli/paired-relay.mjs",
+    "check": "node --check bin/qavvi.mjs && node --check bin/qavvi-identity.mjs && node --check src/client.mjs && node --check src/mcp.mjs && node --check src/workflow.mjs && node --check src/index.mjs && node --check src/checkout.mjs && node --check src/protection.mjs && node --check src/protected-client.mjs && node --check src/trust-store.mjs && node --check bin/qavvi-pq.mjs && node --check bin/qavvi-sealed.mjs && node --check src/sealed.mjs && node --check src/sealed-client.mjs && node --check shared/sealed.js && node --check shared/entities.js && node --check shared/private-mask.js && node --check shared/private-models.js && node --check shared/prompt-guard.js && node --check src/sealed/client.js && node --check cli/verify-gpu-receipt.mjs && node --check review/src/confidential/receipt.js && node --check cli/private-relay.mjs && node --check cli/studio-file.mjs && node --check src/relay/http.mjs && node --check src/relay/retrieval.mjs && node --check retrieval/encoder.mjs && node --check src/relay/transcription.mjs && node --check speech/transcriber.mjs && node --check examples/local-transcribe.mjs && node --check src/relay/key.mjs && node --check src/relay/wire.mjs && node --check src/relay/confidential.mjs && node --check cli/verify-team-proof.mjs && node --check src/team-proof.mjs && node --check cli/verify-studio-agent.mjs && node --check src/studio-agent.mjs && node --check cli/schedule.mjs && node --check src/schedule.mjs && node --check cli/local-gateway.mjs && node --check src/relay/gateway.mjs && node --check cli/verify-offline.mjs && node --check shared/paired-client.js && node --check cli/private-worker.mjs && node --check cli/paired-call.mjs && node --check examples/self-hosted/worker.mjs && node --check src/chutes-transport.mjs && node --check cli/pair-file.mjs && node --check cli/paired-relay.mjs && node --check src/capsules/solana.js && node --check src/capsules/transfer.js && node --check src/capsules/http.js && node --check src/capsules/store.js && node --check examples/solana/demo.mjs && node --check cli/verify-solana-capsule.mjs && node --check scripts/pack-capsules.mjs",
     "private:speech": "node cli/private-relay.mjs serve --speech-only",
     "private:serve": "node cli/private-relay.mjs serve",
     "private:verify": "node cli/private-relay.mjs verify",
@@ -67,7 +70,10 @@
     "verify:privacy": "node --test tests/private-evidence.test.mjs tests/private-mask.test.mjs tests/prompt-guard.test.mjs tests/sealed.test.mjs tests/gpu-receipt.test.mjs tests/private-relay.test.mjs tests/relay-retrieval.test.mjs tests/local-http.test.mjs tests/relay-transcription.test.mjs tests/local-transcribe.test.mjs tests/team-proof.test.mjs tests/studio-agent.test.mjs tests/schedule.test.mjs tests/local-gateway.test.mjs tests/offline-app.test.mjs tests/chutes-transport.test.mjs tests/one-time-worker.test.mjs tests/paired-call.test.mjs tests/paired-client.test.mjs tests/private-worker.test.mjs tests/paired-relay-cli.test.mjs tests/paired-relay.test.mjs",
     "private:schedule": "node cli/schedule.mjs",
     "private:gateway": "node cli/local-gateway.mjs serve",
-    "paired:serve": "node cli/paired-relay.mjs"
+    "paired:serve": "node cli/paired-relay.mjs",
+    "capsules:demo": "node examples/solana/demo.mjs",
+    "capsules:verify": "node cli/verify-solana-capsule.mjs",
+    "capsules:pack": "node scripts/pack-capsules.mjs"
   },
   "repository": {
     "type": "git",
@@ -75,6 +81,18 @@
   },
   "homepage": "https://qavvi.xyz",
   "exports": {
-    ".": "./src/index.mjs"
+    ".": "./src/index.mjs",
+    "./solana": {
+      "types": "./src/capsules/solana.d.ts",
+      "default": "./src/capsules/solana.js"
+    },
+    "./solana/http": {
+      "types": "./src/capsules/http.d.ts",
+      "default": "./src/capsules/http.js"
+    },
+    "./solana/store": {
+      "types": "./src/capsules/store.d.ts",
+      "default": "./src/capsules/store.js"
+    }
   }
 }

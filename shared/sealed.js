@@ -283,6 +283,38 @@ export async function sealResponse(session, payload) {
   return { ...encrypted, receipt };
 }
 
+// A separate, domain-specific signature preserves the original receipt format.
+// Only the worker that opened this one-use request can produce the binding.
+const transferDomain = "solana-transfer-v1";
+function checkTransfer(header, commitment) {
+  check(header.mode === privateMode && header.model === "qavvi/solana-transfer-v1" &&
+    isHash(commitment), "Invalid transfer binding.");
+}
+export async function sealTransferResponse(session, commitment) {
+  const state = sessions.get(session);
+  check(state?.side === "worker");
+  checkTransfer(state.header, commitment);
+  const reply = await sealResponse(session, { commitment });
+  const key = identities.get(state.worker)?.signing;
+  check(key && Date.now() < reply.receipt.expiresAt, "Transfer review expired.");
+  const { signature } = signed(transferDomain, {
+    receiptSignature: reply.receipt.signature, commitment,
+  }, key.secretKey);
+  return { reply, binding: { commitment, signature } };
+}
+
+export async function verifyTransferBinding(evidence, binding, pin) {
+  const { manifest, receipt } = exact(evidence, "manifest receipt");
+  const m = readManifest(manifest);
+  const r = readReceipt(receipt);
+  const { commitment, signature } = exact(binding, "commitment signature");
+  checkTransfer(m, commitment);
+  await authenticateReceipt(m, r, pin);
+  verify(transferDomain, { receiptSignature: r.signature, commitment, signature },
+    decode(m.signingKey, dsa.lengths.publicKey));
+  return true;
+}
+
 function readReceipt(obj) {
   return exact(obj, "version mode model id issuedAt expiresAt manifestHash requestHash responseHash signature");
 }

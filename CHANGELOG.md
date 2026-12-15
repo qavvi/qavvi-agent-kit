@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Add Qavvi Capsules for private reviews of single native SOL transfers. Support legacy and v0 messages with static accounts.
+- Add signed transfer commitments, wallet consent and exact message checks, a durable SQLite challenge store and a verifier for archived evidence.
+- Ship a standalone TypeScript-compatible package with browser and HTTP adapters. The wallet retains signing authority.
+
 ## 0.4.0
 
 - Add gateway cancellation and status methods, plus the `cancel_service_call` MCP tool.

@@ -1,0 +1,14 @@
+import type { SolanaTransport, SolanaWorker } from "./solana.js";
+
+/** Pass the trusted HTTPS mount point. The adapter appends /manifest and /review. */
+export function capsuleHttpTransport(options: {
+  readonly url: string;
+  /** Use an authenticated Fetch wrapper where necessary. Cookies are omitted. */
+  readonly fetch?: typeof globalThis.fetch;
+}): SolanaTransport;
+
+/** Mount POST /manifest and POST /review behind authentication and request limits. */
+export function handleCapsuleRequest(
+  worker: SolanaWorker,
+  request: Request,
+): Promise<Response>;
