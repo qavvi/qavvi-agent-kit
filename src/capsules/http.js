@@ -1,6 +1,7 @@
 // Transport only. The caller chooses the endpoint, pins the worker independently,
 // and authenticates and rate-limits requests before calling handleCapsuleRequest.
 const limit = 16 * 1024;
+const quoteLimit = 32 * 1024;
 const timeout = 10_000;
 const invalid = "Invalid Capsule request.";
 const noStore = {
@@ -22,9 +23,9 @@ function envelope(value) {
   );
 }
 
-function encode(data) {
+function encode(data, max = limit) {
   const json = JSON.stringify(data);
-  if (!json || new TextEncoder().encode(json).length > limit)
+  if (!json || new TextEncoder().encode(json).length > max)
     throw Error(invalid);
   return json;
 }
@@ -129,7 +130,11 @@ export function capsuleHttpTransport({
         void response.body?.cancel().catch(() => {});
         throw Error(invalid);
       }
-      return await readJSON(response, limit, signal);
+      return await readJSON(
+        response,
+        route === "attest" ? quoteLimit : limit,
+        signal,
+      );
     } catch {
       throw Error("Capsule worker request failed.");
     } finally {
@@ -138,6 +143,7 @@ export function capsuleHttpTransport({
   }
   return Object.freeze({
     manifest: () => post("manifest", {}),
+    attestedManifest: (nonce) => post("attest", { nonce }),
     review: (request) => post("review", request),
   });
 }
@@ -148,18 +154,34 @@ function reject(status) {
 }
 
 // Mount behind your own trusted boundary. No authentication or CORS policy
-// is supplied here. Both endpoints require JSON, including {} for a manifest.
+// is supplied here. All endpoints require JSON, including {} for a manifest.
 export async function handleCapsuleRequest(worker, request) {
   try {
     const url = new URL(request.url);
     const route = url.pathname.split("/").pop();
-    if (url.search || url.hash || (route !== "manifest" && route !== "review"))
+    if (
+      url.search ||
+      url.hash ||
+      !["manifest", "attest", "review"].includes(route)
+    )
       return reject(404);
     if (request.method !== "POST") return reject(405);
     const signal = AbortSignal.any([
       request.signal,
       AbortSignal.timeout(timeout),
     ]);
+    if (route === "attest") {
+      const payload = await readJSON(request, 96, signal);
+      if (
+        Object.keys(payload).length !== 1 ||
+        typeof payload.nonce !== "string" ||
+        !/^[0-9a-f]{64}$/.test(payload.nonce)
+      )
+        return reject(400);
+      const response = await worker.attestedManifest(payload.nonce);
+      signal.throwIfAborted();
+      return new Response(encode(response, quoteLimit), { headers: noStore });
+    }
     const payload = await readJSON(
       request,
       route === "manifest" ? 64 : limit,

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.6.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.6.0" />
+  <img src="https://img.shields.io/badge/version-0.7.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.7.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -26,17 +26,19 @@
 
 ## Qavvi Capsules for Solana
 
-Check whether the SOL transfer reaching a wallet matches the one a pinned worker reviewed in private. Even a one-lamport change requires a fresh review. The SDK checks a single native SOL transfer, requires explicit approval and never broadcasts. Published transactions remain public.
+A wallet can block a payment to a different recipient or a swap with a lower minimum return, even when both versions fit the spending limit. Capsules bind each encrypted review to the exact Solana message. The wallet checks the final bytes, current accounts and consent before signing. The SDK never broadcasts.
+
+Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. For a self-hosted Intel TDX worker, [require hardware evidence](docs/capsule-tdx.md) before sending the request and again at the wallet.
 
 [Try the browser demo](https://qavvi.xyz/docs?topic=solana) · [Integrate a wallet](docs/solana-capsules.md) · [Run the local example](examples/solana/demo.mjs)
 
 Install just the Solana SDK in your application. You can [check the archive checksum](docs/solana-capsules.sha256) against this release before installing.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.6.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.7.0.tgz
 ```
 
-The full Agent Kit exports the same API at `qavvi-agent-kit/solana`. Run `npm run capsules:demo` in this checkout after installing dependencies.
+The full Agent Kit exports the same API at `qavvi-agent-kit/solana`. After installing dependencies, run `npm run capsules:demo` for SOL and `npm run capsules:tokens` for [SPL and swaps](examples/solana/tokens.mjs).
 
 ## Choose an inference route
 

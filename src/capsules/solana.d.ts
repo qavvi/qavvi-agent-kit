@@ -1,3 +1,40 @@
+import type { TokenPolicy, TokenTransfer, TokenConnection } from "./token.js";
+import type { SwapPolicy, SolanaSwap } from "./swap.js";
+export type {
+  TokenPolicy,
+  TokenTransfer,
+  TokenConnection,
+  TokenTransferOptions,
+} from "./token.js";
+export type { SwapPolicy, SolanaSwap, SwapMessageOptions } from "./swap.js";
+export {
+  associatedTokenAddress,
+  createTokenTransferMessage,
+  reviewTokenTransfer,
+} from "./token.js";
+export { createSwapMessage, reviewSwap } from "./swap.js";
+
+export type TransactionPolicy = TransferPolicy | TokenPolicy | SwapPolicy;
+export type ReviewedTransaction<P extends TransactionPolicy> =
+  P extends TokenPolicy
+    ? TokenTransfer
+    : P extends SwapPolicy
+      ? SolanaSwap
+      : SolanaTransfer;
+
+export type HardwareVerifier = (evidence: {
+  readonly quote: Uint8Array;
+  readonly reportData: Uint8Array;
+}) => Awaitable<boolean>;
+export interface HardwareAttestation {
+  readonly nonce: string;
+  readonly quote: string;
+}
+export interface AttestedManifest {
+  readonly manifest: CapsuleManifest;
+  readonly attestation: HardwareAttestation;
+}
+
 type Awaitable<T> = T | PromiseLike<T>;
 export type TransferFormat = "legacy" | "v0";
 
@@ -34,7 +71,10 @@ export function reviewTransfer(
 interface SealedHeader {
   readonly version: "qavvi-sealed-v1";
   readonly mode: "private-worker";
-  readonly model: "qavvi/solana-transfer-v1";
+  readonly model:
+    | "qavvi/solana-transfer-v1"
+    | "qavvi/solana-transaction-v2"
+    | "qavvi/solana-tdx-v2";
   /** Unix milliseconds. */
   readonly issuedAt: number;
   /** Unix milliseconds. */
@@ -89,7 +129,8 @@ export interface CapsuleResponse {
 }
 
 export interface SolanaCapsule {
-  readonly version: "qavvi-solana-capsule-v1";
+  readonly version: "qavvi-solana-capsule-v1" | "qavvi-solana-capsule-v2";
+  readonly attestation?: HardwareAttestation;
   readonly evidence: {
     readonly manifest: CapsuleManifest;
     readonly receipt: CapsuleReceipt;
@@ -98,12 +139,14 @@ export interface SolanaCapsule {
 }
 
 export interface SolanaTransport {
+  attestedManifest?(nonce: string): Awaitable<AttestedManifest>;
   manifest(): Awaitable<CapsuleManifest>;
   review(envelope: CapsuleEnvelope): Awaitable<CapsuleResponse>;
 }
 
 export interface SolanaWorker extends SolanaTransport {
   readonly fingerprint: string;
+  attestedManifest(nonce: string): Promise<AttestedManifest>;
   manifest(): Promise<CapsuleManifest>;
   review(envelope: CapsuleEnvelope): Promise<CapsuleResponse>;
   close(): void;
@@ -112,13 +155,16 @@ export interface SolanaWorker extends SolanaTransport {
 export function createSolanaWorker(options: {
   /** 32 secret bytes held only by the worker. */
   seed: Uint8Array;
-  policy: TransferPolicy;
+  policy: TransactionPolicy;
+  attest?: (reportData: Uint8Array) => Awaitable<Uint8Array>;
 }): Promise<SolanaWorker>;
 
-interface TransferContext {
+interface TransferContext<P extends TransactionPolicy = TransferPolicy> {
+  /** Require hardware evidence at both the app and the wallet. */
+  readonly verifyHardware?: HardwareVerifier;
   /** Serialized message only, without a transaction signature vector. */
   readonly message: Uint8Array;
-  readonly policy: TransferPolicy;
+  readonly policy: P;
   /** 32 random bytes issued by the verifier, encoded as lowercase hex. */
   readonly challenge: string;
   /** Independently trusted worker fingerprint. */
@@ -139,7 +185,17 @@ export function reviewSolanaTransfer(
   options: ReviewSolanaTransferOptions,
 ): Promise<CapsuleDisclosure>;
 
+export interface ReviewSolanaTransactionOptions
+  extends TransferContext<TransactionPolicy> {
+  readonly transport: SolanaTransport;
+}
+
+export function reviewSolanaTransaction(
+  options: ReviewSolanaTransactionOptions,
+): Promise<CapsuleDisclosure>;
+
 export interface VerifiedCapsule {
+  readonly hardwareVerified: boolean;
   readonly reviewId: string;
   readonly issuedAt: number;
   readonly expiresAt: number;
@@ -150,15 +206,26 @@ export interface VerifiedCapsule {
 export function verifySolanaCapsule(options: {
   capsule: SolanaCapsule;
   workerPin: string;
+  verifyHardware?: HardwareVerifier;
 }): Promise<VerifiedCapsule>;
 
 export interface InspectSolanaTransferOptions
   extends TransferContext,
     CapsuleDisclosure {}
 
-export interface TransferReview extends VerifiedCapsule {
-  readonly transfer: SolanaTransfer;
-  readonly policy: TransferPolicy;
+export interface InspectSolanaTransactionOptions<
+  P extends TransactionPolicy = TransactionPolicy,
+> extends TransferContext<P>,
+    CapsuleDisclosure {}
+
+export function inspectSolanaTransaction<P extends TransactionPolicy>(
+  options: InspectSolanaTransactionOptions<P>,
+): Promise<TransferReview<P>>;
+
+export interface TransferReview<P extends TransactionPolicy = TransferPolicy>
+  extends VerifiedCapsule {
+  readonly transfer: ReviewedTransaction<P>;
+  readonly policy: P;
 }
 
 /** Checks a specific message and disclosure without consuming the challenge. */
@@ -175,10 +242,12 @@ export interface SolanaConnection {
   ): Awaitable<{ readonly value: boolean }>;
 }
 
-export interface CheckBeforeSigningOptions
-  extends InspectSolanaTransferOptions {
-  readonly connection: SolanaConnection;
-  readonly confirm: (review: TransferReview) => Awaitable<boolean>;
+export interface CheckBeforeSigningOptions<
+  P extends TransactionPolicy = TransferPolicy,
+> extends InspectSolanaTransactionOptions<P> {
+  readonly connection: SolanaConnection &
+    ([P] extends [TransferPolicy] ? unknown : TokenConnection);
+  readonly confirm: (review: TransferReview<P>) => Awaitable<boolean>;
   /** Atomically consume an issued challenge before its deadline in Unix milliseconds. */
   readonly consume: (
     challenge: string,
@@ -186,20 +255,23 @@ export interface CheckBeforeSigningOptions
   ) => Awaitable<boolean>;
 }
 
-export interface CheckedTransfer extends TransferReview {
+export interface CheckedTransfer<P extends TransactionPolicy = TransferPolicy>
+  extends TransferReview<P> {
   readonly message: Uint8Array;
 }
 
-export function checkBeforeSigning(
-  options: CheckBeforeSigningOptions,
-): Promise<CheckedTransfer>;
+export function checkBeforeSigning<P extends TransactionPolicy>(
+  options: CheckBeforeSigningOptions<P>,
+): Promise<CheckedTransfer<P>>;
 
-export interface SignReviewedTransferOptions extends CheckBeforeSigningOptions {
+export interface SignReviewedTransferOptions<
+  P extends TransactionPolicy = TransferPolicy,
+> extends CheckBeforeSigningOptions<P> {
   /** Receives a complete unsigned wire transaction and returns the signed bytes. */
   readonly signTransaction: (unsigned: Uint8Array) => Awaitable<Uint8Array>;
 }
 
 /** Verifies the returned signature and exact message. Never broadcasts. */
-export function signReviewedTransfer(
-  options: SignReviewedTransferOptions,
+export function signReviewedTransfer<P extends TransactionPolicy>(
+  options: SignReviewedTransferOptions<P>,
 ): Promise<Uint8Array>;

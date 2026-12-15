@@ -9,7 +9,7 @@ import { createTrustStore } from './trust-store.mjs';
 
 export function createServer(client = createClient(), { protectedClient } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
-  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.6.0' });
+  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.7.0' });
   const wrap = fn => async args => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }; }
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }

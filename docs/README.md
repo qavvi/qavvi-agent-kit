@@ -1,6 +1,7 @@
 # Documentation
 
 - [Qavvi Capsules for Solana](solana-capsules.md)
+- [Intel TDX attestation for Solana Capsules](capsule-tdx.md)
 - [Pair your own model worker and verify a signed reply](private-worker.md)
 - [Private relay for OpenAI-compatible desktop clients](private-relay.md)
 - [Schedule signed agents locally](schedule.md)

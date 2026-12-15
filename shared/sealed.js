@@ -285,9 +285,13 @@ export async function sealResponse(session, payload) {
 
 // A separate, domain-specific signature preserves the original receipt format.
 // Only the worker that opened this one-use request can produce the binding.
-const transferDomain = "solana-transfer-v1";
+const transferModels = new Set([
+  "qavvi/solana-transfer-v1", "qavvi/solana-transaction-v2", "qavvi/solana-tdx-v2",
+]);
+const transferDomain = (model) => model === "qavvi/solana-transfer-v1" ?
+  "solana-transfer-v1" : "solana-transaction-v2";
 function checkTransfer(header, commitment) {
-  check(header.mode === privateMode && header.model === "qavvi/solana-transfer-v1" &&
+  check(header.mode === privateMode && transferModels.has(header.model) &&
     isHash(commitment), "Invalid transfer binding.");
 }
 export async function sealTransferResponse(session, commitment) {
@@ -297,7 +301,7 @@ export async function sealTransferResponse(session, commitment) {
   const reply = await sealResponse(session, { commitment });
   const key = identities.get(state.worker)?.signing;
   check(key && Date.now() < reply.receipt.expiresAt, "Transfer review expired.");
-  const { signature } = signed(transferDomain, {
+  const { signature } = signed(transferDomain(state.header.model), {
     receiptSignature: reply.receipt.signature, commitment,
   }, key.secretKey);
   return { reply, binding: { commitment, signature } };
@@ -310,7 +314,7 @@ export async function verifyTransferBinding(evidence, binding, pin) {
   const { commitment, signature } = exact(binding, "commitment signature");
   checkTransfer(m, commitment);
   await authenticateReceipt(m, r, pin);
-  verify(transferDomain, { receiptSignature: r.signature, commitment, signature },
+  verify(transferDomain(m.model), { receiptSignature: r.signature, commitment, signature },
     decode(m.signingKey, dsa.lengths.publicKey));
   return true;
 }

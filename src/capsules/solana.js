@@ -4,6 +4,7 @@ import {
   createOneTimeWorker,
   closeOneTimeWorker,
   makeManifest,
+  verifyManifest,
   sealRequest,
   openRequest,
   sealTransferResponse,
@@ -11,10 +12,25 @@ import {
   verifyTransferBinding,
 } from "../../shared/sealed.js";
 import { normalizePolicy, reviewTransfer } from "./transfer.js";
+import {
+  normalizeTokenPolicy,
+  reviewTokenTransfer,
+  assertTokenAccounts,
+} from "./token.js";
+import { normalizeSwapPolicy, reviewSwap, assertSwapAccounts } from "./swap.js";
+export {
+  associatedTokenAddress,
+  createTokenTransferMessage,
+  reviewTokenTransfer,
+} from "./token.js";
+export { createSwapMessage, reviewSwap } from "./swap.js";
 export { createTransferMessage, reviewTransfer } from "./transfer.js";
 
 const version = "qavvi-solana-capsule-v1";
-const model = "qavvi/solana-transfer-v1";
+const legacy = "qavvi/solana-transfer-v1";
+const transaction = "qavvi/solana-transaction-v2";
+const tdx = "qavvi/solana-tdx-v2";
+const v2 = "qavvi-solana-capsule-v2";
 const mode = "private-worker";
 const hex = (bytes) =>
   Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
@@ -48,12 +64,13 @@ function decodeMessage(text) {
   check(encode(message) === text);
   return message;
 }
-function checkManifest(manifest) {
+function checkManifest(manifest, expected) {
   check(
-    manifest?.mode === mode && manifest.model === model,
-    "Expected a Solana transfer worker.",
+    manifest?.mode === mode && manifest.model === expected,
+    "Unexpected Capsule worker.",
   );
 }
+
 function fresh({ issuedAt, expiresAt }) {
   const now = Date.now();
   check(
@@ -62,40 +79,151 @@ function fresh({ issuedAt, expiresAt }) {
   );
 }
 
-// Fixed order, UTF-8, string fields only. The random opening and the challenge
-// stay off the portable evidence. Network identity comes from trusted policy.
-async function commit(message, policy, challenge, opening) {
-  checkHash(challenge);
-  checkHash(opening);
-  const data = new TextEncoder().encode(
-    JSON.stringify([
-      version,
-      opening,
-      challenge,
-      policy.genesisHash,
-      policy.sender,
-      policy.recipient,
-      policy.maxLamports,
-      encode(message),
-    ]),
-  );
-  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
+function normalize(value) {
+  const kind = value && Object.getOwnPropertyDescriptor(value, "kind")?.value;
+  if (kind === "spl-transfer") return normalizeTokenPolicy(value);
+  if (kind === "raydium-swap") return normalizeSwapPolicy(value);
+  return normalizePolicy(value);
+}
+function decode(bytes, policy) {
+  if (policy.kind === "spl-transfer") return reviewTokenTransfer(bytes, policy);
+  if (policy.kind === "raydium-swap") return reviewSwap(bytes, policy);
+  return reviewTransfer(bytes, policy);
+}
+async function checkAccounts(transfer, connection) {
+  if (transfer.kind === "spl-transfer")
+    return assertTokenAccounts(transfer, connection);
+  if (transfer.kind === "raydium-swap")
+    return assertSwapAccounts(transfer, connection);
+  return 0;
 }
 
-export async function createSolanaWorker({ seed, policy }) {
-  const trusted = normalizePolicy(policy);
+function profile(policy, hardware) {
+  if (hardware !== undefined) {
+    check(
+      typeof hardware === "function",
+      "Missing hardware verifier or quote source.",
+    );
+    return tdx;
+  }
+  return policy.kind ? transaction : legacy;
+}
+function digest(algorithm, values) {
+  return crypto.subtle
+    .digest(algorithm, new TextEncoder().encode(JSON.stringify(values)))
+    .then((buffer) => new Uint8Array(buffer));
+}
+
+// Keep existing SOL proofs valid. New profiles include a domain and the full,
+// exact normalized policy, sorted by field name, in the salted commitment.
+async function commit(message, policy, challenge, opening, model) {
+  checkHash(challenge);
+  checkHash(opening);
+  const fields =
+    model === legacy
+      ? [
+          version,
+          opening,
+          challenge,
+          policy.genesisHash,
+          policy.sender,
+          policy.recipient,
+          policy.maxLamports,
+        ]
+      : [
+          v2,
+          model,
+          opening,
+          challenge,
+          Object.entries(policy).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        ];
+  return hex(await digest("SHA-256", [...fields, encode(message)]));
+}
+
+// A wallet-issued challenge and client-only randomness prevent prefetching.
+// A verifier can authenticate the signed quote without seeing either secret.
+// Only a verifier with the private opening can tie the nonce to this session.
+async function quoteNonce(challenge, opening) {
+  checkHash(challenge);
+  checkHash(opening);
+  return hex(
+    await digest("SHA-256", ["qavvi-solana-nonce-v1", challenge, opening]),
+  );
+}
+function reportData(m, nonce) {
+  checkHash(nonce);
+  return digest("SHA-512", [
+    "qavvi-solana-tdx-v1",
+    nonce,
+    m.version,
+    m.mode,
+    m.model,
+    m.issuedAt,
+    m.expiresAt,
+    m.fingerprint,
+    m.signingKey,
+    m.kemKey,
+    m.signature,
+  ]);
+}
+async function checkHardware(manifest, attestation, verifyHardware) {
+  check(
+    typeof verifyHardware === "function",
+    "A trusted hardware verifier is required.",
+  );
+  const { nonce, quote } = exact(attestation, ["nonce", "quote"]);
+  check(typeof quote === "string" && quote.length <= 21848);
+  const bytes = Uint8Array.from(atob(quote), (c) => c.charCodeAt(0));
+  check(bytes.length > 0 && bytes.length <= 16384 && encode(bytes) === quote);
+  check(
+    (await verifyHardware({
+      quote: bytes,
+      reportData: await reportData(manifest, nonce),
+    })) === true,
+    "Capsule hardware attestation failed.",
+  );
+}
+
+export async function createSolanaWorker({ seed, policy, attest }) {
+  const trusted = normalize(policy);
+  const model = profile(trusted, attest);
   const worker = await createOneTimeWorker(seed);
   return Object.freeze({
     fingerprint: worker.fingerprint,
-    manifest: () => makeManifest(worker, { mode, model }),
+    async manifest() {
+      check(
+        model !== tdx,
+        "This worker requires a fresh attestation challenge.",
+      );
+      return makeManifest(worker, { mode, model });
+    },
+    async attestedManifest(nonce) {
+      check(
+        model === tdx,
+        "This worker does not provide hardware attestation.",
+      );
+      checkHash(nonce);
+      const manifest = await makeManifest(worker, { mode, model });
+      // Only quote a manifest generated inside this worker. A caller can
+      // supply a nonce, never an arbitrary report or an external worker key.
+      const quote = await attest(await reportData(manifest, nonce));
+      check(
+        quote instanceof Uint8Array &&
+          quote.length > 0 &&
+          quote.length <= 16384,
+        "Invalid hardware quote.",
+      );
+      return { manifest, attestation: { nonce, quote: encode(quote) } };
+    },
     async review(envelope) {
       const { manifest, request } = exact(structuredClone(envelope), [
         "manifest",
         "request",
       ]);
-      checkManifest(manifest);
-      // openRequest locks and destroys the manifest's random KEM slot before
-      // dispatch. The slot cannot be rebuilt from the signing seed on restart.
+      checkManifest(manifest, model);
+      // The private worker destroys the one-use KEM slot before dispatch.
       const { session, payload } = await openRequest(
         worker,
         manifest,
@@ -108,31 +236,54 @@ export async function createSolanaWorker({ seed, policy }) {
         "challenge",
       ]);
       const bytes = decodeMessage(message);
-      reviewTransfer(bytes, trusted);
-      const commitment = await commit(bytes, trusted, challenge, opening);
+      decode(bytes, trusted);
+      const commitment = await commit(
+        bytes,
+        trusted,
+        challenge,
+        opening,
+        model,
+      );
       return sealTransferResponse(session, commitment);
     },
     close: () => closeOneTimeWorker(worker),
   });
 }
 
-// Transport methods only see a signed manifest, ciphertext and signed evidence.
-// Never infer the trust pin from the transport.
-export async function reviewSolanaTransfer({
+export async function reviewSolanaTransaction({
   message,
   policy,
   challenge,
   workerPin,
   transport,
+  verifyHardware,
 }) {
   const bytes = snapshot(message);
-  const trusted = normalizePolicy(policy);
-  reviewTransfer(bytes, trusted);
+  const trusted = normalize(policy);
+  const model = profile(trusted, verifyHardware);
+  decode(bytes, trusted);
   checkHash(workerPin);
   checkHash(challenge);
   const opening = hex(crypto.getRandomValues(new Uint8Array(32)));
-  const manifest = structuredClone(await transport.manifest());
-  checkManifest(manifest);
+  let manifest, attestation;
+  if (model === tdx) {
+    const nonce = await quoteNonce(challenge, opening);
+    check(
+      typeof transport.attestedManifest === "function",
+      "Worker transport does not support attestation.",
+    );
+    ({ manifest, attestation } = exact(
+      structuredClone(await transport.attestedManifest(nonce)),
+      ["manifest", "attestation"],
+    ));
+    checkManifest(manifest, model);
+    check(attestation?.nonce === nonce, "Attestation challenge mismatch.");
+    await verifyManifest(manifest, workerPin);
+    await checkHardware(manifest, attestation, verifyHardware);
+  } else {
+    manifest = structuredClone(await transport.manifest());
+    checkManifest(manifest, model);
+  }
   const { request, session } = await sealRequest(manifest, workerPin, {
     message: encode(bytes),
     opening,
@@ -143,34 +294,50 @@ export async function reviewSolanaTransfer({
     ["reply", "binding"],
   );
   const { payload, evidence } = await openResponse(session, reply);
-  const capsule = { version, evidence, binding };
+  const capsule = {
+    version: model === legacy ? version : v2,
+    evidence,
+    binding,
+    ...(attestation ? { attestation } : {}),
+  };
   check(
     exact(payload, ["commitment"]).commitment === binding.commitment,
     "Capsule response mismatch.",
   );
-  const result = await inspectSolanaTransfer({
-    capsule,
-    workerPin,
-    message: bytes,
-    policy: trusted,
-    challenge,
-    opening,
-  });
-  fresh(result);
+  // openResponse authenticated and linked this exact manifest to this reply.
+  // The caller's wallet validates the full evidence again during handoff.
+  await verifyTransferBinding(evidence, binding, workerPin);
+  check(
+    binding.commitment ===
+      (await commit(bytes, trusted, challenge, opening, model)),
+    "Message, policy or challenge differs from the reviewed Capsule.",
+  );
+  fresh(evidence.receipt);
   return { capsule, opening };
 }
 
-// Historical check only. A receipt can remain authentic long after expiry.
-export async function verifySolanaCapsule({ capsule, workerPin }) {
+// A worker signature alone never satisfies a request for hardware verification.
+async function authenticate(proof, workerPin, verifyHardware) {
   checkHash(workerPin);
-  const proof = exact(structuredClone(capsule), [
-    "version",
-    "evidence",
-    "binding",
-  ]);
-  check(proof.version === version);
   const { evidence, binding } = proof;
+  const model = evidence?.manifest?.model;
+  check(
+    [legacy, transaction, tdx].includes(model) &&
+      proof.version === (model === legacy ? version : v2),
+  );
+  exact(
+    proof,
+    model === tdx
+      ? ["version", "evidence", "binding", "attestation"]
+      : ["version", "evidence", "binding"],
+  );
+  check(
+    model === tdx || verifyHardware === undefined,
+    "Required hardware evidence is missing.",
+  );
   await verifyTransferBinding(evidence, binding, workerPin);
+  if (model === tdx)
+    await checkHardware(evidence.manifest, proof.attestation, verifyHardware);
   const { issuedAt, expiresAt, id } = evidence.receipt;
   check(issuedAt < expiresAt, "Invalid review window.");
   return Object.freeze({
@@ -178,26 +345,62 @@ export async function verifySolanaCapsule({ capsule, workerPin }) {
     issuedAt,
     expiresAt,
     commitment: binding.commitment,
+    hardwareVerified: model === tdx,
   });
 }
 
-export async function inspectSolanaTransfer({
+export async function verifySolanaCapsule({
+  capsule,
+  workerPin,
+  verifyHardware,
+}) {
+  return authenticate(structuredClone(capsule), workerPin, verifyHardware);
+}
+
+export async function inspectSolanaTransaction({
   capsule,
   workerPin,
   message,
   policy,
   challenge,
   opening,
+  verifyHardware,
 }) {
   const bytes = snapshot(message);
-  const trusted = normalizePolicy(policy);
-  const transfer = reviewTransfer(bytes, trusted);
-  const review = await verifySolanaCapsule({ capsule, workerPin });
+  const trusted = normalize(policy);
+  const model = profile(trusted, verifyHardware);
+  const transfer = decode(bytes, trusted);
+  const proof = structuredClone(capsule);
+  checkManifest(proof?.evidence?.manifest, model);
+  if (model === tdx)
+    check(
+      proof.attestation?.nonce === (await quoteNonce(challenge, opening)),
+      "Attestation challenge mismatch.",
+    );
+  const review = await authenticate(proof, workerPin, verifyHardware);
   check(
-    (await commit(bytes, trusted, challenge, opening)) === review.commitment,
+    (await commit(bytes, trusted, challenge, opening, model)) ===
+      review.commitment,
     "Message, policy or challenge differs from the reviewed Capsule.",
   );
   return Object.freeze({ ...review, transfer, policy: trusted });
+}
+
+// The original transfer API remains SOL-only. Never reinterpret a swap as a
+// simple payment in a caller that has not opted into the transaction API.
+export async function reviewSolanaTransfer(input) {
+  const options = { ...input };
+  return reviewSolanaTransaction({
+    ...options,
+    policy: normalizePolicy(options.policy),
+  });
+}
+export async function inspectSolanaTransfer(input) {
+  const options = { ...input };
+  return inspectSolanaTransaction({
+    ...options,
+    policy: normalizePolicy(options.policy),
+  });
 }
 
 // The wallet/integration owns the network connection, policy, challenge store,
@@ -212,13 +415,15 @@ export async function checkBeforeSigning({
   connection,
   confirm,
   consume,
+  verifyHardware,
 }) {
   check(
     typeof confirm === "function" && typeof consume === "function",
     "Confirmation and a one-use challenge store are required.",
   );
   const bytes = snapshot(message);
-  const review = await inspectSolanaTransfer({
+  const review = await inspectSolanaTransaction({
+    verifyHardware,
     message: bytes,
     capsule,
     workerPin,
@@ -231,12 +436,19 @@ export async function checkBeforeSigning({
     (await connection.getGenesisHash()) === review.policy.genesisHash,
     "Wrong Solana network.",
   );
+  const reviewedSlot = await checkAccounts(review.transfer, connection);
+  fresh(review);
   check((await confirm(review)) === true, "Transfer not approved.");
   fresh(review);
   // Recheck the chain after the UI returns. No transaction bytes go to RPC.
   check(
     (await connection.getGenesisHash()) === review.policy.genesisHash,
     "Wrong Solana network.",
+  );
+  const finalSlot = await checkAccounts(review.transfer, connection);
+  check(
+    finalSlot >= reviewedSlot,
+    "RPC returned an older account snapshot. Request a new review.",
   );
   const valid = await connection.isBlockhashValid(
     review.transfer.recentBlockhash,
@@ -264,7 +476,8 @@ export async function signReviewedTransfer({ signTransaction, ...input }) {
   fresh(review);
   const result = await signTransaction(unsigned);
   check(
-    result instanceof Uint8Array && result.length === 65 + review.message.length,
+    result instanceof Uint8Array &&
+      result.length === 65 + review.message.length,
     "Invalid signed transaction.",
   );
   const signed = new Uint8Array(result);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Check classic SPL Token transfers and direct Raydium CPMM exact-input swaps. Validate account state before and after consent and require an exact message match.
+- Support hardware-bound worker manifests through Intel TDX. Verify the challenge, worker keys, measured guest and current Intel collateral in the app and wallet. Require trusted measurement pins to check hardware evidence with the CLI.
+- Add typed transaction builders, an offline token and swap example and an opt-in TDX deployment test. Existing native SOL v1 evidence remains verifiable.
+
 ## 0.6.0
 
 - Add Qavvi Capsules for private reviews of single native SOL transfers. Support legacy and v0 messages with static accounts.

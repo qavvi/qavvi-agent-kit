@@ -20,7 +20,7 @@ const sdk = {
   private: true,
   type: "module",
   description:
-    "Encrypted transfer reviews and pre-signing checks for Solana wallets.",
+    "Encrypted SOL, SPL and swap reviews and pre-signing checks for Solana wallets.",
   repository: kit.repository,
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
@@ -28,13 +28,17 @@ const sdk = {
   exports: {
     ".": kit.exports["./solana"],
     "./http": kit.exports["./solana/http"],
+    "./tdx": kit.exports["./solana/tdx"],
     "./store": kit.exports["./solana/store"],
   },
   dependencies: Object.fromEntries(
-    ["@noble/curves", "@noble/post-quantum", "bs58"].map((name) => [
-      name,
-      kit.dependencies[name],
-    ]),
+    [
+      "@phala/dcap-qvl",
+      "@noble/hashes",
+      "@noble/curves",
+      "@noble/post-quantum",
+      "bs58",
+    ].map((name) => [name, kit.dependencies[name]]),
   ),
 };
 const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
@@ -42,12 +46,20 @@ try {
   for (const name of [
     "src/capsules/solana.js",
     "src/capsules/solana.d.ts",
+    "src/capsules/wire.js",
+    "src/capsules/token.js",
+    "src/capsules/token.d.ts",
+    "src/capsules/swap.js",
+    "src/capsules/swap.d.ts",
+    "src/capsules/tdx.js",
+    "src/capsules/tdx.d.ts",
     "src/capsules/transfer.js",
     "src/capsules/http.js",
     "src/capsules/http.d.ts",
     "src/capsules/store.js",
     "src/capsules/store.d.ts",
     "shared/sealed.js",
+    "docs/capsule-tdx.md",
     "cli/verify-solana-capsule.mjs",
   ]) {
     await mkdir(join(dir, dirname(name)), { recursive: true });
