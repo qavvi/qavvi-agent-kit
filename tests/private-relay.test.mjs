@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, link, mkdtemp, stat, rm } from "node:fs/promises";
 import { request } from "node:http";
@@ -23,9 +25,15 @@ const result = {
 };
 const chat = "/v1/chat/completions";
 
-async function local(t, complete, limit = 2) {
+async function local(t, complete, limit = 2, pinnedModel) {
   const key = secret();
-  const server = await startRelay({ key, port: 0, limit, complete });
+  const server = await startRelay({
+    key,
+    port: 0,
+    limit,
+    complete,
+    pinnedModel,
+  });
   t.after(
     () =>
       new Promise((resolve) => {
@@ -100,6 +108,114 @@ test("Models and local endpoints require a non-browser client with explicit bear
     gpuModels.map((m) => m.id),
   );
 });
+test("Pinned relay enforces the advertised model before attempts and never switches on failure", async (t) => {
+  const pin = gpuModels.find(({ id }) => id !== model).id;
+  const calls = [];
+  const { get, post, origin } = await local(
+    t,
+    async (args) => {
+      calls.push(args.model);
+      if (calls.length === 2) throw Error("Synthetic provider failure");
+      return result;
+    },
+    2,
+    pin,
+  );
+  assert.equal((await fetch(origin + "/v1/models")).status, 401);
+  const allowed = { model: pin, messages };
+  assert.equal((await post(allowed, { authorization: "" })).status, 401);
+  const list = await (await get("/v1/models")).json();
+  assert.deepEqual(
+    list.data.map(({ id }) => id),
+    [pin],
+  );
+  for (const id of [
+    model,
+    pin.toLowerCase(),
+    pin + " ",
+    pin + "\n",
+    "*",
+    undefined,
+  ]) {
+    const rejected = await post({ model: id, messages, stream: true });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.headers.get("x-should-retry"), "false");
+    assert.equal(rejected.headers.get("x-qavvi-receipt"), null);
+  }
+  assert.deepEqual(calls, []);
+  const reply = await post(allowed);
+  assert.equal(reply.status, 200);
+  assert.equal((await reply.json()).model, pin);
+  const failed = await post(allowed);
+  assert.equal(failed.status, 424);
+  assert.equal(failed.headers.get("x-should-retry"), "false");
+  assert.equal((await post(allowed)).status, 429);
+  assert.deepEqual(calls, [pin, pin]);
+});
+
+test("Pinned relay rejects unknown IDs, mixed modes and invalid session caps before listening", async () => {
+  for (const settings of [
+    { pinnedModel: null },
+    { pinnedModel: "" },
+    { pinnedModel: [model] },
+    { pinnedModel: model + " " },
+    { pinnedModel: "unknown" },
+    { paired: { model, complete() {}, fingerprint: secret() } },
+    { gateway: { model: { id: model }, complete() {} } },
+    { agent: {} },
+    { encoder: { embed() {} } },
+    { transcriber: { transcribe() {} } },
+    { localOnly: true },
+    { limit: 0 },
+    { limit: 1.5 },
+    { limit: 101 },
+    { limit: "10" },
+  ]) {
+    await assert.rejects(
+      startRelay({ key: secret(), port: 0, pinnedModel: model, ...settings }),
+      /Invalid relay settings/,
+    );
+  }
+});
+
+test(
+  "Private relay CLI rejects conflicting or deceptive model and limit flags",
+  {
+    skip:
+      process.versions.node.localeCompare("24.22.1", "en", { numeric: true }) <
+      0,
+  },
+  () => {
+    const cli = fileURLToPath(
+      new URL("../cli/private-relay.mjs", import.meta.url),
+    );
+    const pin = ["--model", model];
+    for (const flags of [
+      ["--limit", "1"],
+      ["--model"],
+      ["--model", model + " "],
+      [...pin, ...pin],
+      [...pin, "--local-only"],
+      [...pin, "--with-speech"],
+      [...pin, "--agent", "file", "--fingerprint", secret()],
+      [...pin, "--limit", "1", "--limit", "2"],
+      ...["0", "101", "1e1", "010", "1.0", " 1", "1\n", "0xf", "+1"].map(
+        (n) => [...pin, "--limit", n],
+      ),
+    ]) {
+      const run = spawnSync(process.execPath, [cli, "serve", ...flags], {
+        // Even a regression must never start an unrestricted listener.
+        env: { QAVVI_LOCAL_KEY: "invalid" },
+        timeout: 10000,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 2);
+      assert.equal(run.stdout, "");
+      assert.doesNotMatch(run.stderr, /listening/);
+    }
+  },
+);
+
 test("Only bounded text for supported models reaches inference and local headers stay local", async (t) => {
   const calls = [];
   const { key, post, get, origin } = await local(

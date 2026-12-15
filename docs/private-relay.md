@@ -26,6 +26,20 @@ Configure a **trusted local client** with these settings.
 
 On macOS and Linux the relay creates an owner-only key on first start. To supply your own instead, set `QAVVI_LOCAL_KEY` through your local secret manager to 32 random bytes encoded as 64 lowercase hex digits. This is required on platforms without POSIX file permissions. Anyone with that key and local access can consume the relay allowance. Avoid cloud-synced client settings and proxying localhost. Do not expose the port, use a hosted API console or paste the key in chat. Use one relay and key per trust boundary. To rotate an automatically generated key, stop the process, remove only the local `relay.key` file, restart, and update your client.
 
+## Restrict an app to one confidential model
+
+To prevent a client from silently switching models, stop the current relay and start a session with an exact, case-sensitive model ID from the table above.
+
+```sh
+npm run private:serve -- --model Qwen/Qwen3.8-27B --limit 10
+```
+
+- Refresh the client's model list. Authenticated `GET /v1/models` lists only `Qwen/Qwen3.8-27B`. Any other model ID returns HTTP 400 locally, before a quota check, hardware verification or inference. This costs no attempt. The relay never retries or selects a substitute.
+- `--model` works alone. The default is 10 attempts per process across all clients using this relay. An accepted chat spends an attempt even if verification or inference fails. Once the cap is reached, further valid requests return HTTP 429. A restart resets this local counter. Hosted quotas still apply.
+- `--limit` requires `--model`. Use a decimal integer from 1 to 100 without leading zeros. If `QAVVI_LOCAL_ATTEMPTS` is set, it supplies the default and any explicit limit must match. Unknown models, duplicate flags and combinations with Studio, retrieval or speech flags stop startup.
+
+This setting controls routing through this process. It does not reserve GPU capacity, change the encryption and verification or prevent your app from contacting another API directly.
+
 ## Serve a signed Studio agent
 
 Use a custom specialist in an OpenAI-compatible desktop app. For example, customize [Line Editor](https://qavvi.xyz/studio?preset=line-editor) with a 100-word limit. Export the signed file from **Share**. Read the instructions, obtain the signing key fingerprint separately and [check the export](studio.md). Stop any running local relay first.

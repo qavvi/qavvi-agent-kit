@@ -37,6 +37,30 @@ function studioOptions(args) {
     return;
   }
 }
+function modelOptions(args) {
+  try {
+    const { values } = parseArgs({
+      args,
+      options: {
+        model: { type: "string", multiple: true },
+        limit: { type: "string", multiple: true },
+      },
+    });
+    if (
+      args.includes("--") ||
+      values.model?.length !== 1 ||
+      !isGpuModel(values.model[0]) ||
+      values.limit?.length > 1
+    )
+      return;
+    return { model: values.model[0], limit: values.limit?.[0] };
+  } catch {
+    return;
+  }
+}
+const pinned = modelOptions(flags);
+const envLimit = process.env.QAVVI_LOCAL_ATTEMPTS;
+const requested = pinned?.limit ?? envLimit ?? "10";
 const studio = studioOptions(flags);
 const speech =
   flags.includes("--with-speech") || flags.includes("--speech-only");
@@ -72,7 +96,16 @@ if (
     );
     process.exitCode = 1;
   }
-} else if (command === "serve" && (validFlags || studio)) {
+} else if (
+  command === "serve" &&
+  (!/^(?:[1-9][0-9]?|100)$/.test(requested) ||
+    (envLimit !== undefined && envLimit !== requested))
+) {
+  console.error(
+    "Use a whole number from 1 to 100 for the attempt limit. If set, QAVVI_LOCAL_ATTEMPTS must match --limit.",
+  );
+  process.exitCode = 2;
+} else if (command === "serve" && (validFlags || studio || pinned)) {
   let encoder, transcriber;
   async function cleanup() {
     const status = await Promise.allSettled([
@@ -82,8 +115,7 @@ if (
     if (status.some((r) => r.status === "rejected")) process.exitCode = 1;
   }
   try {
-    const limit = Number(process.env.QAVVI_LOCAL_ATTEMPTS ?? 10);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Error();
+    const limit = Number(requested);
     if (search) {
       const { openEncoder } = await import("../retrieval/encoder.mjs");
       encoder = await openEncoder();
@@ -99,6 +131,7 @@ if (
     };
     const server = await startRelay({
       agent,
+      pinnedModel: pinned?.model,
       key: await appKey(),
       limit,
       encoder,
@@ -114,6 +147,7 @@ if (
         ? "Using QAVVI_LOCAL_KEY."
         : "Local app key file: ~/.qavvi/relay.key",
     );
+    if (pinned) console.error("Confidential model: " + pinned.model);
     if (agent) {
       console.error("Studio model ID: " + studioModelId(agent.bytes));
       console.error(
@@ -159,7 +193,7 @@ if (
   }
 } else {
   console.error(
-    "Use npm run private:serve or npm run private:verify -- MODEL_ID. See docs/private-relay.md for supported flags.",
+    "Use npm run private:serve, npm run private:serve -- --model MODEL_ID [--limit 10] or npm run private:verify -- MODEL_ID. See docs/private-relay.md for supported flags.",
   );
   process.exitCode = 2;
 }

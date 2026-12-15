@@ -37,9 +37,11 @@ From a trusted checkout with Node.js 24.22.1 or later, run
 
 ```sh
 npm ci --ignore-scripts
-npm run private:verify -- Qwen/Qwen3.6-35B-A3B-FP8
-npm run private:serve
+npm run private:verify -- Qwen/Qwen3.6-35B-A3B-FP8 &&
+npm run private:serve -- --model Qwen/Qwen3.6-35B-A3B-FP8 --limit 10
 ```
+
+This configuration accepts one model and up to ten attempts per relay process. Other model IDs are rejected locally. A failed check can consume an attempt. [Choose a different model and limit](https://qavvi.xyz/#build), or omit both flags to allow every supported confidential model.
 
 Use `http://127.0.0.1:4107/v1` in a trusted local client. Read its local API key from `~/.qavvi/relay.key` on macOS or Linux. Keep this key on the device. The verification command checks live hardware evidence without sending a prompt. The local app and relay handle plaintext, and inference happens on a remote attested worker.
 

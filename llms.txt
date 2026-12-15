@@ -1,6 +1,11 @@
 # Qavvi Agent Kit
 
-> Local agent tools for discovery, inspection, quotes and service calls through Qavvi.
+> Private inference for local apps and agents, signed receipts, and MCP tools for discovery, quotes and service calls.
+
+- [Confidential GPU relay](docs/private-relay.md). Verify hardware before use. Configure a single allowed model with `npm run private:serve -- --model Qwen/Qwen3.8-27B --limit 10`. Attempts are per process. This route uses conventional encryption.
+- [Paired worker](docs/private-worker.md). Use hybrid post-quantum encryption to a machine you control. Compare the worker fingerprint independently.
+- [GPU receipt verification](docs/gpu-receipts.md)
+- [Model routes, request limits and examples](https://qavvi.xyz/llms.txt)
 
 - [Setup](docs/client-setup/README.md)
 - [Tools](docs/mcp-tools-reference.md)

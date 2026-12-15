@@ -164,9 +164,18 @@ export async function startRelay({
   agent,
   gateway,
   paired,
+  pinnedModel,
 }) {
   if (
     !validKey(key) ||
+    (pinnedModel !== undefined &&
+      (!isGpuModel(pinnedModel) ||
+        paired !== undefined ||
+        gateway !== undefined ||
+        localOnly ||
+        encoder !== undefined ||
+        transcriber !== undefined ||
+        agent !== undefined)) ||
     (paired !== undefined &&
       (typeof paired?.complete !== "function" ||
         typeof paired.model !== "string" ||
@@ -214,12 +223,14 @@ export async function startRelay({
       ]
     : studio || gateway
       ? [(studio ?? gateway).model]
-      : gpuModels.map(({ id }) => ({
-          id,
-          object: "model",
-          created: 0,
-          owned_by: "qavvi",
-        }));
+      : gpuModels
+          .filter(({ id }) => pinnedModel === undefined || id === pinnedModel)
+          .map(({ id }) => ({
+            id,
+            object: "model",
+            created: 0,
+            owned_by: "qavvi",
+          }));
   const expected = Buffer.from("Bearer " + key);
   const receipts = new Map();
   let pending = false;
@@ -294,9 +305,12 @@ export async function startRelay({
         : await parse(req, key).catch(() => undefined);
       if (res.destroyed) return;
       const body = local ? raw : chat.safeParse(raw).data;
-      const prepared = local
-        ? undefined
-        : prepareChat(body, studio, gateway, paired);
+      // Enforce the same allowlist as /v1/models before spending an attempt
+      // or contacting a provider, including for hardware verification.
+      const prepared =
+        local || !hostedModels.some(({ id }) => id === body?.model)
+          ? undefined
+          : prepareChat(body, studio, gateway, paired);
       if (
         !audio &&
         (local
