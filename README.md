@@ -23,6 +23,17 @@
 
 ---
 
+## Verify a confidential GPU reply
+
+[Open confidential chat](https://chat.qavvi.xyz/?route=confidential) or run a [Capsule](https://qavvi.xyz/capsules). Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.
+
+```sh
+npm ci --ignore-scripts
+node cli/verify-gpu-receipt.mjs qavvi-gpu-receipt.json
+```
+
+The [verifier](docs/gpu-receipts.md) checks the GLM signature over encrypted request and response hashes and validates the public hardware reports. Your prompt and reply stay out of the receipt. Full verification contacts evidence services. With `--offline`, the verifier checks only the signature against the supplied key.
+
 ## Sealed inference
 
 Use the Qavvi Security Protocol (QSP) to run a model request with a pinned worker key and a signed receipt. The client encrypts the request using hybrid ML-KEM-768 and X25519, then authenticates the encrypted reply using ML-DSA-65. The hosted worker and downstream model provider can read the submitted message. Redact sensitive details before sending.

@@ -27,6 +27,8 @@ test("published SHA-256 digests match all reference sources", async () => {
     "shared/entities.js", "shared/private-mask.js", "shared/private-models.js",
     "shared/prompt-guard.js", "shared/sealed.js", "src/sealed/client.js",
     "review/src/confidential/managed.ts", "review/src/confidential/pins.js",
+    "review/src/confidential/receipt.js", "review/src/confidential/route.js",
+    "cli/verify-gpu-receipt.mjs",
   ];
   const expected = await Promise.all(files.map(async (file) =>
     createHash("sha256").update(await read(file)).digest("hex") + "  " + file));

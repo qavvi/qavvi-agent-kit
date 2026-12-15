@@ -1,7 +1,9 @@
 import type { MeasuredDeployment } from "@nearai/inference-sdk";
-import { checkPins } from "./pins.js";
+import { checkPins, checkWorkerSet } from "./pins.js";
+import { createGpuReceipt, type GpuReceipt } from "./receipt.js";
+import { gpuId as managedModel } from "./route.js";
 
-export const managedModel = "z-ai/glm-5.3-flash";
+export { managedModel };
 const path = "/api/confidential/v1";
 type Payload = {
   body: {
@@ -56,6 +58,7 @@ async function verified(signal?: AbortSignal) {
     });
     const { models, gateway, verifiedAt } = await client.verify(managedModel);
     signal?.throwIfAborted();
+    checkWorkerSet(models);
     if (
       gateway.deploymentProvenance !== "verified" ||
       !models.length ||
@@ -96,6 +99,7 @@ export async function runManaged(
   signal: AbortSignal | undefined,
   onText: (value: string) => void,
   onStep?: Step,
+  onReceipt?: (receipt: GpuReceipt) => void,
 ): Promise<string> {
   const { model, messages, max_tokens = 1024 } = plan.body;
   if (
@@ -160,6 +164,8 @@ export async function runManaged(
       content.length > 65536
     )
       throw Error();
+    checkWorkerSet(receipt.attestations);
+    if (onReceipt) onReceipt(createGpuReceipt(receipt));
     answer = content;
   } catch {
     deadline.throwIfAborted();
