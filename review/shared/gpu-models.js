@@ -1,11 +1,12 @@
 // Public model policy shared by the browser, relay and receipt verifier.
-// Rates are ceilings in nano-USD per token. Studio also supports one inline image on the reviewed VL route.
+// Rates are ceilings in nano-USD per token. Studio accepts one inline JPEG only on reviewed vision routes.
 export const gpuId = "z-ai/glm-5.3-flash";
 export const gpuModels = Object.freeze([
   Object.freeze({
     id: gpuId,
     name: "GLM 5.3 Flash",
     short: "GLM 5.3",
+    vision: true,
     directAnswer: false,
     workerCount: 2,
     contextLength: 1_048_576,
@@ -17,6 +18,7 @@ export const gpuModels = Object.freeze([
     id: "Qwen/Qwen3.6-35B-A3B-FP8",
     name: "Qwen 3.6 35B",
     short: "Qwen 3.6",
+    vision: false,
     directAnswer: true,
     workerCount: 1,
     contextLength: 262_144,
@@ -28,6 +30,7 @@ export const gpuModels = Object.freeze([
     id: "Qwen/Qwen3-VL-30B-A3B-Instruct",
     name: "Qwen3 VL 30B",
     short: "Qwen3 VL",
+    vision: true,
     directAnswer: false,
     workerCount: 1,
     contextLength: 16_384,
@@ -39,6 +42,7 @@ export const gpuModels = Object.freeze([
     id: "Qwen/Qwen3.8-27B",
     name: "Qwen 3.8 27B",
     short: "Qwen 3.8",
+    vision: true,
     directAnswer: true,
     workerCount: 2,
     contextLength: 262_144,

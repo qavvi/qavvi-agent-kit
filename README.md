@@ -40,6 +40,10 @@ Use `http://127.0.0.1:4107/v1` in a trusted local client. Read its local API key
 
 [Configure a client, inspect a receipt and understand limits](docs/private-relay.md)
 
+## Review requests to external providers
+
+Use the [local gateway](docs/local-gateway.md) to inspect and approve exactly what a compatible app sends to OpenAI, Anthropic or Gemini. The gateway masks recognized details on your device and signs a local record of the exchange. This path uses your own provider credentials. The provider can read the approved request and may charge for it.
+
 ## Search files and transcribe voice notes offline
 
 Choose the local models you need. Each has a separate install and download step. Local processing runs on your device without a provider account.
@@ -55,6 +59,8 @@ Choose the local models you need. Each has a separate install and download step.
 Choose a preset in [Agent Studio](https://qavvi.xyz/studio) or create your own. The [Visual Guide](https://qavvi.xyz/studio?preset=visual-guide) supports a single reviewed image. The local relay's chat endpoint accepts text. Export the settings from Studio and obtain the signing key fingerprint separately to [check the file and test a sample answer offline](docs/studio.md). Shared agent settings are readable. Keep private information out of them.
 
 [Use your signed agent as a model in a desktop app](docs/private-relay.md#serve-a-signed-studio-agent). The relay checks the trusted fingerprint, pins the instructions and GPU model, and can withhold replies that fail the agent’s word and phrase checks.
+
+[Schedule a signed agent](docs/schedule.md) to run up to 12 reviewed prompts on your computer. Approve the masked plan once. The local runner saves a receipt for each verified reply and skips automatic retries. Your computer must be running at execution time.
 
 ## Verify a confidential GPU reply
 

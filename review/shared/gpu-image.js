@@ -1,4 +1,7 @@
-// Only this reviewed route accepts an inline image. No URL fetches or file IDs.
+import { getGpuModel } from "./gpu-models.js";
+
+// Visual Guide's default. Only reviewed vision models accept inline JPEGs.
+// No URL fetches, provider aliases or file IDs.
 export const visionModel = "Qwen/Qwen3-VL-30B-A3B-Instruct";
 export const maxJpegBytes = 40 * 1024;
 export const maxImageSide = 1024;
@@ -137,14 +140,14 @@ export function validateJpeg(value) {
  */
 export function imageRequest(model, messages, maxTokens, image) {
   if (
-    model !== visionModel ||
+    !getGpuModel(model)?.vision ||
     !Array.isArray(messages) ||
     ![1, 2].includes(messages.length) ||
     !Number.isInteger(maxTokens) ||
     maxTokens < 1 ||
     maxTokens > 2048
   )
-    throw Error("Use Qwen3 VL for one image and one message.");
+    throw Error("Choose a vision model for one image and one message.");
   const user = messages.at(-1);
   const system = messages.length === 2 ? messages[0] : undefined;
   if (
@@ -178,6 +181,9 @@ export function imageRequest(model, messages, maxTokens, image) {
       },
     ],
     max_tokens: maxTokens,
+    ...(getGpuModel(model)?.directAnswer
+      ? { chat_template_kwargs: { enable_thinking: false } }
+      : {}),
     stream: false,
   };
   // v4 adds 29 bytes before padding. A 65,536-byte frame fits the relay's

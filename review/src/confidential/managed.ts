@@ -23,7 +23,7 @@ export async function managedAvailable(
   signal?: AbortSignal,
   model: string = managedModel,
   credit = false,
-  steps: 1 | 3 = 1,
+  steps: 1 | 2 | 3 = 1,
 ): Promise<boolean> {
   try {
     if (!isGpuModel(model) || (credit && steps !== 1)) return false;
@@ -31,7 +31,7 @@ export async function managedAvailable(
       path +
         "/status?model=" +
         encodeURIComponent(model) +
-        (credit ? "&credit=1" : steps === 3 ? "&steps=3" : ""),
+        (credit ? "&credit=1" : steps > 1 ? "&steps=" + steps : ""),
       {
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(8000)])

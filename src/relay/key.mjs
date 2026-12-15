@@ -10,10 +10,20 @@ export function validKey(key) {
 
 // Owner-only, generated once. Environments without POSIX permissions must
 // supply their own random 32-byte hex secret through a local secret manager.
-export async function appKey(env = process.env, home = homedir()) {
-  if (env.QAVVI_LOCAL_KEY !== undefined) {
-    if (!validKey(env.QAVVI_LOCAL_KEY)) throw Error("Invalid local API key.");
-    return env.QAVVI_LOCAL_KEY;
+export function appKey(env = process.env, home = homedir()) {
+  return localKey(env.QAVVI_LOCAL_KEY, home, "relay.key");
+}
+
+// A client holding a confidential relay key must never be able to send
+// prompts to a third-party API just by changing the port.
+export function gatewayKey(env = process.env, home = homedir()) {
+  return localKey(env.QAVVI_GATEWAY_LOCAL_KEY, home, "gateway.key");
+}
+
+async function localKey(override, home, filename) {
+  if (override !== undefined) {
+    if (!validKey(override)) throw Error("Invalid local API key.");
+    return override;
   }
   if (!process.getuid || !constants.O_NOFOLLOW)
     throw Error("Local key required.");
@@ -28,7 +38,7 @@ export async function appKey(env = process.env, home = homedir()) {
     (dir.mode & 0o077) !== 0
   )
     throw Error("Unsafe key directory.");
-  const path = join(directory, "relay.key");
+  const path = join(directory, filename);
   const file = await open(path, "wx", 0o600).catch((error) => {
     if (error.code !== "EEXIST") throw error;
     return null;

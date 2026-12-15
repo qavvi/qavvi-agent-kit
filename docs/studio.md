@@ -2,6 +2,8 @@
 
 A Studio agent file describes an AI assistant. It includes the model, instructions, conversation starters and answer checks. **The file is plaintext.** Read the settings before sharing or using it. Keep private material out of instructions and examples.
 
+For an image question, open [Models](https://qavvi.xyz/models) and choose **Ask about an image** on GLM 5.3 Flash, Qwen 3.8 27B or Qwen3 VL. Studio shows you the exact resized image before approval. Check for sensitive details in the pixels. The agent settings file never includes the image. The local relay accepts text only.
+
 ## Get the fingerprint separately
 
 Each signed export creates a fresh signing key. Save the 64-character fingerprint somewhere you trust. For an agent someone sent you, confirm the fingerprint through a separate authenticated channel. A person who can replace both the file and the fingerprint can sign a replacement.

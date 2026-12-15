@@ -1,6 +1,8 @@
 # Documentation
 
 - [Private relay for OpenAI-compatible desktop clients](private-relay.md)
+- [Schedule signed agents locally](schedule.md)
+- [Review external provider calls](local-gateway.md)
 - [Local English voice transcription](local-speech.md)
 - [Offline embeddings and reranking](local-search.md)
 - [Confidential GPU receipts](gpu-receipts.md)

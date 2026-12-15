@@ -42,10 +42,11 @@ const chat = z
         12000,
   );
 
-function prepareChat(body, studio) {
+function prepareChat(body, studio, gateway) {
   if (!body) return;
   if (studio) return studio.prepare(body);
-  if (!isGpuModel(body.model)) return;
+  if (gateway ? body.model !== gateway.model.id : !isGpuModel(body.model))
+    return;
   return {
     model: body.model,
     messages: body.messages,
@@ -149,9 +150,18 @@ export async function startRelay({
   transcriber,
   localOnly = false,
   agent,
+  gateway,
 }) {
   if (
     !validKey(key) ||
+    (gateway !== undefined &&
+      (typeof gateway?.complete !== "function" ||
+        !gateway.model?.id ||
+        localOnly ||
+        encoder ||
+        transcriber ||
+        agent !== undefined ||
+        complete !== confidentialChat)) ||
     (agent !== undefined && (localOnly || encoder || transcriber)) ||
     typeof localOnly !== "boolean" ||
     (localOnly && !encoder && !transcriber) ||
@@ -167,14 +177,15 @@ export async function startRelay({
   )
     throw Error("Invalid relay settings.");
   const studio = agent === undefined ? undefined : studioRelayModel(agent);
-  const hostedModels = studio
-    ? [studio.model]
-    : gpuModels.map(({ id }) => ({
-        id,
-        object: "model",
-        created: 0,
-        owned_by: "qavvi",
-      }));
+  const hostedModels =
+    studio || gateway
+      ? [(studio ?? gateway).model]
+      : gpuModels.map(({ id }) => ({
+          id,
+          object: "model",
+          created: 0,
+          owned_by: "qavvi",
+        }));
   const expected = Buffer.from("Bearer " + key);
   const receipts = new Map();
   let pending = false;
@@ -249,7 +260,7 @@ export async function startRelay({
         : await parse(req, key).catch(() => undefined);
       if (res.destroyed) return;
       const body = local ? raw : chat.safeParse(raw).data;
-      const prepared = local ? undefined : prepareChat(body, studio);
+      const prepared = local ? undefined : prepareChat(body, studio, gateway);
       if (
         !audio &&
         (local
@@ -292,9 +303,21 @@ export async function startRelay({
           res.setHeader("X-Qavvi-Execution", "local");
           return json(res, 200, output);
         }
-        const result = await complete(prepared, signal);
-        signal.throwIfAborted();
         const id = "chatcmpl-" + randomBytes(16).toString("hex");
+        const result = gateway
+          ? await gateway.complete(prepared, signal, id)
+          : await complete(prepared, signal);
+        signal.throwIfAborted();
+        if (gateway) {
+          res.setHeader("X-Qavvi-Execution", "reviewed-external");
+          if (result.blocked)
+            return error(
+              res,
+              422,
+              "gateway_blocked",
+              "Local policy or review withheld this request. Nothing was sent.",
+            );
+        }
         if (receipts.size >= 4) receipts.delete(receipts.keys().next().value);
         receipts.set(id, result.receipt);
         setTimeout(() => receipts.delete(id), 5 * 60000).unref();
@@ -335,6 +358,13 @@ export async function startRelay({
             "Local processing failed. Nothing was sent to a provider.",
           );
         }
+        if (gateway && !res.destroyed && !res.headersSent)
+          return error(
+            res,
+            424,
+            "external_gateway_failed",
+            "No usable reply. An approved call may have consumed provider quota.",
+          );
         // 424 avoids typical client retries on 5xx. A dispatch can consume quota
         // even if verification or delivery of the answer fails.
         if (!res.destroyed && !res.headersSent)
