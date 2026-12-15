@@ -15,14 +15,14 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const hex = (value) => Buffer.from(value).toString("hex");
 const model = "Qwen/Qwen3.6-35B-A3B-FP8";
 // Synthetic worker reports exercise the offline schema and prove no hardware.
-function step(role, index) {
+function step(role, index, modelId = model, responseIndex = index) {
   const { secretKey, publicKey } = ed25519.keygen();
   const signingPublicKey = hex(publicKey);
   const signer = { signingAddress: signingPublicKey, signingAlgo: "ed25519" };
   const signedText = [
-    model,
+    modelId,
     hash("request" + index),
-    hash("response" + index),
+    hash("response" + responseIndex),
   ].join(":");
   const signature = hex(ed25519.sign(Buffer.from(signedText), secretKey));
   secretKey.fill(0);
@@ -31,7 +31,7 @@ function step(role, index) {
   const quote = { nonce, intelQuote: "c0ffee", eventLog: [] };
   return {
     role,
-    model,
+    model: modelId,
     receipt: {
       format: gpuReceiptFormat,
       signature: { kind: "provider_tee", signedText, signature, signer },
@@ -59,7 +59,13 @@ function step(role, index) {
   };
 }
 
-const sample = () => ["Analyst", "Critic", "Editor"].map(step);
+const sample = () =>
+  ["Analyst", "Critic", "Editor"].map((role, i) => step(role, i));
+const otherModel = "Qwen/Qwen3-VL-30B-A3B-Instruct";
+const pair = () => [
+  step("First model", 0),
+  step("Second model", 1, otherModel),
+];
 function seal(steps = sample()) {
   const format = "qavvi.team-proof.v1";
   const rows = steps.map(({ role, model, receipt }) => [
@@ -76,6 +82,49 @@ function seal(steps = sample()) {
   };
 }
 
+test("Comparison proofs require two distinct models and exchanges in the exact signed order", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () =>
+    assert.fail("Unexpected network request"),
+  );
+  const { bundle, fingerprint } = seal(pair());
+  const report = await verifyTeamProof(encode(bundle), fingerprint, {
+    comparisonOnly: true,
+  });
+  assert.deepEqual(report.steps, [
+    { role: "First model", model },
+    { role: "Second model", model: otherModel },
+  ]);
+  assert.deepEqual(await verifyTeamProof(encode(bundle), fingerprint), report);
+  for (const steps of [
+    pair().slice(0, 1),
+    pair().slice(1),
+    pair().reverse(),
+    [...pair(), step("Editor", 2)],
+    [pair()[0], step("Critic", 1, otherModel)],
+    [pair()[0], step("Second model", 1, model)],
+    [pair()[0], step("Second model", 0, otherModel, 1)],
+    [pair()[0], step("Second model", 1, otherModel, 0)],
+    [pair()[0], step("Second model", 1, "unapproved/model")],
+  ]) {
+    const invalid = seal(steps);
+    await assert.rejects(
+      verifyTeamProof(encode(invalid.bundle), invalid.fingerprint, {
+        hardware: true,
+      }),
+    );
+  }
+  const prefix = seal(sample().slice(0, 2));
+  await assert.rejects(
+    verifyTeamProof(encode(prefix.bundle), prefix.fingerprint, {
+      comparisonOnly: true,
+      hardware: true,
+    }),
+  );
+  bundle.steps[1] = step("Second model", 4, otherModel);
+  await assert.rejects(verifyTeamProof(encode(bundle), fingerprint));
+  assert.equal(network.mock.callCount(), 0);
+});
+
 test("Offline team proof checks ordered steps and legitimate prefixes without network", async (t) => {
   const request = t.mock.method(globalThis, "fetch", () =>
     assert.fail("Unexpected network request"),
@@ -85,7 +134,7 @@ test("Offline team proof checks ordered steps and legitimate prefixes without ne
     ["Writer", "Reviewer"],
     ["Advisor"],
   ]) {
-    const { bundle, fingerprint } = seal(roles.map(step));
+    const { bundle, fingerprint } = seal(roles.map((role, i) => step(role, i)));
     assert.deepEqual(await verifyTeamProof(encode(bundle), fingerprint), {
       fingerprint,
       hardware: false,
@@ -155,6 +204,7 @@ test("CLI needs a separate fingerprint, refuses ambiguous arguments, identifies 
   assert.equal(ok.status, 0);
   assert.match(ok.stdout, /Offline check only/);
   assert.match(ok.stdout, /2 of 3/);
+  assert.equal(run("--comparison", "--fingerprint", fingerprint).status, 1);
   assert.equal(run().status, 2);
   assert.equal(
     run("--fingerprint", fingerprint, "--offline", "--hardware").status,
@@ -165,4 +215,10 @@ test("CLI needs a separate fingerprint, refuses ambiguous arguments, identifies 
   const failed = run("--offline", "--fingerprint", fingerprint);
   assert.equal(failed.status, 1);
   assert.doesNotMatch(failed.stderr + failed.stdout, /private marker/);
+  const comparison = seal(pair());
+  await writeFile(file, encode(comparison.bundle));
+  const result = run("--comparison", "--fingerprint", comparison.fingerprint);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /Comparison: 2 of 2 models/);
+  assert.doesNotMatch(result.stdout, /of 3/);
 });

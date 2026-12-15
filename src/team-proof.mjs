@@ -40,12 +40,13 @@ function bytes(hex, length) {
 export async function verifyTeamProof(
   input,
   expectedFingerprint,
-  { hardware = false } = {},
+  { hardware = false, comparisonOnly = false } = {},
 ) {
   check(
     input instanceof Uint8Array &&
       input.byteLength <= teamProofLimit &&
       typeof hardware === "boolean" &&
+      typeof comparisonOnly === "boolean" &&
       typeof expectedFingerprint === "string" &&
       /^[a-f0-9]{64}$/i.test(expectedFingerprint),
   );
@@ -60,13 +61,20 @@ export async function verifyTeamProof(
     throw Error("Signing key fingerprint mismatch.");
 
   const { steps } = bundle;
+  check(Array.isArray(steps) && steps.length >= 1 && steps.length <= 3);
+  // Only three-role teams may produce prefixes or repeat models. The
+  // comparison label requires exactly two distinct worker-signed model IDs.
+  const comparison =
+    steps.length === 2 &&
+    steps[0]?.role === "First model" &&
+    steps[1]?.role === "Second model" &&
+    steps[0].model !== steps[1].model;
   check(
-    Array.isArray(steps) &&
-      steps.length >= 1 &&
-      steps.length <= 3 &&
-      sequences.some((order) =>
-        steps.every((step, i) => step?.role === order[i]),
-      ),
+    comparison ||
+      (!comparisonOnly &&
+        sequences.some((order) =>
+          steps.every((step, i) => step?.role === order[i]),
+        )),
   );
   // The v1 seal binds SHA-256 digests of compact receipt JSON, in export
   // property order. It permits a completed prefix of a three-role sequence.

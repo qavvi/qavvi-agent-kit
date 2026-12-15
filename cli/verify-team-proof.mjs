@@ -10,6 +10,7 @@ function options() {
       fingerprint: { type: "string", multiple: true },
       offline: { type: "boolean" },
       hardware: { type: "boolean" },
+      comparison: { type: "boolean" },
     },
     allowPositionals: true,
   });
@@ -24,6 +25,7 @@ function options() {
     file: positionals[0],
     fingerprint: values.fingerprint[0],
     hardware: values.hardware === true,
+    comparisonOnly: values.comparison === true,
   };
 }
 
@@ -55,7 +57,7 @@ try {
   args = options();
 } catch {
   console.error(
-    "Usage: node cli/verify-team-proof.mjs [--offline | --hardware] --fingerprint SHA256_HEX FILE.json",
+    "Usage: node cli/verify-team-proof.mjs [--comparison] [--offline | --hardware] --fingerprint SHA256_HEX FILE.json",
   );
   process.exitCode = 2;
 }
@@ -64,7 +66,7 @@ if (args) {
     const report = await verifyTeamProof(
       await read(args.file),
       args.fingerprint,
-      { hardware: args.hardware },
+      { hardware: args.hardware, comparisonOnly: args.comparisonOnly },
     );
     console.log(
       "Trusted fingerprint matched. ML-DSA-65 seal and all receipt signatures verified.",
@@ -75,14 +77,16 @@ if (args) {
         : "Offline check only. Worker identities and hardware were not checked.",
     );
     console.log(
-      "Included steps: " +
-        report.steps.length +
-        " of 3. This proof cannot authenticate a plaintext transcript.",
+      report.steps[0].role === "First model"
+        ? "Comparison: 2 of 2 models. This proof cannot establish a shared question or authenticate answer text."
+        : "Included steps: " +
+            report.steps.length +
+            " of 3. This proof cannot authenticate a plaintext transcript.",
     );
     console.log(JSON.stringify(report, null, 2));
   } catch {
     console.error(
-      "Team proof verification failed. Check the original file and trusted fingerprint." +
+      "Proof verification failed. Check the proof type, original file and trusted fingerprint." +
         (args.hardware
           ? " Hardware verification also needs network access."
           : ""),

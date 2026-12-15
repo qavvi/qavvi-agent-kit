@@ -1,4 +1,4 @@
-# Verify a team proof
+# Verify a team or comparison proof
 
 A team proof records a signed sequence of one to three confidential GPU receipts. It can show that the file you received contains the same sequence someone sealed, including the exact exported worker evidence.
 
@@ -14,7 +14,7 @@ Use a trusted checkout with Node.js 24.22.1 or later. Install dependencies with 
 node cli/verify-team-proof.mjs --fingerprint HEX qavvi-team-proof.json
 ```
 
-This command works offline by default. It requires the fingerprint, checks the ML-DSA-65 seal and verifies each Ed25519 signature against the key supplied in its GPU receipt. It prints the included step count, roles and model IDs. Confirm the list matches what you expected. A one-step or two-step proof covers a partial run.
+This command works offline by default. It requires the fingerprint, checks the ML-DSA-65 seal and verifies each Ed25519 signature against the key supplied in its GPU receipt. It prints the included step count, roles and model IDs. Confirm the list matches what you expected. A team proof with one or two steps covers a partial team run.
 
 The offline check does not prove the supplied worker keys belong to approved hardware. To verify hardware too, opt in to network access.
 
@@ -23,6 +23,18 @@ node cli/verify-team-proof.mjs --hardware --fingerprint HEX qavvi-team-proof.jso
 ```
 
 Only after every offline check passes does this command recheck each worker's archived evidence against the kit's deployment pins. The [hardware check](gpu-receipts.md) contacts evidence services. It runs no inference. It cannot establish that a worker is online now.
+
+## Verify a comparison
+
+In [Compare](https://qavvi.xyz/compare), select **Create signed proof** after both answers arrive. Download the file and save the signing key fingerprint separately. Use the [browser verifier](https://qavvi.xyz/team?proof=comparison#verify) or run this command with the trusted fingerprint in place of `HEX`.
+
+```sh
+node cli/verify-team-proof.mjs --comparison --fingerprint HEX qavvi-comparison-proof.json
+```
+
+Add `--hardware` to check the archived worker evidence online. Use `--comparison` when you expect a complete pair. It rejects partial or full team runs. Without this option, the verifier recognizes both types and reports which it checked.
+
+A comparison uses the same signed format and exactly two ordered roles, `First model` and `Second model`. Both model IDs must be different and supported by the verifier. Both request hashes and both response hashes must be distinct. Check the model order against the original selection. The signer groups the two receipts. The workers do not confirm that the requests were related, ran together or contained the same question.
 
 ## What a successful check means
 
