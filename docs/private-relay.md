@@ -66,7 +66,7 @@ Run `node cli/verify-gpu-receipt.mjs receipt.json` to [verify the hardware evide
 - `POST /v1/chat/completions` accepts one to 17 text messages with roles `system`, `user` or `assistant`. The limit is 12,000 UTF-16 code units combined and 96 KiB of JSON. Set either `max_tokens` or `max_completion_tokens` from 1 to 2,048. The default is 1,024. Optional settings are `temperature`, `top_p`, `n: 1`, `store: false`, `stream` and `stream_options.include_usage`. Other fields, images, tools and the Responses API are unsupported.
 - With `stream: true`, server-sent events arrive together after verification. No partial text is released before the worker signature checks pass. Usage appears when available.
 - `GET /v1/receipts/{id}` returns the GPU receipt for the local completion ID. The response header `X-Qavvi-Receipt` also gives this path. Every endpoint requires the same local bearer key.
-- The relay allows one active request and ten valid attempts per process by default. Set `QAVVI_LOCAL_ATTEMPTS` from 1 to 100 to adjust the local cap. The hosted limits are independent. A failed check can consume an attempt. A failure after dispatch can consume remote quota. The relay never automatically resubmits a completion.
+- The relay allows one active request and ten valid hosted chat attempts per process by default. Set `QAVVI_LOCAL_ATTEMPTS` from 1 to 100 to adjust the local cap. The hosted limits are independent. A failed check can consume an attempt. A failure after dispatch can consume remote quota. The relay never automatically resubmits a completion.
 - HTTP 400 indicates unsupported input. Check the local key for 401 and the host or browser headers for 403. For 424, check availability and run `private:verify` before another request. HTTP 429 means another local request is running or the local cap has been reached. There is no fallback to a different or unencrypted model.
 
 ## Trust boundaries
@@ -74,3 +74,7 @@ Run `node cli/verify-gpu-receipt.mjs receipt.json` to [verify the hardware evide
 The app, operating system, local loopback transport and Node process can see your text. Choose a client that does not send diagnostics, prompts or chat history elsewhere. The relay writes no prompt or answer logs. It does not mask sensitive information. A compromised device or dependency can defeat these protections.
 
 The [NEAR AI SDK](https://github.com/nearai/inference-sdk/blob/main/js/docs/verification-guide.md) verifies fresh Intel and NVIDIA evidence against pinned deployments. Qavvi terminates HTTPS, so the SDK does not bind the gateway quote to the Qavvi TLS certificate. The SDK encrypts the prompt locally for the attested worker and checks its Ed25519 signature over the encrypted exchange. The worker handles plaintext. Qavvi's relay can see metadata such as IP, model, timing, sizes and reported usage. Evidence services receive hardware verification requests. This route uses classical encryption and signatures. It is separate from [QSP sealed inference](sealed-client.md).
+
+## Search without hosted chat
+
+Use the [optional local encoder](local-search.md) to enable embeddings and reranking on this device. The local-only option disables hosted chat routes.

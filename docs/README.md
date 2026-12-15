@@ -1,6 +1,7 @@
 # Documentation
 
 - [Private relay for OpenAI-compatible desktop clients](private-relay.md)
+- [Offline embeddings and reranking](local-search.md)
 - [Confidential GPU receipts](gpu-receipts.md)
 - [Verify team proofs offline](team-proofs.md)
 - [Verify a signed Studio agent offline](studio.md)

@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { gpuModels, isGpuModel } from "../../review/shared/gpu-models.js";
+import { retrievalModels, retrievalResponse } from "./retrieval.mjs";
 import { validKey } from "./key.mjs";
 import { confidentialChat } from "./confidential.mjs";
 
@@ -39,7 +40,7 @@ const chat = z
         12000,
   );
 
-async function parse(req) {
+async function parse(req, key) {
   if (
     !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(
       req.headers["content-type"] ?? "",
@@ -57,7 +58,10 @@ async function parse(req) {
   const body = JSON.parse(
     new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)),
   );
-  return chat.safeParse(body).data;
+  // Check decoded strings as well as ordinary JSON text, including escaped
+  // characters. Do not embed a local key or forward one to a worker.
+  if (JSON.stringify(body).includes(key)) return;
+  return body;
 }
 
 function json(res, status, value) {
@@ -127,9 +131,14 @@ export async function startRelay({
   port = 4107,
   limit = 10,
   complete = confidentialChat,
+  encoder,
+  localOnly = false,
 }) {
   if (
     !validKey(key) ||
+    typeof localOnly !== "boolean" ||
+    (localOnly && !encoder) ||
+    (encoder !== undefined && typeof encoder?.embed !== "function") ||
     !Number.isInteger(port) ||
     port < 0 ||
     port > 65535 ||
@@ -186,29 +195,43 @@ export async function startRelay({
       if (req.method === "GET" && req.url === "/v1/models") {
         return json(res, 200, {
           object: "list",
-          data: gpuModels.map(({ id }) => ({
-            id,
-            object: "model",
-            created: 0,
-            owned_by: "qavvi",
-          })),
+          data: [
+            ...(localOnly
+              ? []
+              : gpuModels.map(({ id }) => ({
+                  id,
+                  object: "model",
+                  created: 0,
+                  owned_by: "qavvi",
+                }))),
+            ...(encoder ? retrievalModels : []),
+          ],
         });
       }
       const id = /^\/v1\/receipts\/(chatcmpl-[a-f0-9]{32})$/.exec(req.url)?.[1];
       if (req.method === "GET" && id && receipts.has(id))
         return json(res, 200, receipts.get(id));
-      if (req.method !== "POST" || req.url !== "/v1/chat/completions") {
+      const retrieve =
+        !!encoder && (req.url === "/v1/embeddings" || req.url === "/v1/rerank");
+      if (
+        req.method !== "POST" ||
+        (!retrieve && (localOnly || req.url !== "/v1/chat/completions"))
+      ) {
         return error(res, 404, "not_found", "No such local route.");
       }
-      const body = await parse(req).catch(() => undefined);
-      if (!body || body.messages.some((m) => m.content.includes(key)))
+      const raw = await parse(req, key).catch(() => undefined);
+      if (res.destroyed) return;
+      const body = retrieve ? raw : chat.safeParse(raw).data;
+      if (!body)
         return error(
           res,
           400,
           "invalid_request_error",
-          "Expected a supported model and text messages. Check options and limits.",
+          retrieve
+            ? "Expected a supported local model and valid JSON input."
+            : "Expected a supported model and text messages. Check options and limits.",
         );
-      if (pending || !remaining)
+      if (pending || (!retrieve && !remaining))
         return error(
           res,
           429,
@@ -218,7 +241,7 @@ export async function startRelay({
             : "Local session attempt limit reached.",
         );
       pending = true;
-      remaining--;
+      if (!retrieve) remaining--;
       const cancel = new AbortController();
       res.once("close", () => cancel.abort());
       const signal = AbortSignal.any([
@@ -226,6 +249,17 @@ export async function startRelay({
         AbortSignal.timeout(100000),
       ]);
       try {
+        if (retrieve) {
+          const output = await retrievalResponse(
+            req.url,
+            body,
+            encoder,
+            signal,
+          );
+          signal.throwIfAborted();
+          res.setHeader("X-Qavvi-Execution", "local");
+          return json(res, 200, output);
+        }
         const result = await complete(
           {
             model: body.model,
@@ -242,7 +276,22 @@ export async function startRelay({
         receipts.set(id, result.receipt);
         setTimeout(() => receipts.delete(id), 5 * 60000).unref();
         answer(res, id, body, result);
-      } catch {
+      } catch (err) {
+        if (retrieve && !res.destroyed && !res.headersSent) {
+          if (err instanceof TypeError)
+            return error(
+              res,
+              400,
+              "invalid_request_error",
+              "Check the local model, input lengths and retrieval options.",
+            );
+          return error(
+            res,
+            503,
+            "local_model_unavailable",
+            "Local processing failed. Nothing was sent to a provider.",
+          );
+        }
         // 424 avoids typical client retries on 5xx. A dispatch can consume quota
         // even if verification or delivery of the answer fails.
         if (!res.destroyed && !res.headersSent)

@@ -1,3 +1,4 @@
+import { imageRequest } from "../../shared/gpu-image.js";
 import type { MeasuredDeployment } from "@nearai/inference-sdk";
 import { checkPins, checkWorkerSet } from "./pins.js";
 import { createGpuReceipt, type GpuReceipt } from "./receipt.js";
@@ -122,6 +123,7 @@ export async function runManaged(
   onReceipt?: (receipt: GpuReceipt) => void,
   pass?: string,
   onPassDispatch?: () => void,
+  jpeg?: string,
 ): Promise<string> {
   const { model, messages, max_tokens = 1024 } = plan.body;
   if (
@@ -146,6 +148,9 @@ export async function runManaged(
     role: role as "user" | "assistant" | "system",
     content,
   }));
+  const image = jpeg === undefined
+    ? undefined
+    : imageRequest(model, safe, max_tokens, jpeg);
   const abort = AbortSignal.timeout(100000);
   const deadline = signal ? AbortSignal.any([signal, abort]) : abort;
   onStep?.("Checking availability");
@@ -166,7 +171,7 @@ export async function runManaged(
     deadline.throwIfAborted();
     if (pass !== undefined) onPassDispatch?.();
     const result = await client.chat.completions.create(
-      {
+      image ?? {
         model,
         messages: safe,
         max_tokens,

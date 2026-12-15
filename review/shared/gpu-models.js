@@ -1,5 +1,5 @@
 // Public model policy shared by the browser, relay and receipt verifier.
-// Rates are ceilings in nano-USD per token. Only text requests are supported.
+// Rates are ceilings in nano-USD per token. Studio also supports one inline image on the reviewed VL route.
 export const gpuId = "z-ai/glm-5.3-flash";
 export const gpuModels = Object.freeze([
   Object.freeze({
