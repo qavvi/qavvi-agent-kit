@@ -1,0 +1,101 @@
+{
+  "runtimeMeasurements": {
+    "osImageHash": "3bb7d262416f47db06855d7b7cf7d380538747206014b3c0adcddfef9b7c4ef2",
+    "composeHash": "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9"
+  },
+  "composeManager": {
+    "runtimeMeasurements": {
+      "osImageHash": "3bb7d262416f47db06855d7b7cf7d380538747206014b3c0adcddfef9b7c4ef2",
+      "composeHash": "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9"
+    },
+    "tcbStatus": "UpToDate",
+    "actions": [
+      {
+        "timestamp": "2026-11-10T00:35:55.604632305+00:00",
+        "action": "compose_up",
+        "tag": "v0.0.554",
+        "commit": "fe7493ee3a0b3d36c1079c095de554e7b218da5c",
+        "file": "prod/rotate-compose-manager-token.yaml",
+        "file_sha256": "3154095bde664e261c18e034f2c74419014559583e260799f1528fd9bb016371",
+        "services": [
+          "rotate-token"
+        ]
+      },
+      {
+        "timestamp": "2026-11-10T00:36:24.210940833+00:00",
+        "action": "compose_down",
+        "tag": "v0.0.554",
+        "commit": "fe7493ee3a0b3d36c1079c095de554e7b218da5c",
+        "file": "prod/rotate-compose-manager-token.yaml",
+        "services": [
+          "rotate-token"
+        ]
+      },
+      {
+        "timestamp": "2026-11-20T01:38:27.462462754+00:00",
+        "action": "compose_manager_started",
+        "container": "compose-manager",
+        "image": "nearaidev/compose-manager@sha256:ae4332fdb0bfccf6410bc153a58d0b72a596a989cbb98fd5b6461fe32e079814"
+      },
+      {
+        "timestamp": "2026-12-08T18:39:58.621618701+00:00",
+        "action": "compose_up",
+        "tag": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "commit": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "file": "prod/sage-pull.yaml",
+        "file_sha256": "f51ae989d8d8159b383a3a9b2f513b5ab894cb29fa6d2017fb1411c4fbe08b9b",
+        "services": [
+          "sage-pull"
+        ]
+      },
+      {
+        "timestamp": "2026-12-08T18:40:36.979895604+00:00",
+        "action": "compose_down",
+        "tag": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "commit": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "file": "prod/sage-pull.yaml",
+        "services": [
+          "sage-pull"
+        ]
+      },
+      {
+        "timestamp": "2026-12-08T18:40:53.603042993+00:00",
+        "action": "compose_up",
+        "tag": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "commit": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "file": "prod/pack-small-models.yaml",
+        "file_sha256": "a08263aadb1e47efa5e4c9750f87a6c8369ae2096fa7a1e50141a0b7f2347111",
+        "services": [
+          "sage",
+          "sage-dstack"
+        ]
+      },
+      {
+        "timestamp": "2026-12-09T03:10:39.717569413+00:00",
+        "action": "compose_stage",
+        "tag": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "commit": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "file": "prod/pack-small-models.yaml",
+        "file_sha256": "a08263aadb1e47efa5e4c9750f87a6c8369ae2096fa7a1e50141a0b7f2347111",
+        "services": [
+          "dcgm-shared-gpu3",
+          "model-sg-flux2-klein-4b-tp1",
+          "model-vllm-whisper-large-v3-tp1"
+        ]
+      },
+      {
+        "timestamp": "2026-12-09T03:10:46.690301952+00:00",
+        "action": "compose_up",
+        "tag": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "commit": "7b1b611c99a5ca1353cc9e07c93445d4b9eb64a5",
+        "file": "prod/pack-small-models.yaml",
+        "file_sha256": "a08263aadb1e47efa5e4c9750f87a6c8369ae2096fa7a1e50141a0b7f2347111",
+        "services": [
+          "dcgm-shared-gpu3",
+          "model-sg-flux2-klein-4b-tp1",
+          "model-vllm-whisper-large-v3-tp1"
+        ]
+      }
+    ]
+  }
+}

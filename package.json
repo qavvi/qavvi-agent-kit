@@ -23,7 +23,8 @@
     "tests/prompt-guard.test.mjs",
     "tests/sealed.test.mjs",
     "cli",
-    "tests/gpu-receipt.test.mjs"
+    "tests/gpu-receipt.test.mjs",
+    "tests/fixtures/near-actions.json"
   ],
   "engines": {
     "node": ">=22"

@@ -10,11 +10,20 @@ const workerOS =
 const workers = new Map([
   [
     "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9",
-    "01f723aeb59e08b57e9ea965d64dade6495af3dc7c1c7c380b1e65f88397a5c1",
+    // Exact, ordered logs only. NEAR prunes superseded actions after seven
+    // days. The last two hashes cover only the scheduled expiry of the
+    // earlier Sage startup and staging event. Never strip actions at runtime.
+    new Map([
+      ["f5ca1cd5fc973583a22bec4afb39f79d7d6a25dde5955b8df295c13f4008c577", 0],
+      ["f3b69a7ea1b31fa645b0aa5bb3a4082f1fc9175ace43ba9ca7146de253aead4a", Date.parse("2026-12-15T18:40:54Z")],
+      ["d4d3e0caa72b974a37d19779e9c0c0291024d3a70ec07246de7c13d5290e31ad", Date.parse("2026-12-16T03:10:40Z")],
+    ]),
   ],
   [
     "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b",
-    "4af2129aa12dfe08881df5f9f4ddf13d7932261ba33782f87b2b2d247a0ef49e",
+    new Map([
+      ["4af2129aa12dfe08881df5f9f4ddf13d7932261ba33782f87b2b2d247a0ef49e", 0],
+    ]),
   ],
 ]);
 
@@ -68,7 +77,8 @@ export async function checkPins(d, kind) {
     const hex = Array.from(digest, (v) => v.toString(16).padStart(2, "0")).join(
       "",
     );
-    if (hex === workers.get(composeHash)) return;
+    const validFrom = workers.get(composeHash)?.get(hex);
+    if (validFrom !== undefined && Date.now() >= validFrom) return;
   }
   throw Error("Unknown NEAR AI deployment.");
 }

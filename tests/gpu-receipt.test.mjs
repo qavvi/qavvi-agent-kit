@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { checkPins } from "../review/src/confidential/pins.js";
 import {
   createGpuReceipt,
   gpuReceiptFormat,
@@ -17,6 +18,32 @@ const model = "z-ai/glm-5.3-flash";
 const requestHash = "1".repeat(64);
 const responseHash = "2".repeat(64);
 const offline = { hardware: false };
+
+test("only the reviewed worker log and its exact scheduled expirations pass", async (t) => {
+  const d = JSON.parse(await readFile(new URL("./fixtures/near-actions.json", import.meta.url), "utf8"));
+  const log = d.composeManager.actions;
+  const verify = (actions) => checkPins({
+    ...d,
+    composeManager: { ...d.composeManager, actions },
+  }, "model");
+  const seven = log.filter((_, i) => i !== 5);
+  const six = seven.filter((event) => event.action !== "compose_stage");
+  const clock = t.mock.method(Date, "now", () => Date.parse("2026-12-15T18:40:53Z"));
+  await verify(log);
+  await assert.rejects(verify(seven));
+  clock.mock.mockImplementation(() => Date.parse("2026-12-15T18:40:54Z"));
+  await verify(seven);
+  await assert.rejects(verify(six));
+  clock.mock.mockImplementation(() => Date.parse("2026-12-16T03:10:40Z"));
+  for (const actions of [log, seven, six]) {
+    await verify(actions);
+    await assert.rejects(verify([...actions].reverse()));
+    await assert.rejects(verify([...actions, actions[0]]));
+    await assert.rejects(verify([{ ...actions[0], services: ["unknown"] }, ...actions.slice(1)]));
+    await assert.rejects(verify(actions.slice(0, -1)));
+  }
+  await assert.rejects(verify(log.filter((event) => event.action !== "compose_stage")));
+});
 
 // Real Ed25519 signatures over synthetic hashes. The quote and GPU fields are
 // structurally representative placeholders. They must never prove identity.
