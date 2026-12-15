@@ -1,0 +1,14 @@
+{
+  "app": {
+    "bytes": 4256220,
+    "sha256": "88e02364544b8a0a3acd495404fd8925e5f30b14f8a899aff4486faec82faf15"
+  },
+  "general": {
+    "bytes": 396705472,
+    "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a"
+  },
+  "coder": {
+    "bytes": 491400064,
+    "sha256": "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32"
+  }
+}

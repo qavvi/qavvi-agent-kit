@@ -5,6 +5,7 @@
 - [Review external provider calls](local-gateway.md)
 - [Local English voice transcription](local-speech.md)
 - [Offline embeddings and reranking](local-search.md)
+- [Check Qavvi Offline and local model files](offline-app.md)
 - [Confidential GPU receipts](gpu-receipts.md)
 - [Verify team proofs offline](team-proofs.md)
 - [Verify a signed Studio agent offline](studio.md)

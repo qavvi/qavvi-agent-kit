@@ -44,6 +44,10 @@ Use `http://127.0.0.1:4107/v1` in a trusted local client. Read its local API key
 
 Use the [local gateway](docs/local-gateway.md) to inspect and approve exactly what a compatible app sends to OpenAI, Anthropic or Gemini. The gateway masks recognized details on your device and signs a local record of the exchange. This path uses your own provider credentials. The provider can read the approved request and may charge for it.
 
+## Check the standalone offline app
+
+[Verify Qavvi Offline before opening it](docs/offline-app.md). From a trusted kit checkout with Node.js 22 or later, run `node cli/verify-offline.mjs Qavvi-Offline.html`. The command checks the downloaded app against this kit’s build fingerprint. It needs no dependency install or website connection. You can also check the local model file.
+
 ## Search files and transcribe voice notes offline
 
 Choose the local models you need. Each has a separate install and download step. Local processing runs on your device without a provider account.
