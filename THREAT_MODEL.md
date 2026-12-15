@@ -17,3 +17,11 @@ Protected mode (`qavvi-pq-v1`) extends the optional manifest utility with persis
 ## Sealed inference
 
 The [sealed client](docs/sealed-client.md) uses a separate protocol for model requests. The pinned worker decrypts each request and signs a receipt over encrypted request and reply hashes. Anyone with the worker seed can sign statements and decrypt recorded traffic. A verified receipt cannot establish trusted hardware, model execution, correct output or the identity of the caller. Consult the [protocol](docs/sealed-protocol.md) for key distribution, replay prevention and metadata visibility.
+
+## Private inference
+
+The [offline checks and review package](docs/private-inference.md) cover local text minimization and the sealed worker boundary. The browser, its extensions and the delivered application can see the original text. Alias maps and restored replies remain sensitive. Rules can miss details or over-mask a request. Unique context, history and repeated labels can identify a person. Review the exact messages before submission, and treat model-generated aliases as untrusted input before restoring, displaying or sharing them.
+
+On `qavvi-zdr`, the Qavvi worker, gateway and selected provider process the submitted text. Provider policy, logging, training and deletion depend on operators. A worker signature cannot establish downstream compliance. The client cannot undo a dispatch when reply verification fails.
+
+The separate NEAR AI client targets a measured GLM deployment. Its trust depends on the SDK, hardware vendors, original measurements, allowed software and model worker. Pinning cannot detect software defects already present at first observation. Traffic metadata remains observable. This path uses classical cryptography. The kit includes review copies only and performs no hardware verification in the offline checks.

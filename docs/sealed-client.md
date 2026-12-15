@@ -12,7 +12,7 @@ Open [Capsules](https://qavvi.xyz/capsules), review a sample, run it, and choose
 node bin/qavvi-sealed.mjs verify /path/to/receipt.json
 ```
 
-The receipt contains a signed record of the encrypted exchange. It omits the text and cannot recover it.
+The receipt contains a signed record of the encrypted exchange. It omits the text and cannot recover it. You can also pass an expected `--mode` and `--model` to reject a valid receipt for a different route. See [private inference verification](private-inference.md#verify-a-downloaded-sealed-receipt).
 
 ## Run a hosted request
 

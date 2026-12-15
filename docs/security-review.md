@@ -6,6 +6,8 @@ This release has automated tests and implementation review by its authors. No ex
 
 ## Reproduce the evidence
 
+For local masking, sealed model requests and the separate confidential GPU client, see the [private inference review package](private-inference.md). The checks below cover protected tool calls.
+
 Run `npm ci --ignore-scripts`, `npm run check`, and `npm test` from the agent-kit repository. `tests/protection.test.mjs` covers signature tampering, purpose confusion, malformed encodings, trusted root substitution, dual-signed rotation, rollback, persisted revocation, concurrent replay, expired requests, unsigned gateway dispatches, provider failures and receipt alteration. The website repository adds HTTP gateway tests for review downgrade, changed input, pending-call revocation and invalid provider responses, alongside existing checkout tests.
 
 The provider example uses real ML-DSA signatures and persistent replay storage. Its example business result is document structure extraction. It does not simulate quantum attacks or demonstrate that x402 settlement is quantum-resistant. Paid integration tests use facilitator fixtures; a funded production settlement requires a separately authorized wallet test.

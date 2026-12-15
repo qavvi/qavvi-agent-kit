@@ -6,6 +6,7 @@ This is Qavvi’s application protocol for one encrypted request and response wi
 
 - A client must already trust the SHA-256 fingerprint of the worker’s raw ML-DSA public key. Supply the pin from a reviewed release or a separate authenticated channel. A pin copied from the presented manifest or receipt cannot establish trust. A key change requires independent verification before updating the pin.
 - The **qavvi-gateway** worker sees the decrypted request. It forwards accepted messages to Vercel AI Gateway and the model provider, who can read and may retain them. Redact sensitive data locally first. **self-hosted** denotes a worker run by its operator, who controls the worker and any connected runtime.
+- **qavvi-zdr** also terminates encryption at the worker. The worker requests a fixed provider and a zero data retention policy. See the [private inference review](private-inference.md) for scope and tests.
 - A signed mode and model are assertions made by the worker. The signature cannot establish the underlying hardware, executing software, model identity, the provider’s policies, or whether the answer is true. The protocol does not supply hardware attestation. It does not authenticate a user or authorize a payment.
 - TLS remains necessary outside local development. Network metadata, the selected model, message sizes and timing remain visible. A compromised client, worker or key can defeat the protection. The worker derives long-lived keys from a single master seed. Compromise of that seed can expose recorded ciphertexts, even for expired manifests. Rotate and protect it accordingly.
 
@@ -19,7 +20,7 @@ This is Qavvi’s application protocol for one encrypted request and response wi
 
 ## Encoding and derivation
 
-The reference is [src/sealed.mjs](../src/sealed.mjs), using `@noble/post-quantum@0.7.1` presets `ml_kem768_x25519` and `ml_dsa65`. Binary values use canonical padded standard Base64. IDs and SHA-256 hashes use lowercase hexadecimal. Times are integer Unix milliseconds. Each signed, authenticated or hashed object is flat with fixed field names and only strings or safe integers. Inputs to signatures, AAD and hashes are UTF-8 bytes of `qavvi-sealed-v1/<label>`, a line feed, and compact JSON with lexicographically sorted keys. Reject unknown fields and ambiguous encodings.
+The reference is [shared/sealed.js](../shared/sealed.js), using `@noble/post-quantum@0.7.1` presets `ml_kem768_x25519` and `ml_dsa65`. Binary values use canonical padded standard Base64. IDs and SHA-256 hashes use lowercase hexadecimal. Times are integer Unix milliseconds. Each signed, authenticated or hashed object is flat with fixed field names and only strings or safe integers. Inputs to signatures, AAD and hashes are UTF-8 bytes of `qavvi-sealed-v1/<label>`, a line feed, and compact JSON with lexicographically sorted keys. Reject unknown fields and ambiguous encodings.
 
 The worker derives separate 32-byte ML-DSA and hybrid KEM seeds using HKDF with a random 32-byte master seed, the UTF-8 salt `qavvi-sealed-v1` and the respective info strings `qavvi-sealed-v1/worker-signing` and `qavvi-sealed-v1/worker-kem`. The worker signs a manifest containing version, mode, model, issue and expiration times, fingerprint, signing key and KEM key. Signature labels are `manifest-signature` and `receipt-signature`, excluding only the signature field.
 

@@ -4,7 +4,7 @@ import { runSealed, QAVVI_WORKER_PIN } from '../src/sealed-client.mjs';
 import { verifyEvidence } from '../src/sealed.mjs';
 
 const help = `qavvi-sealed run input.json --model <id> --out proof.receipt.json [--pin <sha256>] [--base-url <url>] [--mode qavvi-gateway|self-hosted]
-qavvi-sealed verify proof.receipt.json [--pin <sha256>]
+qavvi-sealed verify proof.receipt.json [--pin <sha256>] [--mode <expected-mode>] [--model <expected-model>]
 
 Run sends messages encrypted to a worker that can read them. The hosted worker
 also forwards them to the model provider. Redact sensitive information first.
@@ -42,10 +42,12 @@ async function main([action, file, ...args]) {
   if (!action || action === '--help') return console.log(help);
   if (!['run', 'verify'].includes(action) || !file) throw Error();
   if (action === 'verify') {
-    const flags = parse(args, ['--pin']);
+    const flags = parse(args, ['--pin', '--mode', '--model']);
     const evidence = await load(file, 32_768, true);
     await verifyEvidence(evidence, flags['--pin'] ?? QAVVI_WORKER_PIN);
     const { id, model, mode } = evidence.receipt;
+    if ((flags['--mode'] && mode !== flags['--mode']) ||
+        (flags['--model'] && model !== flags['--model'])) throw Error();
     console.log(JSON.stringify({ valid: true, id, model, mode, fingerprint: evidence.manifest.fingerprint,
       scope: 'Worker signature over encrypted exchange hashes. Hardware and model execution are unverified.' }));
     return;
@@ -72,7 +74,7 @@ async function main([action, file, ...args]) {
 main(process.argv.slice(2)).catch(() => {
   // Never echo raw provider responses, parse errors, or local file contents.
   console.error(process.argv[2] === 'verify'
-    ? 'Receipt verification failed. Check the file and trusted fingerprint.'
+    ? 'Receipt verification failed. Check the file, trusted fingerprint and expected route.'
     : 'Sealed request failed. Check input, worker, pin and unused output path. Run with --help for usage.');
   process.exitCode = 1;
 });

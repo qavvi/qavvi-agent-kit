@@ -29,6 +29,14 @@ Use the Qavvi Security Protocol (QSP) to run a model request with a pinned worke
 
 [Test a request](https://qavvi.xyz/protect) · [Verify a Capsule receipt](https://qavvi.xyz/verify) · [Try the CLI and JavaScript client](docs/sealed-client.md) · [Protocol and limits](docs/sealed-protocol.md)
 
+### Check private inference for $0
+
+[Run the offline privacy checks](docs/private-inference.md) to see which details a model would receive, test an altered request and verify a signed receipt. After installing dependencies, run `npm run verify:privacy`. The tests use synthetic text and a temporary local worker. They require no account, wallet or inference calls.
+
+The [local minimizer](shared/private-mask.js) can miss sensitive text. Review the outgoing messages. Claude, GPT and Gemini routes marked `qavvi-zdr` request a zero data retention policy. The Qavvi worker, gateway and provider can read the submitted text. A receipt authenticates the worker's statement about the encrypted exchange. It cannot prove deletion or model execution.
+
+[Review the browser client](src/sealed/client.js) · [Compare source hashes](docs/private-inference.sha256) · [Check an existing receipt](docs/private-inference.md#verify-a-downloaded-sealed-receipt)
+
 ## How tool calls work
 
 1. **Discover.** Search Qavvi and inspect a service's supported connection and inputs.
@@ -113,6 +121,8 @@ Read the [threat model](THREAT_MODEL.md), [access and pricing guide](docs/access
 | Directory | Purpose |
 | --- | --- |
 | [`src/`](src/) | Gateway client and local stdio MCP server |
+| [`shared/`](shared/) | Local minimizer, route definitions and sealed protocol |
+| [`review/`](review/) | Confidential GPU client source for inspection |
 | [`bin/`](bin/) | CLI and local manifest signing |
 | [`docs/`](docs/) | Architecture, tools, access, and client setup |
 | [`examples/`](examples/) | Read-only discovery and quote examples |
@@ -121,7 +131,7 @@ Read the [threat model](THREAT_MODEL.md), [access and pricing guide](docs/access
 | [`assets/`](assets/) | Qavvi banner and architecture graphics |
 | [`.github/workflows/`](.github/workflows/) | Automated validation |
 
-The application lives in the separate [website repository](https://github.com/qavvi/website), which requires repository access.
+The application lives in a separate repository. The private inference checks run from this checkout alone.
 
 ## Development
 
