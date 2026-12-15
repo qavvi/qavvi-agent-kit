@@ -3,8 +3,8 @@
 </p>
 
 <h1 align="center">Qavvi Agent Kit</h1>
-<p align="center"><strong>Sealed inference and protected calls for AI agents.</strong></p>
-<p align="center">Encrypt a model request to a trusted worker, verify the worker receipt offline, and review tool calls before execution.</p>
+<p align="center"><strong>Encrypted in. Verified out.</strong></p>
+<p align="center">Private AI infrastructure for apps and agents. Encrypt model requests, check signed replies and review tool calls before they run.</p>
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
@@ -23,6 +23,11 @@
 </p>
 
 ---
+
+## Choose an inference route
+
+- [Use confidential GPUs](docs/private-relay.md) from an OpenAI-compatible app. The relay checks hardware evidence and encrypts requests to the selected GPU using X25519.
+- [Run a private worker](docs/private-worker.md) on a machine you trust. Each request uses a fresh hybrid ML-KEM-768 and X25519 key. The worker signs the receipt with ML-DSA-65. [Connect an OpenAI-compatible app](docs/private-worker.md#connect-an-openai-compatible-app), [pair in your browser](https://qavvi.xyz/direct) or call the worker from a script. You control the model host and verify its identity.
 
 ## Connect a local app to confidential AI
 

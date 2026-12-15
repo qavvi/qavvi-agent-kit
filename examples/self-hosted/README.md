@@ -1,5 +1,7 @@
 # Run a sealed worker with a local model
 
+For browser chat, follow [Qavvi Direct](../../docs/private-worker.md). It runs a paired worker with a new identity each time it starts and a fresh encryption key for each request. Both routes use the model setup in step 1. Steps 2 to 4 below describe the separate `self-hosted` SDK example, which rejects browser traffic and keeps the same keys across restarts.
+
 Use the [Qavvi SDK or CLI](../../docs/sealed-client.md) with a model on your own machine. The Node worker checks each encrypted request, claims its ID in SQLite, sends the decrypted text to a local llama.cpp process, then encrypts and signs the reply. It has no hosted model fallback.
 
 **Who can read the text?** The client, worker, local model process and anyone with control of those environments. The worker signature authenticates the pinned key and hashes of the encrypted exchange. It cannot establish hardware isolation, software integrity, model identity or the accuracy of the answer. See the [wire protocol](../../docs/sealed-protocol.md).

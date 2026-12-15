@@ -20,6 +20,12 @@ export function gatewayKey(env = process.env, home = homedir()) {
   return localKey(env.QAVVI_GATEWAY_LOCAL_KEY, home, "gateway.key");
 }
 
+// Keep the paired application credential separate from both the browser
+// pairing secret and credentials accepted by relays with hosted access.
+export function pairedKey(home = homedir()) {
+  return localKey(undefined, home, "paired.key");
+}
+
 async function localKey(override, home, filename) {
   if (override !== undefined) {
     if (!validKey(override)) throw Error("Invalid local API key.");

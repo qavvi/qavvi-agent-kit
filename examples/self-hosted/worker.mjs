@@ -1,25 +1,32 @@
 // Single-machine reference worker. It decrypts the request here, forwards
 // the approved text to llama-server over loopback and seals its answer. The
 // signature authenticates this key, not the host, model or execution.
-import { createServer } from "node:http";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createServer, request } from "node:http";
 import { isAbsolute } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   createWorker,
+  createOneTimeWorker,
+  closeOneTimeWorker,
   makeManifest,
   openRequest,
   sealResponse,
 } from "../../src/sealed.mjs";
 
 const base = "/api/sealed/v1";
-const mode = "self-hosted";
+const origins = new Set([
+  "https://qavvi.xyz",
+  "https://chat.qavvi.xyz",
+  "https://www.qavvi.xyz",
+]);
 
-function openReplayStore(filename) {
-  if (!isAbsolute(filename))
+function openReplayStore(filename, inMemory = false) {
+  if (!inMemory && !isAbsolute(filename))
     throw Error(
       "Set QAVVI_REPLAY_FILE to an absolute path on persistent storage.",
     );
-  const db = new DatabaseSync(filename);
+  const db = new DatabaseSync(inMemory ? ":memory:" : filename);
   db.exec(`
     PRAGMA busy_timeout = 2000;
     PRAGMA synchronous = FULL;
@@ -70,47 +77,59 @@ function validInput(value) {
   );
 }
 
-async function json(stream, limit) {
-  let text = "",
-    size = 0;
-  const decode = new TextDecoder("utf-8", { fatal: true });
+async function readBytes(stream, limit) {
+  const chunks = [];
+  let size = 0;
   for await (const chunk of stream) {
     size += chunk.byteLength;
     if (size > limit) throw Error("Too large.");
-    text += decode.decode(chunk, { stream: true });
+    chunks.push(chunk);
   }
-  return JSON.parse(text + decode.decode());
+  return Buffer.concat(chunks, size);
+}
+
+function parseJSON(bytes) {
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
 // Fixed host and path. Never forward user headers, tools, redirects or
 // model selection. Return only completed assistant text.
 async function infer(port, model, { messages, max_tokens }, signal) {
-  const response = await fetch(
-    "http://127.0.0.1:" + port + "/v1/chat/completions",
-    {
-      method: "POST",
-      redirect: "error",
-      signal,
-      credentials: "omit",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        messages,
-        max_tokens: max_tokens ?? 1024,
-        stream: false,
-      }),
-    },
-  );
+  // Do not inherit a global fetch dispatcher or proxy the plaintext request.
+  const body = JSON.stringify({
+    model,
+    messages,
+    max_tokens: max_tokens ?? 1024,
+    stream: false,
+  });
+  const response = await new Promise((resolve, reject) => {
+    const req = request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: "/v1/chat/completions",
+        method: "POST",
+        agent: false,
+        signal,
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      resolve,
+    );
+    req.once("error", reject);
+    req.end(body);
+  });
   if (
-    !response.ok ||
-    !/^application\/json(\s*;|$)/i.test(
-      response.headers.get("content-type") || "",
-    )
+    response.statusCode !== 200 ||
+    response.headers["content-encoding"] ||
+    !/^application\/json(\s*;|$)/i.test(response.headers["content-type"] || "")
   ) {
-    await response.body?.cancel();
+    response.destroy();
     throw Error("Invalid model response.");
   }
-  const data = await json(response.body, 512 * 1024);
+  const data = parseJSON(await readBytes(response, 512 * 1024));
   const choice = data?.choices?.[0];
   if (
     data?.error ||
@@ -137,12 +156,7 @@ async function infer(port, model, { messages, max_tokens }, signal) {
   };
 }
 
-export async function createLocalWorker({
-  seed,
-  model,
-  llamaPort = 8080,
-  replayFile,
-}) {
+function checkConfig(model, llamaPort) {
   if (
     !Number.isInteger(llamaPort) ||
     llamaPort < 1 ||
@@ -151,8 +165,150 @@ export async function createLocalWorker({
     !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(model)
   )
     throw Error("Invalid QAVVI_MODEL or QAVVI_LLAMA_PORT.");
+}
+
+// Only the explicitly paired server accepts browser traffic. An origin on
+// this list can ask for permission, but must separately prove possession of
+// the fresh local capability on every non-preflight request.
+function checkOrigin(req, res, model, fail) {
+  const { headers: h, headersDistinct: distinct, socket } = req;
+  const origin = h.origin;
+  const preflight = req.method === "OPTIONS";
+  // Node's fetch sets Sec-Fetch-Mode, but never Origin or Sec-Fetch-Site.
+  // Local CLI callers authenticate using the same MAC, never by omission.
+  const cli =
+    origin === undefined &&
+    !preflight &&
+    h["sec-fetch-site"] === undefined &&
+    h["sec-fetch-user"] === undefined &&
+    h["sec-fetch-dest"] === undefined;
+  if (
+    socket.localAddress !== "127.0.0.1" ||
+    socket.remoteAddress !== "127.0.0.1" ||
+    distinct.host?.length !== 1 ||
+    h.host !== "127.0.0.1:" + socket.localPort ||
+    (!cli && (distinct.origin?.length !== 1 || !origins.has(origin))) ||
+    h.cookie !== undefined ||
+    h["proxy-authorization"] !== undefined
+  )
+    return fail(403, "origin_denied");
+
+  res.setHeader("Vary", "Origin");
+  if (!cli) res.setHeader("Access-Control-Allow-Origin", origin);
+  const method = preflight ? h["access-control-request-method"] : req.method;
+  if (method === "GET" && req.url.startsWith(base + "/manifest?")) {
+    const params = new URL(req.url, "http://127.0.0.1").searchParams;
+    if (
+      params.size !== 1 ||
+      params.get("model") !== model ||
+      req.url.includes("#")
+    )
+      return fail(400, "invalid_request");
+  } else if (method !== "POST" || req.url !== base + "/completions") {
+    return fail(404, "not_found");
+  }
+  if (preflight) {
+    const headers = (h["access-control-request-headers"] ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase());
+    const privateNetwork = h["access-control-request-private-network"];
+    if (
+      !headers.includes("authorization") ||
+      headers.some(
+        (name) => name !== "authorization" && name !== "content-type",
+      ) ||
+      (privateNetwork !== undefined && privateNetwork !== "true")
+    )
+      return fail(403, "headers_denied");
+    if (privateNetwork === "true")
+      res.setHeader("Access-Control-Allow-Private-Network", "true");
+    res.writeHead(204, {
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": method,
+      Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+    });
+    res.end();
+    return;
+  }
+  if (
+    distinct.authorization?.length !== 1 ||
+    !/^Qavvi [0-9a-f]{64}\.[0-9a-f]{64}$/.test(h.authorization)
+  )
+    return fail(401, "pair_required");
+  if (
+    method === "GET" &&
+    (h["transfer-encoding"] !== undefined ||
+      Number(h["content-length"] ?? 0) !== 0)
+  )
+    return fail(400, "invalid_request");
+  return true;
+}
+
+// Sign the original path and bytes, including any whitespace. Never send
+// the pairing secret on the wire. Retain nonces until shutdown and refuse
+// further requests when full rather than making older messages reusable.
+function authenticate(req, token, nonces, fail, body = "") {
+  const [nonce, tag] = req.headers.authorization.slice(6).split(".");
+  const expected = createHmac("sha256", token)
+    .update(["qavvi-pair-v1", nonce, req.method, req.url, ""].join("\n"))
+    .update(body)
+    .digest();
+  if (!timingSafeEqual(expected, Buffer.from(tag, "hex")))
+    return fail(401, "pair_required");
+  if (nonces.has(nonce)) return fail(409, "replayed_request");
+  if (nonces.size >= 8192) return fail(429, "pair_exhausted");
+  nonces.add(nonce);
+  return true;
+}
+
+export async function createLocalWorker({
+  seed,
+  model,
+  llamaPort = 8080,
+  replayFile,
+}) {
+  checkConfig(model, llamaPort);
   const worker = await createWorker(seed);
-  const replay = openReplayStore(replayFile);
+  return serve(worker, model, llamaPort, openReplayStore(replayFile));
+}
+
+export async function createPairedWorker({
+  model = "qwen3-0.6b",
+  llamaPort = 8080,
+} = {}) {
+  checkConfig(model, llamaPort);
+  const seed = randomBytes(32);
+  let worker;
+  try {
+    worker = await createOneTimeWorker(seed);
+  } finally {
+    seed.fill(0);
+  }
+  const token = randomBytes(32);
+  // On restart the old key cannot be recovered. No prior manifest can
+  // authenticate to the new process, so claims expire with the identity.
+  const result = serve(
+    worker,
+    model,
+    llamaPort,
+    openReplayStore(null, true),
+    token,
+  );
+  const pairing =
+    "qavvi-pair-v1:" +
+    worker.fingerprint +
+    ":" +
+    token.toString("hex") +
+    ":" +
+    model;
+  Object.defineProperty(result, "pairing", { value: pairing });
+  return result;
+}
+
+function serve(worker, model, llamaPort, replay, token) {
+  const nonces = token && new Set();
+  const mode = token ? "private-worker" : "self-hosted";
   let until = 0,
     reads = 0,
     writes = 0,
@@ -169,8 +325,9 @@ export async function createLocalWorker({
     };
     const fail = (status, code) =>
       send(status, { error: { code, message: "Sealed request rejected." } });
-    // This endpoint is for a local SDK, not untrusted browser pages.
-    if (
+    if (token) {
+      if (!checkOrigin(req, res, model, fail)) return;
+    } else if (
       req.headers.origin !== undefined ||
       req.headers["sec-fetch-site"] !== undefined
     )
@@ -181,6 +338,7 @@ export async function createLocalWorker({
       reads = writes = 0;
     }
     if (req.method === "GET") {
+      if (token && !authenticate(req, token, nonces, fail)) return;
       if (++reads > 60) return fail(429, "rate_limited");
       const url = new URL(req.url, "http://127.0.0.1");
       if (url.pathname !== base + "/manifest") return fail(404, "not_found");
@@ -205,7 +363,9 @@ export async function createLocalWorker({
     try {
       let opened, failure;
       try {
-        const body = await json(req, 150 * 1024);
+        const bytes = await readBytes(req, 150 * 1024);
+        if (token && !authenticate(req, token, nonces, fail, bytes)) return;
+        const body = parseJSON(bytes);
         if (
           body?.manifest?.mode !== mode ||
           body.manifest.model !== model ||
@@ -231,6 +391,15 @@ export async function createLocalWorker({
       }
       if (res.destroyed) return;
       if (!validInput(opened.payload)) return fail(400, "invalid_request");
+      if (
+        token &&
+        opened.payload.messages.some(
+          ({ content }) =>
+            content.includes(token.toString("hex")) ||
+            /qavvi-pair-v1:/i.test(content),
+        )
+      )
+        return fail(400, "invalid_request");
       const canceled = new AbortController();
       res.once("close", () => canceled.abort());
       const deadline = AbortSignal.timeout(90000);
@@ -261,6 +430,13 @@ export async function createLocalWorker({
       });
     },
   );
-  server.once("close", replay.close);
+  server.once("close", () => {
+    if (token) {
+      token.fill(0);
+      nonces.clear();
+      closeOneTimeWorker(worker);
+    }
+    replay.close();
+  });
   return { server, fingerprint: worker.fingerprint };
 }

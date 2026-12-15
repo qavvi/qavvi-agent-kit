@@ -42,9 +42,21 @@ const chat = z
         12000,
   );
 
-function prepareChat(body, studio, gateway) {
+function prepareChat(body, studio, gateway, paired) {
   if (!body) return;
   if (studio) return studio.prepare(body);
+  if (paired) {
+    if (
+      body.model !== paired.model ||
+      body.temperature !== undefined ||
+      body.top_p !== undefined
+    )
+      return;
+    return {
+      messages: body.messages,
+      max_tokens: body.max_tokens ?? body.max_completion_tokens ?? 1024,
+    };
+  }
   if (gateway ? body.model !== gateway.model.id : !isGpuModel(body.model))
     return;
   return {
@@ -151,9 +163,22 @@ export async function startRelay({
   localOnly = false,
   agent,
   gateway,
+  paired,
 }) {
   if (
     !validKey(key) ||
+    (paired !== undefined &&
+      (typeof paired?.complete !== "function" ||
+        typeof paired.model !== "string" ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(paired.model) ||
+        typeof paired.fingerprint !== "string" ||
+        !/^[a-f0-9]{64}$/.test(paired.fingerprint) ||
+        gateway !== undefined ||
+        localOnly ||
+        encoder !== undefined ||
+        transcriber !== undefined ||
+        agent !== undefined ||
+        complete !== confidentialChat)) ||
     (gateway !== undefined &&
       (typeof gateway?.complete !== "function" ||
         !gateway.model?.id ||
@@ -177,8 +202,17 @@ export async function startRelay({
   )
     throw Error("Invalid relay settings.");
   const studio = agent === undefined ? undefined : studioRelayModel(agent);
-  const hostedModels =
-    studio || gateway
+  const hostedModels = paired
+    ? [
+        {
+          id: paired.model,
+          object: "model",
+          created: 0,
+          owned_by: "private-worker",
+          qavvi: { mode: "private-worker", fingerprint: paired.fingerprint },
+        },
+      ]
+    : studio || gateway
       ? [(studio ?? gateway).model]
       : gpuModels.map(({ id }) => ({
           id,
@@ -260,7 +294,9 @@ export async function startRelay({
         : await parse(req, key).catch(() => undefined);
       if (res.destroyed) return;
       const body = local ? raw : chat.safeParse(raw).data;
-      const prepared = local ? undefined : prepareChat(body, studio, gateway);
+      const prepared = local
+        ? undefined
+        : prepareChat(body, studio, gateway, paired);
       if (
         !audio &&
         (local
@@ -304,9 +340,30 @@ export async function startRelay({
           return json(res, 200, output);
         }
         const id = "chatcmpl-" + randomBytes(16).toString("hex");
-        const result = gateway
-          ? await gateway.complete(prepared, signal, id)
-          : await complete(prepared, signal);
+        // Keep the paired route exclusive. A failed operation must never dispatch
+        // the same message to a cloud model, even when its alias matches.
+        let result;
+        if (paired) {
+          const reply = await paired.complete(prepared, signal);
+          if (
+            typeof reply?.answer !== "string" ||
+            !reply.answer.trim() ||
+            !["stop", "length"].includes(reply.finish) ||
+            !reply.evidence ||
+            reply.answer.includes(key) ||
+            /qavvi-pair-v1:/i.test(reply.answer)
+          )
+            throw Error();
+          result = {
+            text: reply.answer,
+            finish: reply.finish,
+            receipt: reply.evidence,
+          };
+          res.setHeader("X-Qavvi-Execution", "private-worker");
+        } else
+          result = gateway
+            ? await gateway.complete(prepared, signal, id)
+            : await complete(prepared, signal);
         signal.throwIfAborted();
         if (gateway) {
           res.setHeader("X-Qavvi-Execution", "reviewed-external");
@@ -358,6 +415,13 @@ export async function startRelay({
             "Local processing failed. Nothing was sent to a provider.",
           );
         }
+        if (paired && !res.destroyed && !res.headersSent)
+          return error(
+            res,
+            424,
+            "private_worker_failed",
+            "No verified reply from your worker. No retry or model switch was made.",
+          );
         if (gateway && !res.destroyed && !res.headersSent)
           return error(
             res,

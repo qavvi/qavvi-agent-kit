@@ -25,7 +25,10 @@ test("published SHA-256 digests match all reference sources", async () => {
   const lines = String(await read("docs/private-inference.sha256")).trim().split("\n");
   const files = [
     "shared/entities.js", "shared/private-mask.js", "shared/private-models.js",
-    "shared/prompt-guard.js", "shared/sealed.js", "src/sealed/client.js",
+    "shared/prompt-guard.js", "shared/sealed.js",
+    "shared/paired-client.js", "cli/private-worker.mjs", "cli/paired-call.mjs",
+    "cli/pair-file.mjs", "cli/paired-relay.mjs", "src/relay/http.mjs", "src/relay/key.mjs", "examples/self-hosted/worker.mjs", "src/chutes-transport.mjs",
+    "src/sealed/client.js",
     "review/src/confidential/managed.ts", "review/src/confidential/pins.js",
     "review/src/confidential/receipt.js", "review/src/confidential/route.js",
     "review/shared/gpu-models.js", "review/shared/gpu-image.js", "cli/verify-gpu-receipt.mjs",

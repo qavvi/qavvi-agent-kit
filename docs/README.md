@@ -1,5 +1,6 @@
 # Documentation
 
+- [Pair your own model worker and verify a signed reply](private-worker.md)
 - [Private relay for OpenAI-compatible desktop clients](private-relay.md)
 - [Schedule signed agents locally](schedule.md)
 - [Review external provider calls](local-gateway.md)

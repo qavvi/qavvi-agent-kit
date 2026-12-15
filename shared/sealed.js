@@ -52,8 +52,10 @@ function verify(label, { signature, ...body }, key) {
     "Worker signature verification failed.");
 }
 
-// Keep key material out of JSON, logs and session handles. Derive independent
-// signing and KEM seeds. A leaked master seed compromises historical traffic.
+// Legacy routes derive the KEM key from the worker seed. Private workers
+// derive only the signing identity. Each manifest has its own random KEM key.
+const privateMode = "private-worker";
+const slotLimit = 64;
 const identities = new WeakMap();
 const sessions = new WeakMap();
 function take(session, side) {
@@ -65,7 +67,7 @@ function take(session, side) {
 const hkdf = (salt, role) => ({
   name: "HKDF", hash: "SHA-256", salt, info: bytes(version + "/" + role),
 });
-export async function createWorker(seed) {
+async function identity(seed, oneTime) {
   check(seed instanceof Uint8Array && seed.length === 32, "Expected a 32-byte worker seed.");
   const master = await crypto.subtle.importKey("raw", seed, "HKDF", false, ["deriveBits"]);
   async function pair(algorithm, role) {
@@ -76,21 +78,66 @@ export async function createWorker(seed) {
     finally { material.fill(0); }
   }
   const signing = await pair(dsa, "worker-signing");
-  const encryption = await pair(kem, "worker-kem");
+  const encryption = oneTime ? undefined : await pair(kem, "worker-kem");
   const worker = Object.freeze({ fingerprint: await hash(signing.publicKey) });
-  identities.set(worker, { signing, encryption });
+  identities.set(worker, { signing, encryption, slots: oneTime ? new Map() : undefined });
   return worker;
+}
+
+export function createWorker(seed) {
+  return identity(seed, false);
+}
+export function createOneTimeWorker(seed) {
+  return identity(seed, true);
+}
+
+// Only the issuing process can decrypt. Never serialize these slots or
+// reconstruct them from the identity after a restart. Wiping is best effort
+// in JavaScript and does not protect a compromised running process.
+function retire(slots, key, slot) {
+  if (slots.get(key) !== slot) return;
+  slots.delete(key);
+  clearTimeout(slot.timer);
+  slot.secretKey.fill(0);
+}
+export function closeOneTimeWorker(worker) {
+  const state = identities.get(worker);
+  if (!state?.slots) return;
+  identities.delete(worker);
+  for (const [key, slot] of state.slots) retire(state.slots, key, slot);
+  state.signing.secretKey.fill(0);
 }
 
 export async function makeManifest(worker, { mode, model }) {
   check(identities.has(worker) && slug(mode) && slug(model));
-  const { signing, encryption } = identities.get(worker);
+  const { signing, encryption, slots } = identities.get(worker);
+  check((mode === privateMode) === Boolean(slots));
   const issuedAt = Date.now();
-  return signed("manifest-signature", {
-    version, mode, model, issuedAt, expiresAt: issuedAt + manifestLife,
-    fingerprint: worker.fingerprint,
-    signingKey: encode(signing.publicKey), kemKey: encode(encryption.publicKey),
-  }, signing.secretKey);
+  const expiresAt = issuedAt + manifestLife;
+  if (slots) {
+    for (const [key, slot] of slots)
+      if (slot.expiresAt <= issuedAt) retire(slots, key, slot);
+    check(slots.size < slotLimit, "Too many outstanding worker manifests.");
+  }
+  const pair = slots ? kem.keygen() : encryption;
+  try {
+    const kemKey = encode(pair.publicKey);
+    const manifest = signed("manifest-signature", {
+      version, mode, model, issuedAt, expiresAt, fingerprint: worker.fingerprint,
+      signingKey: encode(signing.publicKey), kemKey,
+    }, signing.secretKey);
+    if (slots) {
+      check(!slots.has(kemKey));
+      const slot = { secretKey: pair.secretKey, expiresAt, signature: manifest.signature, opening: false };
+      slot.timer = setTimeout(() => retire(slots, kemKey, slot), Math.max(0, expiresAt - Date.now()));
+      slot.timer.unref?.();
+      slots.set(kemKey, slot);
+    }
+    return manifest;
+  } catch (error) {
+    if (slots) pair.secretKey.fill(0);
+    throw error;
+  }
 }
 function readManifest(obj) {
   return exact(obj, "version mode model issuedAt expiresAt fingerprint signingKey kemKey signature");
@@ -177,20 +224,43 @@ export async function openRequest(worker, manifest, request, consume) {
   const req = exact(request, "version mode model id issuedAt expiresAt manifestHash encapsulation iv ciphertext");
   const { ciphertext, ...header } = req;
   check(identities.has(worker) && typeof consume === "function");
-  const { encryption } = identities.get(worker);
+  const { encryption, slots } = identities.get(worker);
+  check((m.mode === privateMode) === Boolean(slots));
   check(req.version === version && isHash(req.id) && req.mode === m.mode && req.model === m.model);
   checkWindow(m, req);
   await authenticate(m, worker.fingerprint);
-  check(m.kemKey === encode(encryption.publicKey) && req.manifestHash === await fingerprintOf(m));
-  const secret = kem.decapsulate(decode(req.encapsulation, kem.lengths.cipherText), encryption.secretKey);
-  const keys = await channels(secret, header, false);
-  const payload = await decrypt("request-aad", header, keys.outbound, ciphertext, requestLimit);
-  const requestHash = await hash(canonical("request", req));
+  check(req.manifestHash === await fingerprintOf(m));
   checkWindow(m, req);
-  check(await consume(req.id, req.expiresAt) === true, "Request already used.");
-  checkWindow(m, req);
-  const session = handle({ side: "worker", worker, header, requestHash, key: keys.inbound });
-  return { payload, session };
+  const slot = slots?.get(m.kemKey);
+  if (slots) {
+    // No await between checking and locking. Two fresh request IDs sealed
+    // to the same manifest must never dispatch two completions.
+    check(slot && !slot.opening && slot.signature === m.signature, "Private manifest unavailable.");
+    slot.opening = true;
+  } else {
+    check(m.kemKey === encode(encryption.publicKey));
+  }
+  try {
+    const secret = kem.decapsulate(decode(req.encapsulation, kem.lengths.cipherText),
+      (slot ?? encryption).secretKey);
+    const keys = await channels(secret, header, false);
+    const payload = await decrypt("request-aad", header, keys.outbound, ciphertext, requestLimit);
+    const requestHash = await hash(canonical("request", req));
+    checkWindow(m, req);
+    if (slots) check(slots.get(m.kemKey) === slot);
+    check(await consume(req.id, req.expiresAt) === true, "Request already used.");
+    if (slots) {
+      // The worker may have expired or shut down during the durable claim.
+      check(slots.get(m.kemKey) === slot);
+      retire(slots, m.kemKey, slot);
+    }
+    checkWindow(m, req);
+    const session = handle({ side: "worker", worker, header, requestHash, key: keys.inbound });
+    return { payload, session };
+  } finally {
+    // A rejected envelope must not destroy a still-valid manifest.
+    if (slot) slot.opening = false;
+  }
 }
 
 function responseWindow(expiresAt) {
@@ -205,6 +275,7 @@ export async function sealResponse(session, payload) {
   const encrypted = { ...reply, ciphertext };
   const responseHash = await hash(canonical("response", encrypted));
   responseWindow(expiresAt);
+  check(identities.has(worker), "Worker is closed.");
   const receipt = signed("receipt-signature", {
     version, mode, model, id, issuedAt: Date.now(), expiresAt,
     manifestHash, requestHash, responseHash,
