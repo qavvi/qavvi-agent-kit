@@ -1,5 +1,7 @@
 # Documentation
 
+- [Sealed inference CLI and SDK](sealed-client.md)
+- [Sealed protocol and trust boundaries](sealed-protocol.md)
 - [What is Qavvi?](what-is-qavvi.md)
 - [Client setup](client-setup/README.md)
 - [MCP tools](mcp-tools-reference.md)

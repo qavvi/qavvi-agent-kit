@@ -3,8 +3,8 @@
 </p>
 
 <h1 align="center">Qavvi Agent Kit</h1>
-<p align="center"><strong>Protected checkout for agent tools.</strong></p>
-<p align="center">Review the destination, exact input, and listed cost before your agent calls a service. Changed details require a fresh review.</p>
+<p align="center"><strong>Sealed inference and protected calls for AI agents.</strong></p>
+<p align="center">Encrypt a model request to a trusted worker, verify the worker receipt offline, and review tool calls before execution.</p>
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
@@ -23,7 +23,13 @@
 
 ---
 
-## How it works
+## Sealed inference
+
+Use the Qavvi Security Protocol (QSP) to run a model request with a pinned worker key and a signed receipt. The client encrypts the request using hybrid ML-KEM-768 and X25519, then authenticates the encrypted reply using ML-DSA-65. The hosted worker and downstream model provider can read the submitted message. Redact sensitive details before sending.
+
+[Test a request](https://qavvi.xyz/protect) · [Verify a Capsule receipt](https://qavvi.xyz/verify) · [Try the CLI and JavaScript client](docs/sealed-client.md) · [Protocol and limits](docs/sealed-protocol.md)
+
+## How tool calls work
 
 1. **Discover.** Search Qavvi and inspect a service's supported connection and inputs.
 2. **Prepare and review.** Inspect the exact input, destination, listed price, and publisher-signature status without calling the provider.
