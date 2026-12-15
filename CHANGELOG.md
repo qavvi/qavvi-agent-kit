@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Add a Solana Wallet Standard signing adapter with explicit consent, account checks and signature verification.
+- Export private reviews and compare original messages with signed or unsigned transactions. Report changed fields and verify wallet signatures independently of the worker signature.
+- Extend the CLI with binary message and transaction comparison. Preserve the public evidence format and require current hardware checks on TDX proofs.
+
 ## 0.7.0
 
 - Check classic SPL Token transfers and direct Raydium CPMM exact-input swaps. Validate account state before and after consent and require an exact message match.

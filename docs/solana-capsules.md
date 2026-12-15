@@ -2,7 +2,9 @@
 
 Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The SDK never submits a transaction.
 
-## Supported messages in 0.7.0
+[Check an actual transaction](https://qavvi.xyz/capsule-check) · [Export a private review](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md) · [Use a Wallet Standard account](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md)
+
+## Supported messages in 0.8.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -19,7 +21,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.7.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.8.0.tgz
 ```
 
 Commit the resulting lockfile. The source is also in the [Agent Kit](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules). If you already use that checkout, substitute `qavvi-agent-kit/solana`, `qavvi-agent-kit/solana/http` and `qavvi-agent-kit/solana/store` for the three imports below. Run `npm run capsules:pack` in the kit to rebuild the standalone archive.
@@ -151,6 +153,8 @@ Pass `capsule` and the private opening to the wallet over an authenticated priva
 
 ## 4. Check the final bytes and get consent
 
+With a selected Solana Wallet Standard account, import `signWithWallet` from `@qavvi/capsules/wallet`. Pass the original `wallet` and `account` in place of the `signTransaction` callback in the example below. The adapter requests one signature and returns verified signed bytes without broadcasting. The user connects and chooses an account separately.
+
 For a wallet with a sign-only adapter, use the following inside the trusted signing boundary. Independently read the final proposed message, pinned identity, session challenge, policy and trusted RPC connection. Display the full sender, destination, amount, cluster and fees. Return `true` only on an explicit user action. Require the same connected account and network throughout.
 
 ```js
@@ -179,7 +183,9 @@ For SPL and swaps, use a connection supporting `getMultipleAccountsInfoAndContex
 
 ## 5. Verify independently
 
-Only the `capsule` object is needed for historical evidence. Save it as JSON. From the standalone package installation run:
+To compare transaction bytes later, save a [private review file](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md) at review time. This file discloses the original transaction, policy and secrets used to open its commitment. Keep it private.
+
+Only the `capsule` object is needed to authenticate the signed evidence alone. Save it as JSON. From the standalone package installation run:
 
 ```sh
 npx --no-install qavvi-verify-capsule sample.json --pin "$TRUSTED_WORKER_PIN"
