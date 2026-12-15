@@ -1,0 +1,43 @@
+// Public model policy shared by the browser, relay and receipt verifier.
+// Rates are ceilings in nano-USD per token. Only text requests are supported.
+export const gpuId = "z-ai/glm-5.3-flash";
+export const gpuModels = Object.freeze([
+  Object.freeze({
+    id: gpuId,
+    name: "GLM 5.3 Flash",
+    short: "GLM 5.3",
+    workerCount: 2,
+    contextLength: 1_048_576,
+    maxOutputLength: 1_048_576,
+    inputRate: 80,
+    outputRate: 500,
+  }),
+  Object.freeze({
+    id: "Qwen/Qwen3.6-35B-A3B-FP8",
+    name: "Qwen 3.6 35B",
+    short: "Qwen 3.6",
+    workerCount: 1,
+    contextLength: 262_144,
+    maxOutputLength: 8_192,
+    inputRate: 170,
+    outputRate: 1_100,
+  }),
+  Object.freeze({
+    id: "Qwen/Qwen3-VL-30B-A3B-Instruct",
+    name: "Qwen3 VL 30B",
+    short: "Qwen3 VL",
+    workerCount: 1,
+    contextLength: 16_384,
+    maxOutputLength: 8_192,
+    inputRate: 150,
+    outputRate: 550,
+  }),
+]);
+
+export function getGpuModel(id) {
+  return gpuModels.find((model) => model.id === id);
+}
+
+export function isGpuModel(id) {
+  return getGpuModel(id) !== undefined;
+}

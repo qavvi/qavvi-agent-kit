@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { checkPins } from "../review/src/confidential/pins.js";
+import { checkPins, checkWorkerSet } from "../review/src/confidential/pins.js";
 import {
   createGpuReceipt,
   gpuReceiptFormat,
@@ -15,6 +15,10 @@ import {
 
 const hex = (bytes) => Buffer.from(bytes).toString("hex");
 const model = "z-ai/glm-5.3-flash";
+const qwenModels = [
+  "Qwen/Qwen3.6-35B-A3B-FP8",
+  "Qwen/Qwen3-VL-30B-A3B-Instruct",
+];
 const requestHash = "1".repeat(64);
 const responseHash = "2".repeat(64);
 const offline = { hardware: false };
@@ -47,10 +51,10 @@ test("only the reviewed worker log and its exact scheduled expirations pass", as
 
 // Real Ed25519 signatures over synthetic hashes. The quote and GPU fields are
 // structurally representative placeholders. They must never prove identity.
-function fixture() {
+function fixture(id = model) {
   const { publicKey, secretKey } = ed25519.keygen();
   const signer = { signingAlgo: "ed25519", signingAddress: hex(publicKey) };
-  const signedText = [model, requestHash, responseHash].join(":");
+  const signedText = [id, requestHash, responseHash].join(":");
   const nonce = "3".repeat(64);
   const arch = "HOPPER";
   const quote = { nonce, intelQuote: "deadbeef", eventLog: [] };
@@ -92,10 +96,64 @@ function fixture() {
       },
     },
   };
+  if (id !== model) return { ...result, attestations: [result.attestation] };
   const second = structuredClone(result.attestation);
   second.report.intelQuote = "c0ffee";
   return { ...result, attestations: [result.attestation, second] };
 }
+
+for (const id of qwenModels) {
+  test(id + " accepts one signed report and rejects model substitutions and incorrect counts", async (t) => {
+    const request = t.mock.method(globalThis, "fetch", () => {
+      throw Error("Unexpected network request");
+    });
+    const result = fixture(id);
+    const receipt = createGpuReceipt(result);
+    assert.equal(receipt.attestations.length, 1);
+    assert.deepEqual(await verifyGpuReceipt(receipt, offline), {
+      model: id,
+      signer: result.signature.signer.signingAddress,
+      requestHash,
+      responseHash,
+      hardware: false,
+    });
+    const extra = structuredClone(result.attestation);
+    extra.report.intelQuote = "c0ffee";
+    for (const attestations of [[], [result.attestation, extra]]) {
+      assert.throws(() => createGpuReceipt({ ...result, attestations }), /Malformed/);
+      await assert.rejects(
+        verifyGpuReceipt({ ...receipt, attestations: attestations.map((w) => w.report) }),
+        /Malformed/,
+      );
+    }
+    const swapped = structuredClone(receipt);
+    swapped.signature.signedText = swapped.signature.signedText.replace(
+      id,
+      qwenModels.find((other) => other !== id),
+    );
+    await assert.rejects(verifyGpuReceipt(swapped), /signature is invalid/);
+    assert.throws(() => createGpuReceipt(fixture(id.toLowerCase())), /Malformed/);
+    assert.equal(request.mock.callCount(), 0);
+  });
+}
+
+test("Qwen requires its exact deployment even when the other GLM worker shares the key", () => {
+  const [shared, glmOnly] = [
+    "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9",
+    "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b",
+  ].map((composeHash) => ({
+    signingPublicKey: "a".repeat(64),
+    deployment: { runtimeMeasurements: { composeHash } },
+  }));
+  checkWorkerSet([shared, glmOnly], model);
+  assert.throws(() => checkWorkerSet([shared], model));
+  for (const id of qwenModels) {
+    checkWorkerSet([shared], id);
+    assert.throws(() => checkWorkerSet([glmOnly], id));
+    assert.throws(() => checkWorkerSet([shared, glmOnly], id));
+    assert.throws(() => checkWorkerSet([shared], id.toLowerCase()));
+  }
+});
 
 test("GPU export retains only signature and public worker reports", async () => {
   const verified = fixture();

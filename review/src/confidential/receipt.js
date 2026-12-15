@@ -1,4 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { getGpuModel } from "../../shared/gpu-models.js";
 import { checkPins, checkWorkerSet } from "./pins.js";
 
 export const gpuReceiptFormat = "qavvi.gpu-receipt.v1";
@@ -13,7 +14,8 @@ export const gpuReceiptMaxBytes = 3_500_000;
  */
 
 const encoder = new TextEncoder();
-const providerText = /^(z-ai\/glm-5\.3-flash):([0-9a-f]{64}):([0-9a-f]{64})$/;
+const providerText =
+  /^([a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+):([0-9a-f]{64}):([0-9a-f]{64})$/;
 const hex32 = /^[0-9a-f]{64}$/;
 const hex64 = /^[0-9a-f]{128}$/;
 const binary = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -142,11 +144,17 @@ function validateReceipt(value) {
   const match = providerText.exec(signature.signedText);
   const sig = hex(signature.signature);
   requireField(match && hex64.test(sig));
-  requireField(Array.isArray(attestations) && attestations.length === 2);
+  const policy = getGpuModel(match[1]);
+  requireField(
+    policy &&
+      Array.isArray(attestations) &&
+      attestations.length === policy.workerCount,
+  );
   for (const report of attestations) validateReport(report, signer);
   requireField(
-    attestations[0].nonce === attestations[1].nonce &&
-      attestations[0].intelQuote !== attestations[1].intelQuote,
+    attestations.every((report) => report.nonce === attestations[0].nonce) &&
+      new Set(attestations.map((a) => a.intelQuote)).size ===
+        attestations.length,
   );
   if (
     !ed25519.verify(sig, encoder.encode(signature.signedText), signer, {
@@ -222,7 +230,7 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
       ),
     );
     for (const worker of workers) checkVerifiedIdentity(worker, summary.signer);
-    checkWorkerSet(workers);
+    checkWorkerSet(workers, summary.model);
   } catch {
     throw Error(
       "The signature matches the included key. The hardware evidence could not be verified.",

@@ -32,7 +32,7 @@ npm ci --ignore-scripts
 node cli/verify-gpu-receipt.mjs qavvi-gpu-receipt.json
 ```
 
-The [verifier](docs/gpu-receipts.md) checks the GLM signature over encrypted request and response hashes and validates the public hardware reports. Your prompt and reply stay out of the receipt. Full verification contacts evidence services. With `--offline`, the verifier checks only the signature against the supplied key.
+The [verifier](docs/gpu-receipts.md) checks the GLM or Qwen worker signature over the model ID and encrypted request and response hashes and validates the public hardware reports. Your prompt and reply stay out of the receipt. Full verification contacts evidence services. With `--offline`, the verifier checks only the signature against the supplied key.
 
 ## Sealed inference
 

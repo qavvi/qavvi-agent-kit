@@ -1,7 +1,7 @@
 import type { MeasuredDeployment } from "@nearai/inference-sdk";
 import { checkPins, checkWorkerSet } from "./pins.js";
 import { createGpuReceipt, type GpuReceipt } from "./receipt.js";
-import { gpuId as managedModel } from "./route.js";
+import { gpuId as managedModel, isGpuModel } from "../../shared/gpu-models.js";
 
 export { managedModel };
 const path = "/api/confidential/v1";
@@ -14,26 +14,38 @@ type Payload = {
 };
 type Step = (label: string) => void;
 
-export async function managedAvailable(signal?: AbortSignal): Promise<boolean> {
+export async function managedAvailable(
+  signal?: AbortSignal,
+  model: string = managedModel,
+  credit = false,
+): Promise<boolean> {
   try {
-    const response = await fetch(path + "/status", {
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
-        : AbortSignal.timeout(8000),
-      credentials: "omit",
-      cache: "no-store",
-      redirect: "error",
-      referrerPolicy: "no-referrer",
-    });
+    if (!isGpuModel(model)) return false;
+    const response = await fetch(
+      path +
+        "/status?model=" +
+        encodeURIComponent(model) +
+        (credit ? "&credit=1" : ""),
+      {
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+          : AbortSignal.timeout(8000),
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+      },
+    );
     if (!response.ok) return false;
     const status = await response.json();
-    return status.available === true && status.model === managedModel;
+    return status.available === true && status.model === model;
   } catch {
     return false;
   }
 }
 
-async function verified(signal?: AbortSignal) {
+async function verified(signal: AbortSignal | undefined, model: string) {
+  if (!isGpuModel(model)) throw Error("Unsupported confidential model.");
   signal?.throwIfAborted();
   try {
     const { InferenceClient } = await import("@nearai/inference-sdk");
@@ -56,9 +68,9 @@ async function verified(signal?: AbortSignal) {
         },
       },
     });
-    const { models, gateway, verifiedAt } = await client.verify(managedModel);
+    const { models, gateway, verifiedAt } = await client.verify(model);
     signal?.throwIfAborted();
-    checkWorkerSet(models);
+    checkWorkerSet(models, model);
     if (
       gateway.deploymentProvenance !== "verified" ||
       !models.length ||
@@ -74,7 +86,7 @@ async function verified(signal?: AbortSignal) {
     return {
       client,
       report: {
-        model: managedModel,
+        model,
         verifiedAt,
         gateway: gateway.deployment.runtimeMeasurements.composeHash!,
         workers: models.map(
@@ -90,8 +102,11 @@ async function verified(signal?: AbortSignal) {
   }
 }
 
-export async function verifyManaged(signal?: AbortSignal) {
-  return (await verified(signal)).report;
+export async function verifyManaged(
+  signal?: AbortSignal,
+  model: string = managedModel,
+) {
+  return (await verified(signal, model)).report;
 }
 
 export async function runManaged(
@@ -100,10 +115,11 @@ export async function runManaged(
   onText: (value: string) => void,
   onStep?: Step,
   onReceipt?: (receipt: GpuReceipt) => void,
+  pass?: string,
 ): Promise<string> {
   const { model, messages, max_tokens = 1024 } = plan.body;
   if (
-    model !== managedModel ||
+    !isGpuModel(model) ||
     !Number.isInteger(max_tokens) ||
     max_tokens < 1 ||
     max_tokens > 2048 ||
@@ -127,21 +143,27 @@ export async function runManaged(
   const abort = AbortSignal.timeout(100000);
   const deadline = signal ? AbortSignal.any([signal, abort]) : abort;
   onStep?.("Checking availability");
-  if (!(await managedAvailable(deadline))) {
+  if (pass !== undefined && !/^[a-f0-9]{182}\.[a-f0-9]{768}$/.test(pass))
+    throw Error("Invalid credit.");
+  if (!(await managedAvailable(deadline, model, pass !== undefined))) {
     deadline.throwIfAborted();
     throw Error(
       "NEAR AI is unavailable or the usage limit was reached. No prompt was sent.",
     );
   }
   onStep?.("Verifying Intel and NVIDIA evidence");
-  const { client } = await verified(deadline);
+  const { client } = await verified(deadline, model);
   deadline.throwIfAborted();
   let answer: string;
   try {
     onStep?.("Sending encrypted request");
     const result = await client.chat.completions.create(
-      { model: managedModel, messages: safe, max_tokens, stream: false },
-      { signal: deadline, maxRetries: 0 },
+      { model, messages: safe, max_tokens, stream: false },
+      {
+        signal: deadline,
+        maxRetries: 0,
+        ...(pass ? { headers: { "x-qavvi-pass": pass } } : {}),
+      },
     );
     deadline.throwIfAborted();
     onStep?.("Verifying the model signature");
@@ -156,7 +178,7 @@ export async function runManaged(
         (a) =>
           a.gpuEvidence !== "verified" || a.deploymentProvenance !== "verified",
       ) ||
-      result.model !== managedModel ||
+      result.model !== model ||
       result.choices.length !== 1 ||
       !["stop", "length"].includes(result.choices[0].finish_reason) ||
       typeof content !== "string" ||
@@ -164,7 +186,8 @@ export async function runManaged(
       content.length > 65536
     )
       throw Error();
-    checkWorkerSet(receipt.attestations);
+    checkWorkerSet(receipt.attestations, model);
+    if (!receipt.signature.signedText.startsWith(model + ":")) throw Error();
     if (onReceipt) onReceipt(createGpuReceipt(receipt));
     answer = content;
   } catch {
