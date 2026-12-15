@@ -44,7 +44,7 @@ async function launch(t, options) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  return { key, calls, send };
+  return { key, calls, send, url };
 }
 test("local-only mode rejects hosted calls and announces only installed retrieval models", async (t) => {
   await assert.rejects(startRelay({ key: secret(), port: 0, localOnly: true }));
@@ -109,4 +109,84 @@ test("retrieval failures stay local and return no submitted content", async (t) 
   assert.equal(res.status, 503);
   assert.equal((await res.text()).includes(sample.input), false);
   assert.deepEqual(calls, []);
+});
+
+const audio = "/v1/audio/transcriptions";
+function wavBody() {
+  const data = Buffer.alloc(44 + 32000);
+  data.write("RIFF", 0);
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(16000, 24);
+  data.writeUInt32LE(32000, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write("data", 36);
+  data.writeUInt32LE(32000, 40);
+  const form = new FormData();
+  form.append("model", "qavvi/whisper-tiny-en");
+  form.append("file", new Blob([data], { type: "audio/wav" }), "recording.wav");
+  return form;
+}
+test("speech-only route authenticates before decoding and exposes no hosted chat", async (t) => {
+  let requests = 0;
+  const transcriber = {
+    async transcribe(samples, signal) {
+      assert.ok(samples instanceof Float32Array);
+      assert.equal(samples.length, 16000);
+      signal.throwIfAborted();
+      requests++;
+      return "sample text";
+    },
+  };
+  const { key, calls, url, send } = await launch(t, {
+    transcriber,
+    localOnly: true,
+  });
+  const post = (headers) =>
+    fetch(url + audio, {
+      method: "POST",
+      body: wavBody(),
+      headers: { Authorization: "Bearer " + key, ...headers },
+    });
+  assert.deepEqual(
+    (await (await send("/v1/models")).json()).data.map((d) => d.id),
+    ["qavvi/whisper-tiny-en"],
+  );
+  assert.equal((await send(chat, ask)).status, 404);
+  assert.equal((await send(embeddings, sample)).status, 404);
+  assert.equal((await send(audio, sample)).status, 400);
+  assert.equal((await post({ Authorization: "" })).status, 401);
+  assert.equal((await post({ Origin: "https://example.com" })).status, 403);
+  assert.equal(requests, 0);
+  const r = await post({});
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("x-qavvi-execution"), "local");
+  assert.equal(r.headers.get("x-qavvi-receipt"), null);
+  assert.deepEqual(await r.json(), { text: "sample text" });
+  assert.equal(requests, 1);
+  assert.deepEqual(calls, []);
+  const other = await launch(t, { encoder, localOnly: true });
+  assert.equal((await other.send(audio, sample)).status, 404);
+});
+test("speech failures never disclose model errors or use the chat allowance", async (t) => {
+  const transcriber = {
+    async transcribe() {
+      throw Error("private recording");
+    },
+  };
+  const { url, key, send, calls } = await launch(t, { transcriber });
+  const r = await fetch(url + audio, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + key },
+    body: wavBody(),
+  });
+  assert.equal(r.status, 503);
+  assert.doesNotMatch(await r.text(), /private recording/);
+  assert.deepEqual(calls, []);
+  assert.equal((await send(chat, ask)).status, 424);
+  assert.equal(calls.length, 1);
 });

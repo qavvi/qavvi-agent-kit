@@ -40,6 +40,20 @@ Use `http://127.0.0.1:4107/v1` in a trusted local client. Read its local API key
 
 [Configure a client, inspect a receipt and understand limits](docs/private-relay.md)
 
+## Search files and transcribe voice notes offline
+
+Choose the local models you need. Each has a separate install and download step. Local processing runs on your device without a provider account.
+
+| Task | Setup | Start after setup |
+| --- | --- | --- |
+| Find relevant passages and create embeddings | [MiniLM](docs/local-search.md) | `npm run private:serve -- --local-only` |
+| Transcribe a short English WAV recording | [Whisper](docs/local-speech.md) | `npm run private:speech` |
+| Use both with hosted chat disabled | Install both packages above | `npm run private:serve -- --local-only --with-speech` |
+
+## Build and check an agent
+
+Choose a preset in [Agent Studio](https://qavvi.xyz/studio) or create your own. The [Visual Guide](https://qavvi.xyz/studio?preset=visual-guide) supports a single reviewed image. The local relay's chat endpoint accepts text. Export the settings from Studio and obtain the signing key fingerprint separately to [check the file and test a sample answer offline](docs/studio.md). Shared agent settings are readable. Keep private information out of them.
+
 ## Verify a confidential GPU reply
 
 [Open confidential chat](https://chat.qavvi.xyz/?route=confidential) or run a [Capsule](https://qavvi.xyz/capsules). Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.

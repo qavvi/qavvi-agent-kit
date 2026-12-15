@@ -5,6 +5,25 @@ import { verifyHardware } from "../src/relay/confidential.mjs";
 import { isGpuModel, gpuId } from "../review/shared/gpu-models.js";
 
 const [command, model, ...rest] = process.argv.slice(2);
+const flags = process.argv.slice(3);
+const speech =
+  flags.includes("--with-speech") || flags.includes("--speech-only");
+const search =
+  flags.includes("--local-only") || flags.includes("--with-retrieval");
+const localOnly =
+  flags.includes("--local-only") || flags.includes("--speech-only");
+const validFlags =
+  flags.every((f) =>
+    [
+      "--with-retrieval",
+      "--local-only",
+      "--with-speech",
+      "--speech-only",
+    ].includes(f),
+  ) &&
+  new Set(flags).size === flags.length &&
+  (!flags.includes("--speech-only") || flags.length === 1) &&
+  !(localOnly && flags.includes("--with-retrieval"));
 const [major, minor, patch] = process.versions.node.split(".").map(Number);
 if (
   major < 24 ||
@@ -21,31 +40,35 @@ if (
     );
     process.exitCode = 1;
   }
-} else if (
-  command === "serve" &&
-  !rest.length &&
-  [undefined, "--with-retrieval", "--local-only"].includes(model)
-) {
-  let encoder;
+} else if (command === "serve" && validFlags) {
+  let encoder, transcriber;
+  async function cleanup() {
+    const status = await Promise.allSettled([
+      encoder?.close(),
+      transcriber?.close(),
+    ]);
+    if (status.some((r) => r.status === "rejected")) process.exitCode = 1;
+  }
   try {
     const limit = Number(process.env.QAVVI_LOCAL_ATTEMPTS ?? 10);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Error();
-    const localOnly = model === "--local-only";
-    if (model) {
+    if (search) {
       const { openEncoder } = await import("../retrieval/encoder.mjs");
       encoder = await openEncoder();
+    }
+    if (speech) {
+      const { openTranscriber } = await import("../speech/transcriber.mjs");
+      transcriber = await openTranscriber();
     }
     const server = await startRelay({
       key: await appKey(),
       limit,
       encoder,
+      transcriber,
       localOnly,
     });
     server.once("close", () => {
-      if (encoder)
-        void encoder.close().catch(() => {
-          process.exitCode = 1;
-        });
+      void cleanup();
     });
     console.error("Qavvi private relay listening on http://127.0.0.1:4107/v1");
     console.error(
@@ -54,8 +77,9 @@ if (
         : "Local app key file: ~/.qavvi/relay.key",
     );
     if (encoder) console.error("Local embeddings and rerank enabled.");
+    if (transcriber) console.error("Local English transcription enabled.");
     if (localOnly)
-      console.error("Local retrieval only. Hosted chat is disabled.");
+      console.error("Local processing only. Hosted chat is disabled.");
     else
       console.error(
         "Hosted attempt limit per process: " +
@@ -69,8 +93,12 @@ if (
       });
     }
   } catch {
-    if (encoder) await encoder.close().catch(() => {});
-    if (model)
+    await cleanup();
+    if (speech)
+      console.error(
+        "Check the optional speech install and model files in docs/local-speech.md.",
+      );
+    if (search)
       console.error(
         "Check the optional retrieval install and model files in docs/local-search.md.",
       );
@@ -81,7 +109,7 @@ if (
   }
 } else {
   console.error(
-    "Use npm run private:serve [-- --with-retrieval | -- --local-only] or npm run private:verify -- MODEL_ID.",
+    "Use npm run private:serve or npm run private:verify -- MODEL_ID. See docs/private-relay.md for supported flags.",
   );
   process.exitCode = 2;
 }

@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { gpuModels, isGpuModel } from "../../review/shared/gpu-models.js";
 import { retrievalModels, retrievalResponse } from "./retrieval.mjs";
+import { transcriptionModel, transcriptionResponse } from "./transcription.mjs";
 import { validKey } from "./key.mjs";
 import { confidentialChat } from "./confidential.mjs";
 
@@ -132,12 +133,15 @@ export async function startRelay({
   limit = 10,
   complete = confidentialChat,
   encoder,
+  transcriber,
   localOnly = false,
 }) {
   if (
     !validKey(key) ||
     typeof localOnly !== "boolean" ||
-    (localOnly && !encoder) ||
+    (localOnly && !encoder && !transcriber) ||
+    (transcriber !== undefined &&
+      typeof transcriber?.transcribe !== "function") ||
     (encoder !== undefined && typeof encoder?.embed !== "function") ||
     !Number.isInteger(port) ||
     port < 0 ||
@@ -205,6 +209,7 @@ export async function startRelay({
                   owned_by: "qavvi",
                 }))),
             ...(encoder ? retrievalModels : []),
+            ...(transcriber ? [transcriptionModel] : []),
           ],
         });
       }
@@ -213,16 +218,21 @@ export async function startRelay({
         return json(res, 200, receipts.get(id));
       const retrieve =
         !!encoder && (req.url === "/v1/embeddings" || req.url === "/v1/rerank");
+      const audio = !!transcriber && req.url === "/v1/audio/transcriptions";
+      const local = audio || retrieve;
       if (
         req.method !== "POST" ||
-        (!retrieve && (localOnly || req.url !== "/v1/chat/completions"))
+        (!local && (localOnly || req.url !== "/v1/chat/completions"))
       ) {
         return error(res, 404, "not_found", "No such local route.");
       }
-      const raw = await parse(req, key).catch(() => undefined);
+      // Authentication and the shared concurrency gate precede multipart parsing.
+      const raw = audio
+        ? undefined
+        : await parse(req, key).catch(() => undefined);
       if (res.destroyed) return;
-      const body = retrieve ? raw : chat.safeParse(raw).data;
-      if (!body)
+      const body = local ? raw : chat.safeParse(raw).data;
+      if (!audio && !body)
         return error(
           res,
           400,
@@ -231,7 +241,7 @@ export async function startRelay({
             ? "Expected a supported local model and valid JSON input."
             : "Expected a supported model and text messages. Check options and limits.",
         );
-      if (pending || (!retrieve && !remaining))
+      if (pending || (!local && !remaining))
         return error(
           res,
           429,
@@ -241,7 +251,7 @@ export async function startRelay({
             : "Local session attempt limit reached.",
         );
       pending = true;
-      if (!retrieve) remaining--;
+      if (!local) remaining--;
       const cancel = new AbortController();
       res.once("close", () => cancel.abort());
       const signal = AbortSignal.any([
@@ -249,13 +259,10 @@ export async function startRelay({
         AbortSignal.timeout(100000),
       ]);
       try {
-        if (retrieve) {
-          const output = await retrievalResponse(
-            req.url,
-            body,
-            encoder,
-            signal,
-          );
+        if (local) {
+          const output = audio
+            ? await transcriptionResponse(req, transcriber, signal)
+            : await retrievalResponse(req.url, body, encoder, signal);
           signal.throwIfAborted();
           res.setHeader("X-Qavvi-Execution", "local");
           return json(res, 200, output);
@@ -277,13 +284,15 @@ export async function startRelay({
         setTimeout(() => receipts.delete(id), 5 * 60000).unref();
         answer(res, id, body, result);
       } catch (err) {
-        if (retrieve && !res.destroyed && !res.headersSent) {
+        if (local && !res.destroyed && !res.headersSent) {
           if (err instanceof TypeError)
             return error(
               res,
               400,
               "invalid_request_error",
-              "Check the local model, input lengths and retrieval options.",
+              audio
+                ? "Check the audio model and file. Use a mono 16 kHz PCM16 WAV from 1 to 30 seconds."
+                : "Check the local model, input lengths and retrieval options.",
             );
           return error(
             res,

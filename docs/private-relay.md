@@ -75,6 +75,21 @@ The app, operating system, local loopback transport and Node process can see you
 
 The [NEAR AI SDK](https://github.com/nearai/inference-sdk/blob/main/js/docs/verification-guide.md) verifies fresh Intel and NVIDIA evidence against pinned deployments. Qavvi terminates HTTPS, so the SDK does not bind the gateway quote to the Qavvi TLS certificate. The SDK encrypts the prompt locally for the attested worker and checks its Ed25519 signature over the encrypted exchange. The worker handles plaintext. Qavvi's relay can see metadata such as IP, model, timing, sizes and reported usage. Evidence services receive hardware verification requests. This route uses classical encryption and signatures. It is separate from [QSP sealed inference](sealed-client.md).
 
-## Search without hosted chat
+## Optional local models
 
 Use the [optional local encoder](local-search.md) to enable embeddings and reranking on this device. The local-only option disables hosted chat routes.
+
+
+Enable [local English transcription](local-speech.md) with `npm run private:speech`. Choose one server mode at a time. After installing the optional models, use these flags with `npm run private:serve --`.
+
+| Flags | Local models | Hosted chat |
+| --- | --- | --- |
+| None | None | Enabled |
+| `--local-only` | Search | Disabled |
+| `--speech-only` | Speech | Disabled |
+| `--local-only --with-speech` | Search and speech | Disabled |
+| `--with-retrieval` | Search | Enabled |
+| `--with-speech` | Speech | Enabled |
+| `--with-retrieval --with-speech` | Search and speech | Enabled |
+
+Only chat consumes hosted attempts. All routes use the same bearer authentication and accept one active operation at a time. The optional local routes do not issue GPU receipts.

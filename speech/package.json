@@ -1,0 +1,17 @@
+{
+  "name": "qavvi-local-speech",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional offline Whisper transcription for the Qavvi local relay",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "fetch": "node fetch.mjs",
+    "test": "node --test transcriber.test.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2"
+  }
+}

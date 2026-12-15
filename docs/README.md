@@ -1,6 +1,7 @@
 # Documentation
 
 - [Private relay for OpenAI-compatible desktop clients](private-relay.md)
+- [Local English voice transcription](local-speech.md)
 - [Offline embeddings and reranking](local-search.md)
 - [Confidential GPU receipts](gpu-receipts.md)
 - [Verify team proofs offline](team-proofs.md)
