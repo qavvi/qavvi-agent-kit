@@ -22,14 +22,15 @@ export async function managedAvailable(
   signal?: AbortSignal,
   model: string = managedModel,
   credit = false,
+  steps: 1 | 3 = 1,
 ): Promise<boolean> {
   try {
-    if (!isGpuModel(model)) return false;
+    if (!isGpuModel(model) || (credit && steps !== 1)) return false;
     const response = await fetch(
       path +
         "/status?model=" +
         encodeURIComponent(model) +
-        (credit ? "&credit=1" : ""),
+        (credit ? "&credit=1" : steps === 3 ? "&steps=3" : ""),
       {
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
@@ -68,7 +69,7 @@ async function verified(signal: AbortSignal | undefined, model: string) {
       modelVerification: {
         policy: { acceptedTcbStatuses: ["UpToDate"], gpuEvidence: "required" },
         verifiers: {
-          deployment: (d: MeasuredDeployment) => checkPins(d, "model"),
+          deployment: (d: MeasuredDeployment) => checkPins(d, "model", model),
         },
       },
     });
@@ -120,6 +121,7 @@ export async function runManaged(
   onStep?: Step,
   onReceipt?: (receipt: GpuReceipt) => void,
   pass?: string,
+  onPassDispatch?: () => void,
 ): Promise<string> {
   const { model, messages, max_tokens = 1024 } = plan.body;
   if (
@@ -161,6 +163,8 @@ export async function runManaged(
   let answer: string;
   try {
     onStep?.("Sending encrypted request");
+    deadline.throwIfAborted();
+    if (pass !== undefined) onPassDispatch?.();
     const result = await client.chat.completions.create(
       {
         model,

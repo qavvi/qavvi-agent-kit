@@ -15,6 +15,11 @@ import {
 
 const hex = (bytes) => Buffer.from(bytes).toString("hex");
 const model = "z-ai/glm-5.3-flash";
+const qwen38 = "Qwen/Qwen3.8-27B";
+const qwen38Measurements = {
+  composeHash: "32e60a8437f1b78d3e1624020dabe28282308e6bdcdc2b4f60da681357db10fc",
+  osImageHash: "91fd5d69ccee3e5ea4f2aeb8c9b632c4358c4ecfc29ba1aa6fb1e402af209829",
+};
 const qwenModels = [
   "Qwen/Qwen3.6-35B-A3B-FP8",
   "Qwen/Qwen3-VL-30B-A3B-Instruct",
@@ -47,6 +52,47 @@ test("only the reviewed worker log and its exact scheduled expirations pass", as
     await assert.rejects(verify(actions.slice(0, -1)));
   }
   await assert.rejects(verify(log.filter((event) => event.action !== "compose_stage")));
+});
+
+test("the second Qwen 3.8 worker has model-specific launcher, OS and ordered log pins", async (t) => {
+  const log = JSON.parse(await readFile(new URL("./fixtures/qwen38-actions.json", import.meta.url), "utf8"));
+  const worker = {
+    runtimeMeasurements: qwen38Measurements,
+    composeManager: {
+      runtimeMeasurements: qwen38Measurements,
+      tcbStatus: "UpToDate",
+      actions: log,
+    },
+  };
+  await checkPins(worker, "model", qwen38);
+  for (const id of [undefined, model, ...qwenModels, qwen38.toLowerCase()]) {
+    await assert.rejects(checkPins(worker, "model", id));
+  }
+  const changed = { ...qwen38Measurements, osImageHash: "f".repeat(64) };
+  await assert.rejects(checkPins({ ...worker, runtimeMeasurements: changed }, "model", qwen38));
+  await assert.rejects(checkPins({
+    ...worker,
+    composeManager: { ...worker.composeManager, runtimeMeasurements: changed },
+  }, "model", qwen38));
+  const verify = (actions) => checkPins({
+    ...worker, composeManager: { ...worker.composeManager, actions },
+  }, "model", qwen38);
+  const removed = new Set();
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  for (const i of [0, 1, 3, 4, 5]) {
+    removed.add(i);
+    const actions = log.filter((_, index) => !removed.has(index));
+    now = Math.ceil(Date.parse(log[i].timestamp) / 1000) * 1000 + 7 * 86_400_000 - 1;
+    await assert.rejects(verify(actions));
+    now++;
+    await verify(actions);
+    await assert.rejects(verify([...actions].reverse()));
+    await assert.rejects(verify([...actions, actions[0]]));
+    await assert.rejects(verify(actions.slice(0, -1)));
+    await assert.rejects(verify([{ ...actions[0], image: "modified" }, ...actions.slice(1)]));
+  }
+  await assert.rejects(verify(log.filter((_, index) => index !== 1)));
 });
 
 // Real Ed25519 signatures over synthetic hashes. The quote and GPU fields are
@@ -96,7 +142,7 @@ function fixture(id = model) {
       },
     },
   };
-  if (id !== model) return { ...result, attestations: [result.attestation] };
+  if (id !== model && id !== qwen38) return { ...result, attestations: [result.attestation] };
   const second = structuredClone(result.attestation);
   second.report.intelQuote = "c0ffee";
   return { ...result, attestations: [result.attestation, second] };
@@ -137,7 +183,18 @@ for (const id of qwenModels) {
   });
 }
 
-test("Qwen requires its exact deployment even when the other GLM worker shares the key", () => {
+test("Qwen 3.8 requires both reports, even for offline signature verification", async () => {
+  const verified = fixture(qwen38);
+  const receipt = createGpuReceipt(verified);
+  assert.equal((await verifyGpuReceipt(receipt, offline)).model, qwen38);
+  assert.throws(() => createGpuReceipt({ ...verified, attestations: [verified.attestation] }));
+  await assert.rejects(verifyGpuReceipt({ ...receipt, attestations: receipt.attestations.slice(1) }, offline));
+  const renamed = structuredClone(receipt);
+  renamed.signature.signedText = renamed.signature.signedText.replace(qwen38, model);
+  await assert.rejects(verifyGpuReceipt(renamed, offline), /signature is invalid/);
+});
+
+test("every route requires its exact deployment set even when workers share a key", () => {
   const [shared, glmOnly] = [
     "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9",
     "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b",
@@ -145,11 +202,23 @@ test("Qwen requires its exact deployment even when the other GLM worker shares t
     signingPublicKey: "a".repeat(64),
     deployment: { runtimeMeasurements: { composeHash } },
   }));
+  const qwenOnly = {
+    signingPublicKey: shared.signingPublicKey,
+    deployment: { runtimeMeasurements: qwen38Measurements },
+  };
+  checkWorkerSet([shared, qwenOnly], qwen38);
+  checkWorkerSet([qwenOnly, shared], qwen38);
+  for (const workers of [
+    [shared], [qwenOnly], [shared, shared], [shared, glmOnly], [glmOnly, qwenOnly],
+    [shared, qwenOnly, glmOnly], [shared, { ...qwenOnly, signingPublicKey: "b".repeat(64) }],
+  ]) assert.throws(() => checkWorkerSet(workers, qwen38));
+  assert.throws(() => checkWorkerSet([shared, qwenOnly], model));
   checkWorkerSet([shared, glmOnly], model);
   assert.throws(() => checkWorkerSet([shared], model));
   for (const id of qwenModels) {
     checkWorkerSet([shared], id);
     assert.throws(() => checkWorkerSet([glmOnly], id));
+    assert.throws(() => checkWorkerSet([qwenOnly], id));
     assert.throws(() => checkWorkerSet([shared, glmOnly], id));
     assert.throws(() => checkWorkerSet([shared], id.toLowerCase()));
   }

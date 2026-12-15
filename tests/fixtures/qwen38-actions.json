@@ -1,0 +1,68 @@
+[
+  {
+    "timestamp": "2026-12-08T22:40:37.054137311+00:00",
+    "action": "compose_manager_started",
+    "container": "compose-manager",
+    "image": "nearaidev/compose-manager@sha256:a0c073085684e12e19f31bb279fc8da663a374199bfecc47b04167ae79eaa766"
+  },
+  {
+    "timestamp": "2026-12-08T23:22:28.564485317+00:00",
+    "action": "compose_up",
+    "tag": "d848f608bdd90be1f8f28c5b6f904dcedf82f119",
+    "commit": "d848f608bdd90be1f8f28c5b6f904dcedf82f119",
+    "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+    "file_sha256": "d6fa6c19cee16495a8cd155adff9efbe29d81019d3e0213a13fac32e98014dbe"
+  },
+  {
+    "timestamp": "2026-12-12T17:12:31.094187018+00:00",
+    "action": "compose_manager_started",
+    "container": "compose-manager",
+    "image": "nearaidev/compose-manager@sha256:ae4332fdb0bfccf6410bc153a58d0b72a596a989cbb98fd5b6461fe32e079814"
+  },
+  {
+    "timestamp": "2026-12-12T18:49:56.758853542+00:00",
+    "action": "compose_stage",
+    "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+    "file_sha256": "f08de2eb16181f85878eb8c756e9bbaaa2f57d101c112da82ce796600ca81eaf",
+    "services": [
+      "proxy-qwen38-27b",
+      "proxy-qwen38-27b-abliterated",
+      "nginx-qwen38"
+    ]
+  },
+  {
+    "timestamp": "2026-12-12T18:56:11.052045552+00:00",
+    "action": "compose_down",
+    "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+    "services": [
+      "nginx-qwen38"
+    ]
+  },
+  {
+    "timestamp": "2026-12-12T18:56:22.573353955+00:00",
+    "action": "compose_up",
+    "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+    "file_sha256": "f08de2eb16181f85878eb8c756e9bbaaa2f57d101c112da82ce796600ca81eaf",
+    "services": [
+      "proxy-qwen38-27b",
+      "proxy-qwen38-27b-abliterated"
+    ]
+  },
+  {
+    "timestamp": "2026-12-12T18:56:54.930308978+00:00",
+    "action": "compose_up",
+    "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+    "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+    "file_sha256": "f08de2eb16181f85878eb8c756e9bbaaa2f57d101c112da82ce796600ca81eaf",
+    "services": [
+      "nginx-qwen38"
+    ]
+  }
+]

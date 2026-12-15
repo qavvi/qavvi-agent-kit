@@ -225,7 +225,7 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
             acceptedTcbStatuses: ["UpToDate"],
             gpuEvidence: "required",
           },
-          verifiers: { deployment: (d) => checkPins(d, "model") },
+          verifiers: { deployment: (d) => checkPins(d, "model", summary.model) },
         }),
       ),
     );

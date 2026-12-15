@@ -35,6 +35,17 @@ export const gpuModels = Object.freeze([
     inputRate: 150,
     outputRate: 550,
   }),
+  Object.freeze({
+    id: "Qwen/Qwen3.8-27B",
+    name: "Qwen 3.8 27B",
+    short: "Qwen 3.8",
+    directAnswer: true,
+    workerCount: 2,
+    contextLength: 262_144,
+    maxOutputLength: 65_536,
+    inputRate: 40,
+    outputRate: 1_350,
+  }),
 ]);
 
 export function getGpuModel(id) {

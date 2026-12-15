@@ -11,6 +11,20 @@ const workerOS =
   "3bb7d262416f47db06855d7b7cf7d380538747206014b3c0adcddfef9b7c4ef2";
 const qwenDeployment =
   "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9";
+const glmDeployment =
+  "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b";
+const qwen38Deployment =
+  "32e60a8437f1b78d3e1624020dabe28282308e6bdcdc2b4f60da681357db10fc";
+const qwen38OS =
+  "91fd5d69ccee3e5ea4f2aeb8c9b632c4358c4ecfc29ba1aa6fb1e402af209829";
+
+// Only accept deployments explicitly reviewed for the exact route.
+const deployments = new Map([
+  [gpuId, [qwenDeployment, glmDeployment]],
+  ["Qwen/Qwen3.6-35B-A3B-FP8", [qwenDeployment]],
+  ["Qwen/Qwen3-VL-30B-A3B-Instruct", [qwenDeployment]],
+  ["Qwen/Qwen3.8-27B", [qwenDeployment, qwen38Deployment]],
+]);
 const workers = new Map([
   [
     qwenDeployment,
@@ -30,18 +44,46 @@ const workers = new Map([
     ]),
   ],
   [
-    "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b",
+    glmDeployment,
     new Map([
       ["4af2129aa12dfe08881df5f9f4ddf13d7932261ba33782f87b2b2d247a0ef49e", 0],
     ]),
   ],
+  [
+    qwen38Deployment,
+    // Reviewed 2026-12-15. See tests/fixtures/qwen38-actions.json and
+    // docs/gpu-receipts.md for the exact log and scheduled expirations.
+    new Map([
+      ["1dd4e7ed9b4e3e25b7e8f30ae239bee50ad36f47ecc9f83f461d846c35f44fe1", 0],
+      [
+        "eaaacfc43932f2a61ca4ceb1a9992a712ff6360e9e2f4f44fbf1ba7236df7328",
+        Date.parse("2026-12-15T22:40:38Z"),
+      ],
+      [
+        "b8a04d3f87372d0fd4f04c08df27be21188e0c822f16d393ccf8e4ba33a84c2b",
+        Date.parse("2026-12-15T23:22:29Z"),
+      ],
+      [
+        "f399e4701d685eb836e8630ad82cbfc483d7a151d44a57e507224be6b33f1a41",
+        Date.parse("2026-12-19T18:49:57Z"),
+      ],
+      [
+        "07e0fabbf7d49c1bda01e45d260d90a2d3f28ca1e704ce800699e05146172056",
+        Date.parse("2026-12-19T18:56:12Z"),
+      ],
+      [
+        "a0d8392471f29cfaaee1dcad020cf0fdd9154811275d0d8c2ffbd77f7827704a",
+        Date.parse("2026-12-19T18:56:23Z"),
+      ],
+    ]),
+  ],
 ]);
 
-// Both GLM deployments currently share one encryption key. Reject incomplete
+// All reports for a route must share its key. Reject incomplete
 // evidence even if one individual report would pass all checks by itself.
 export function checkWorkerSet(models, id = gpuId) {
   const policy = getGpuModel(id);
-  const expected = new Set(id === gpuId ? workers.keys() : [qwenDeployment]);
+  const expected = new Set(deployments.get(id));
   if (!policy || policy.workerCount !== expected.size)
     throw Error("Unknown worker set.");
   const key = models[0]?.signingPublicKey;
@@ -84,7 +126,7 @@ export function encodeActions(actions) {
 
 // The SDK validates quote freshness, key binding and log integrity. Pin the
 // measured launcher AND deployment actions as those can change independently.
-export async function checkPins(d, kind) {
+export async function checkPins(d, kind, id = gpuId) {
   const { osImageHash, composeHash } = d.runtimeMeasurements;
   if (
     kind === "gateway" &&
@@ -94,12 +136,13 @@ export async function checkPins(d, kind) {
   )
     return;
   const manager = d.composeManager;
+  const os = composeHash === qwen38Deployment ? qwen38OS : workerOS;
   if (
     kind === "model" &&
-    osImageHash === workerOS &&
-    workers.has(composeHash) &&
+    osImageHash === os &&
+    deployments.get(id)?.includes(composeHash) &&
     manager?.tcbStatus === "UpToDate" &&
-    manager.runtimeMeasurements?.osImageHash === workerOS &&
+    manager.runtimeMeasurements?.osImageHash === os &&
     manager.runtimeMeasurements?.composeHash === composeHash &&
     Array.isArray(manager.actions)
   ) {

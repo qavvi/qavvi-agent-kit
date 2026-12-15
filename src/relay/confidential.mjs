@@ -10,7 +10,7 @@ import { base, privateTransport } from "./wire.mjs";
 // NEAR 0.4.0 exposes these protected hooks for Node. HTTPS terminates at
 // Qavvi, so binding the gateway TDX quote to Qavvi's certificate would fail.
 // We still require a fresh nonce, pinned deployments and signed GPU evidence.
-function createClient(wire) {
+function createClient(wire, model) {
   class Bootstrap extends AttestationClient {
     async requestGatewayAttestation(request, capture) {
       if (capture) throw Error("Unexpected TLS binding.");
@@ -40,7 +40,7 @@ function createClient(wire) {
     },
     modelVerification: {
       policy: { acceptedTcbStatuses: ["UpToDate"], gpuEvidence: "required" },
-      verifiers: { deployment: (d) => checkPins(d, "model") },
+      verifiers: { deployment: (d) => checkPins(d, "model", model) },
     },
   });
 }
@@ -72,7 +72,7 @@ async function verify(client, model, signal) {
 export async function verifyHardware(model = gpuId) {
   const signal = AbortSignal.timeout(90000);
   return verify(
-    createClient(privateTransport(model, signal).wire),
+    createClient(privateTransport(model, signal).wire, model),
     model,
     signal,
   );
@@ -84,7 +84,7 @@ export async function confidentialChat(
 ) {
   const transport = privateTransport(model, signal);
   if (!(await transport.available())) throw Error("Quota unavailable.");
-  const client = createClient(transport.wire);
+  const client = createClient(transport.wire, model);
   await verify(client, model, signal);
   signal.throwIfAborted();
   // Use the SDK's own verified fetch so no OpenAI client retry, environment

@@ -3,6 +3,7 @@
 - [Private relay for OpenAI-compatible desktop clients](private-relay.md)
 - [Confidential GPU receipts](gpu-receipts.md)
 - [Verify team proofs offline](team-proofs.md)
+- [Verify a signed Studio agent offline](studio.md)
 - [Private inference, $0 offline check and source hashes](private-inference.md)
 - [Sealed inference CLI and SDK](sealed-client.md)
 - [Sealed protocol and trust boundaries](sealed-protocol.md)
