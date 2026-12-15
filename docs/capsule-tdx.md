@@ -4,6 +4,8 @@ A wallet can require the review worker to prove it runs inside a specific Intel 
 
 This is a self-hosted integration. A production deployment needs its own measured guest, trusted build measurements and independently provisioned worker identity. The test quote comes from a public sample.
 
+For the packaged service see [worker setup](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx-worker.md) and [the hardware-only Solana devnet test](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-devnet.md). The service supports Linux TSM and the Dstack v0 guest socket. The examples below use TSM.
+
 ## 1. Prepare the worker
 
 Use a dedicated, non-debug Intel TDX guest with a functioning quote generation service and the [Linux TSM configfs interface](https://www.kernel.org/doc/Documentation/ABI/testing/configfs-tsm). The service process must be able to create and remove per-request report items in `/sys/kernel/config/tsm/report`. The adapter checks for `tdx_guest`, writes the 64-byte REPORTDATA to `inblob`, reads the binary quote from `outblob` and removes its own item. See [Intel's TDX runtime guide](https://cc-enabling.trustedservices.intel.com/intel-tdx-enabling-guide/07/trust_domain_at_runtime/) for the platform setup.

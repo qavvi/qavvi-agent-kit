@@ -10,3 +10,11 @@ node_modules/
 *.sqlite-wal
 *.trust.json
 *.receipt.json
+
+# Dedicated local Capsule worker and test wallet state
+.qavvi-capsule-devnet/
+sender.json
+recipient.json
+submission.json
+seed.bin
+token.txt

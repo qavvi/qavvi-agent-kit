@@ -1,10 +1,12 @@
 # Qavvi Capsules for Solana
 
-Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The SDK never submits a transaction.
+Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The wallet adapter returns signed bytes to your app. Only the separate devnet test command submits a transaction after explicit approval.
 
 [Check an actual transaction](https://qavvi.xyz/capsule-check) · [Export a private review](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md) · [Use a Wallet Standard account](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md)
 
-## Supported messages in 0.8.0
+For an end-to-end test, [run a measured worker](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx-worker.md) and [verify a devnet transfer](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-devnet.md). You can check hardware before funding a test wallet.
+
+## Supported messages in 0.9.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -21,7 +23,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.8.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.9.0.tgz
 ```
 
 Commit the resulting lockfile. The source is also in the [Agent Kit](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules). If you already use that checkout, substitute `qavvi-agent-kit/solana`, `qavvi-agent-kit/solana/http` and `qavvi-agent-kit/solana/store` for the three imports below. Run `npm run capsules:pack` in the kit to rebuild the standalone archive.

@@ -48,7 +48,7 @@ function checkReport(report, expected, pins) {
 
 // Preflight rejects malformed and irrelevant evidence before contacting Intel.
 // Authenticity is established only by DCAP verification below.
-function parseQuote(bytes, expected, { pins = [], fromTsm = false } = {}) {
+function parseQuote(bytes, expected, { pins = [], fromDevice = false } = {}) {
   if (
     !(bytes instanceof Uint8Array) ||
     !bytes.byteLength ||
@@ -77,7 +77,7 @@ function parseQuote(bytes, expected, { pins = [], fromTsm = false } = {}) {
   if (
     end > raw.length ||
     (end < raw.length &&
-      (!fromTsm || raw.subarray(end).some((byte) => byte !== 0)))
+      (!fromDevice || raw.subarray(end).some((byte) => byte !== 0)))
   )
     throw Error("Invalid TDX quote length.");
   if (
@@ -95,6 +95,12 @@ function parseQuote(bytes, expected, { pins = [], fromTsm = false } = {}) {
     throw Error("Invalid TDX quote certification data.");
   checkReport(parsed.report, expected, pins);
   return raw.subarray(0, end);
+}
+
+// Internal guest-agent adapter. This checks framing and binding only. Always
+// verify with createTdxVerifier and independently approved pins at the client.
+export function parseGuestQuote(bytes, reportData) {
+  return parseQuote(bytes, copyReportData(reportData), { fromDevice: true });
 }
 
 export async function quoteTdx(reportData) {
@@ -115,7 +121,7 @@ export async function quoteTdx(reportData) {
       flag: fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW,
     });
     return parseQuote(await fs.readFile(`${dir}/outblob`), expected, {
-      fromTsm: true,
+      fromDevice: true,
     });
   } finally {
     // Only ever remove the single configfs item created for this request.

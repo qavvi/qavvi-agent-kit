@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Serve encrypted reviews from a measured Intel TDX guest using Linux TSM or Dstack. Verify the guest before loading keys and require authenticated requests.
+- Probe a hardware worker from an independent client. The devnet-only test command signs and submits a single native SOL transfer after explicit approval. Failed attestation stops the run.
+- Verify a finalized devnet transfer against a private Capsule review, including the wallet signature, transaction bytes, fee and balance changes.
+
 ## 0.8.0
 
 - Add a Solana Wallet Standard signing adapter with explicit consent, account checks and signature verification.

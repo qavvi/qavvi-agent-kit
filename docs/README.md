@@ -3,6 +3,8 @@
 - [Qavvi Capsules for Solana](solana-capsules.md)
 - [Capsule Check and private reviews](capsule-check.md)
 - [Solana Wallet Standard](capsule-wallet.md)
+- [Hardware-only devnet test and settlement verification](capsule-devnet.md)
+- [Authenticated Intel TDX worker](capsule-tdx-worker.md)
 - [Intel TDX attestation for Solana Capsules](capsule-tdx.md)
 - [Pair your own model worker and verify a signed reply](private-worker.md)
 - [Private relay for OpenAI-compatible desktop clients](private-relay.md)
