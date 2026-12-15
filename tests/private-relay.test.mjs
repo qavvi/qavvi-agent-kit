@@ -1,0 +1,317 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { chmod, link, mkdtemp, stat, rm } from "node:fs/promises";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startRelay } from "../src/relay/http.mjs";
+import { appKey } from "../src/relay/key.mjs";
+import { base, privateTransport } from "../src/relay/wire.mjs";
+import { confidentialChat } from "../src/relay/confidential.mjs";
+import { gpuId as model, gpuModels } from "../review/shared/gpu-models.js";
+
+const secret = () => randomBytes(32).toString("hex");
+const messages = [{ role: "user", content: "synthetic prompt" }];
+const prompt = { model, messages };
+const receipt = { evidence: "synthetic" };
+const result = {
+  text: "verified output",
+  receipt,
+  finish: "stop",
+  usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+};
+const chat = "/v1/chat/completions";
+
+async function local(t, complete, limit = 2) {
+  const key = secret();
+  const server = await startRelay({ key, port: 0, limit, complete });
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
+  );
+  const { port, address } = server.address();
+  assert.equal(address, "127.0.0.1");
+  const origin = "http://" + address + ":" + port;
+  const auth = { authorization: "Bearer " + key };
+  const get = (path, headers = {}) =>
+    fetch(origin + path, { headers: { ...auth, ...headers } });
+  const post = (body, headers = {}) =>
+    fetch(origin + chat, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  return { key, origin, get, post, auth };
+}
+test("Private relay accepts only owner access and private key material", async (t) => {
+  const key = secret();
+  assert.ok((await appKey({ QAVVI_LOCAL_KEY: key })) === key);
+  await assert.rejects(appKey({ QAVVI_LOCAL_KEY: "short" }));
+  if (!process.getuid) return;
+  const root = await mkdtemp(join(tmpdir(), "qavvi-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, ".qavvi", "relay.key");
+  const generated = await appKey({}, root);
+  assert.ok(generated.length === 64 && (await appKey({}, root)) === generated);
+  assert.equal((await stat(path)).mode & 0o077, 0);
+  await chmod(path, 0o640);
+  await assert.rejects(appKey({}, root));
+  await chmod(path, 0o600);
+  await link(path, path + ".alias");
+  await assert.rejects(appKey({}, root));
+});
+test("Models and local endpoints require a non-browser client with explicit bearer and exact host", async (t) => {
+  const { origin, get, auth } = await local(t, () => assert.fail());
+  assert.equal((await fetch(origin + "/v1/models")).status, 401);
+  assert.equal(
+    (await get("/v1/models", { authorization: "Bearer " + secret() })).status,
+    401,
+  );
+  for (const headers of [
+    { origin: "https://example.test" },
+    { referer: "https://example.test" },
+    { "sec-fetch-site": "cross-site" },
+    { cookie: "x=x" },
+  ]) {
+    assert.equal((await get("/v1/models", headers)).status, 403);
+  }
+  const status = await new Promise((resolve, reject) => {
+    const req = request(
+      origin + "/v1/models",
+      { headers: { ...auth, host: "example.test" } },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+  assert.equal(status, 403);
+  assert.equal((await get("/v1/models?redirect=1")).status, 404);
+  const models = await get("/v1/models");
+  assert.equal(models.headers.get("access-control-allow-origin"), null);
+  assert.deepEqual(
+    (await models.json()).data.map((m) => m.id),
+    gpuModels.map((m) => m.id),
+  );
+});
+test("Only bounded text for supported models reaches inference and local headers stay local", async (t) => {
+  const calls = [];
+  const { key, post, get, origin } = await local(
+    t,
+    async (args) => {
+      calls.push(args);
+      return result;
+    },
+    1,
+  );
+  for (const change of [
+    { model: "another-model" },
+    { url: "https://elsewhere.invalid" },
+    { tools: [] },
+    { store: true },
+    { messages: [] },
+    { messages: [{ role: "tool", content: "external" }] },
+    { messages: [{ role: "user", content: [{ image_url: "secret" }] }] },
+    { messages: [{ role: "user", content: "a".repeat(12001) }] },
+    { messages: [{ role: "user", content: "a".repeat(99000) }] },
+    { messages: [{ role: "user", content: key }] },
+    { messages: Array(18).fill(messages[0]) },
+    { max_tokens: 2049 },
+    { max_tokens: 1, max_completion_tokens: 1 },
+    { stream_options: { include_usage: true } },
+  ])
+    assert.equal((await post({ ...prompt, ...change })).status, 400);
+  assert.equal(
+    (await post(prompt, { "content-type": "text/plain" })).status,
+    400,
+  );
+  assert.equal(calls.length, 0);
+  const reply = await post(
+    { ...prompt, max_completion_tokens: 70, temperature: 0.2, top_p: 0.9 },
+    { "x-api-key": "untrusted" },
+  );
+  assert.equal(reply.status, 200);
+  assert.equal(reply.headers.get("cache-control"), "no-store");
+  assert.deepEqual(calls, [
+    { model, messages, max_tokens: 70, temperature: 0.2, top_p: 0.9 },
+  ]);
+  const json = await reply.json();
+  assert.equal(json.choices[0].message.content, result.text);
+  assert.equal(json.object, "chat.completion");
+  assert.deepEqual(json.usage, result.usage);
+  const path = reply.headers.get("x-qavvi-receipt");
+  assert.equal(path, "/v1/receipts/" + json.id);
+  assert.equal((await fetch(origin + path)).status, 401);
+  assert.deepEqual(await (await get(path)).json(), receipt);
+  assert.equal((await post(prompt)).status, 429);
+  assert.equal(calls.length, 1);
+});
+test("Buffered streaming waits for verification, blocks concurrent calls and hides upstream errors", async (t) => {
+  let resolve;
+  let started;
+  const waiting = new Promise((r) => {
+    resolve = r;
+  });
+  const active = new Promise((r) => {
+    started = r;
+  });
+  let attempts = 0;
+  const { post } = await local(t, async () => {
+    if (attempts++) throw Error(messages[0].content);
+    started();
+    return waiting;
+  });
+  let released = false;
+  const reply = post({
+    ...prompt,
+    stream: true,
+    stream_options: { include_usage: true },
+  }).then((r) => {
+    released = true;
+    return r;
+  });
+  await active;
+  assert.equal((await post(prompt)).status, 429);
+  assert.equal(released, false);
+  resolve(result);
+  const sse = await reply;
+  assert.match(sse.headers.get("content-type"), /^text\/event-stream/);
+  const data = (await sse.text())
+    .trim()
+    .split("\n\n")
+    .map((v) => v.slice(6));
+  assert.equal(JSON.parse(data[0]).choices[0].delta.content, result.text);
+  assert.equal(JSON.parse(data[1]).choices[0].finish_reason, "stop");
+  assert.deepEqual(JSON.parse(data[2]).usage, result.usage);
+  assert.equal(data[3], "[DONE]");
+  const failed = await post(prompt);
+  assert.equal(failed.status, 424);
+  assert.equal(failed.headers.get("x-should-retry"), "false");
+  assert.ok(!(await failed.text()).includes(messages[0].content));
+  assert.equal((await post(prompt)).status, 429);
+  assert.equal(attempts, 2);
+});
+test("Offline or malformed gateway evidence blocks the prompt before dispatch", async (t) => {
+  const visited = [];
+  let available = false;
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const req = new Request(input, init);
+    visited.push([req.method, new URL(req.url).pathname]);
+    return Response.json(
+      req.url.includes("/status?") ? { available, model } : {},
+    );
+  });
+  await assert.rejects(confidentialChat(prompt, AbortSignal.timeout(3000)));
+  assert.equal(visited.length, 1);
+  available = true;
+  await assert.rejects(confidentialChat(prompt, AbortSignal.timeout(3000)));
+  assert.ok(visited.some(([, path]) => path.endsWith("/attestation/report")));
+  assert.ok(visited.every(([method]) => method === "GET"));
+});
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const id = "chatcmpl-test1234";
+const signature = base + "signature/" + id + "?signing_algo=ed25519";
+const completion = base + "chat/completions";
+const encrypted = { model, stream: false, encrypted_request: "1".repeat(656) };
+const init = {
+  method: "POST",
+  headers: {
+    "x-signing-algo": "ed25519",
+    "x-encryption-version": "4",
+    "x-no-aliasing": "true",
+    "x-model-pub-key": "2".repeat(64),
+    "x-client-pub-key": "3".repeat(64),
+    authorization: "local",
+    cookie: "local",
+  },
+  body: JSON.stringify(encrypted),
+};
+const reply = JSON.stringify({
+  id,
+  model,
+  encrypted_response: "4".repeat(240),
+});
+const digest = model + ":" + hash(init.body) + ":" + hash(reply);
+const token =
+  "near_receipt=" +
+  (Date.now() + 180000) +
+  "." +
+  hash(digest) +
+  "." +
+  "5".repeat(64);
+const cookie =
+  token +
+  "; Secure; HttpOnly; SameSite=Strict; Path=/api/confidential/v1/signature/" +
+  id;
+function upstream(value = cookie) {
+  const headers = new Headers({ "content-type": "application/json" });
+  headers.append("set-cookie", "unrelated=other");
+  if (value) headers.append("set-cookie", value);
+  return new Response(reply, { headers });
+}
+test("Encrypted transport binds the single-use receipt cookie to its exact model, wire bytes and path", async () => {
+  let count = 0;
+  const { wire } = privateTransport(
+    model,
+    AbortSignal.timeout(5000),
+    async (url, options) => {
+      assert.equal(options.redirect, "error");
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.headers.authorization, undefined);
+      if (count++ === 0) {
+        assert.equal(url.href, completion);
+        assert.equal(options.headers.cookie, undefined);
+        assert.equal(options.body, init.body);
+        return upstream();
+      }
+      assert.equal(url.href, signature);
+      assert.ok(options.headers.cookie === token);
+      return Response.json({ text: digest });
+    },
+  );
+  await assert.rejects(wire(signature));
+  await wire(completion, init);
+  await assert.rejects(wire(completion, init));
+  await assert.rejects(wire(signature.replace(id, "another123")));
+  assert.equal((await (await wire(signature)).json()).text, digest);
+  await assert.rejects(wire(signature));
+  assert.equal(count, 2);
+});
+test("Plaintext requests, wrong origins, missing or misbound receipt tokens and changed evidence fail closed", async () => {
+  const { wire } = privateTransport(model, AbortSignal.timeout(5000), () =>
+    assert.fail(),
+  );
+  await assert.rejects(wire("https://example.test/chat/completions", init));
+  await assert.rejects(
+    wire(completion, { ...init, body: JSON.stringify(prompt) }),
+  );
+  for (const invalid of [
+    null,
+    cookie.replace("Secure", ""),
+    cookie.replace(id, "wrong-id"),
+    cookie.replace(hash(digest), hash("wrong")),
+  ]) {
+    const transport = privateTransport(
+      model,
+      AbortSignal.timeout(5000),
+      async () => upstream(invalid),
+    );
+    await assert.rejects(transport.wire(completion, init));
+    await assert.rejects(transport.wire(signature));
+  }
+  const changed = privateTransport(
+    model,
+    AbortSignal.timeout(5000),
+    async (url) =>
+      url.href === completion ? upstream() : Response.json({ text: "changed" }),
+  );
+  await changed.wire(completion, init);
+  await assert.rejects(changed.wire(signature));
+});

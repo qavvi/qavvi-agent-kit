@@ -1,0 +1,69 @@
+import { constants } from "node:fs";
+import { mkdir, lstat, open } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export function validKey(key) {
+  return typeof key === "string" && /^[0-9a-f]{64}$/.test(key);
+}
+
+// Owner-only, generated once. Environments without POSIX permissions must
+// supply their own random 32-byte hex secret through a local secret manager.
+export async function appKey(env = process.env, home = homedir()) {
+  if (env.QAVVI_LOCAL_KEY !== undefined) {
+    if (!validKey(env.QAVVI_LOCAL_KEY)) throw Error("Invalid local API key.");
+    return env.QAVVI_LOCAL_KEY;
+  }
+  if (!process.getuid || !constants.O_NOFOLLOW)
+    throw Error("Local key required.");
+  const directory = join(home, ".qavvi");
+  await mkdir(directory, { mode: 0o700 }).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+  const dir = await lstat(directory);
+  if (
+    !dir.isDirectory() ||
+    dir.uid !== process.getuid() ||
+    (dir.mode & 0o077) !== 0
+  )
+    throw Error("Unsafe key directory.");
+  const path = join(directory, "relay.key");
+  const file = await open(path, "wx", 0o600).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+    return null;
+  });
+  if (file) {
+    try {
+      const secret = randomBytes(32).toString("hex");
+      await file.writeFile(secret + "\n");
+      await file.sync();
+      return secret;
+    } finally {
+      await file.close();
+    }
+  }
+  const existing = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const stat = await existing.stat();
+    if (
+      !stat.isFile() ||
+      stat.uid !== process.getuid() ||
+      stat.nlink !== 1 ||
+      (stat.mode & 0o077) !== 0 ||
+      stat.size !== 65
+    )
+      throw Error("Unsafe key file.");
+    const data = Buffer.alloc(66);
+    const { bytesRead } = await existing.read(data);
+    const key = data.toString("utf8", 0, 64);
+    if (bytesRead !== 65 || data[64] !== 10 || !validKey(key))
+      throw Error("Invalid key file.");
+    return key;
+  } finally {
+    await existing.close();
+  }
+}

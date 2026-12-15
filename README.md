@@ -9,7 +9,8 @@
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
   <img src="https://img.shields.io/badge/version-0.5.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.5.0" />
-  <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Node.js 22 or newer" />
+  <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
+  <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
 </p>
 
@@ -23,6 +24,22 @@
 
 ---
 
+## Connect a local app to confidential AI
+
+Give a desktop app or script an OpenAI-compatible endpoint for confidential GLM and Qwen chat. The relay checks the worker, encrypts the prompt on your machine, and checks the signed reply before your app receives text. Qavvi supplies inference access within its shared limits.
+
+From a trusted checkout with Node.js 24.22.1 or later, run
+
+```sh
+npm ci --ignore-scripts
+npm run private:verify -- Qwen/Qwen3.6-35B-A3B-FP8
+npm run private:serve
+```
+
+Use `http://127.0.0.1:4107/v1` in a trusted local client. Read its local API key from `~/.qavvi/relay.key` on macOS or Linux. Keep this key on the device. The verification command checks live hardware evidence without sending a prompt. The local app and relay handle plaintext, and inference happens on a remote attested worker.
+
+[Configure a client, inspect a receipt and understand limits](docs/private-relay.md)
+
 ## Verify a confidential GPU reply
 
 [Open confidential chat](https://chat.qavvi.xyz/?route=confidential) or run a [Capsule](https://qavvi.xyz/capsules). Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.
@@ -33,6 +50,16 @@ node cli/verify-gpu-receipt.mjs qavvi-gpu-receipt.json
 ```
 
 The [verifier](docs/gpu-receipts.md) checks the GLM or Qwen worker signature over the model ID and encrypted request and response hashes and validates the public hardware reports. Your prompt and reply stay out of the receipt. Full verification contacts evidence services. With `--offline`, the verifier checks only the signature against the supplied key.
+
+## Verify a team proof offline
+
+Save the signing key fingerprint separately when you seal a team run. If someone sends you a proof, get the fingerprint over a separate trusted channel. Replace `HEX` with those 64 characters.
+
+```sh
+node cli/verify-team-proof.mjs --fingerprint HEX qavvi-team-proof.json
+```
+
+The [team verifier](docs/team-proofs.md) checks the ML-DSA-65 seal and each GPU receipt signature. Check the reported step count for partial runs. Add `--hardware` to verify worker evidence online. The file cannot authenticate a plaintext transcript.
 
 ## Sealed inference
 
@@ -63,7 +90,7 @@ The kit returns an x402 payment challenge when payment is required. Payment auth
 
 ## Connect your agent
 
-Requires **Node.js 22 or newer**. Install from this repository; the package is not published to npm yet.
+The core CLI requires **Node.js 22 or newer**. Use **Node.js 24.22.1 or newer** for the confidential relay and hardware verification. Install from this repository.
 
 ```sh
 git clone https://github.com/qavvi/qavvi-agent-kit.git
