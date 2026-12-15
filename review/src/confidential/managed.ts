@@ -1,7 +1,11 @@
 import type { MeasuredDeployment } from "@nearai/inference-sdk";
 import { checkPins, checkWorkerSet } from "./pins.js";
 import { createGpuReceipt, type GpuReceipt } from "./receipt.js";
-import { gpuId as managedModel, isGpuModel } from "../../shared/gpu-models.js";
+import {
+  gpuId as managedModel,
+  isGpuModel,
+  getGpuModel,
+} from "../../shared/gpu-models.js";
 
 export { managedModel };
 const path = "/api/confidential/v1";
@@ -158,7 +162,17 @@ export async function runManaged(
   try {
     onStep?.("Sending encrypted request");
     const result = await client.chat.completions.create(
-      { model, messages: safe, max_tokens, stream: false },
+      {
+        model,
+        messages: safe,
+        max_tokens,
+        stream: false,
+        // Reserve the limited response window for the answer. A reasoning
+        // trace can use all 2,048 tokens without returning displayable text.
+        ...(getGpuModel(model)?.directAnswer
+          ? { chat_template_kwargs: { enable_thinking: false } }
+          : {}),
+      },
       {
         signal: deadline,
         maxRetries: 0,
