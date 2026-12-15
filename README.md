@@ -54,6 +54,8 @@ Choose the local models you need. Each has a separate install and download step.
 
 Choose a preset in [Agent Studio](https://qavvi.xyz/studio) or create your own. The [Visual Guide](https://qavvi.xyz/studio?preset=visual-guide) supports a single reviewed image. The local relay's chat endpoint accepts text. Export the settings from Studio and obtain the signing key fingerprint separately to [check the file and test a sample answer offline](docs/studio.md). Shared agent settings are readable. Keep private information out of them.
 
+[Use your signed agent as a model in a desktop app](docs/private-relay.md#serve-a-signed-studio-agent). The relay checks the trusted fingerprint, pins the instructions and GPU model, and can withhold replies that fail the agent’s word and phrase checks.
+
 ## Verify a confidential GPU reply
 
 [Open confidential chat](https://chat.qavvi.xyz/?route=confidential) or run a [Capsule](https://qavvi.xyz/capsules). Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.

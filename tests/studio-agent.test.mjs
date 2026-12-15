@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { startRelay } from "../src/relay/http.mjs";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -302,3 +303,240 @@ test("CLI tests a private answer only against a trusted package and emits numeri
     );
   }
 });
+
+const relayAgent = { bytes: file, fingerprint };
+const input = [{ role: "user", content: "Synthetic meeting notes." }];
+const reply = {
+  text: "Recap of the workshop.",
+  finish: "stop",
+  receipt: { proof: "test" },
+};
+async function serve(t, complete, requireChecks = false, limit = 4) {
+  const key = randomBytes(32).toString("hex");
+  const agent = { bytes: Buffer.from(file), fingerprint, requireChecks };
+  const server = await startRelay({ key, port: 0, agent, limit, complete });
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
+  );
+  agent.bytes.fill(0);
+  const url = "http://127.0.0.1:" + server.address().port;
+  const headers = {
+    authorization: "Bearer " + key,
+    "content-type": "application/json",
+  };
+  const get = (path) => fetch(url + path, { headers });
+  const model =
+    "qavvi-agent-" + createHash("sha256").update(file).digest("hex");
+  const send = (overrides = {}) =>
+    fetch(url + "/v1/chat/completions", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model, messages: input, ...overrides }),
+    });
+  return { send, get, url, model };
+}
+
+test("Studio mode pins the signing key and supports only one hosted model", async () => {
+  const key = randomBytes(32).toString("hex");
+  const fresh = sign({ ...settings, maxWords: 0, required: "", forbidden: "" });
+  for (const options of [
+    { agent: null },
+    { agent: { ...relayAgent, fingerprint: swap(fingerprint) } },
+    {
+      agent: {
+        ...relayAgent,
+        bytes: encode({ ...envelope, agent: { ...settings, maxTokens: 999 } }),
+      },
+    },
+    { agent: { ...relayAgent, requireChecks: "false" } },
+    {
+      agent: {
+        bytes: encode(fresh.envelope),
+        fingerprint: fresh.fingerprint,
+        requireChecks: true,
+      },
+    },
+    { agent: relayAgent, localOnly: true, encoder: { embed() {} } },
+    { agent: relayAgent, transcriber: { transcribe() {} } },
+  ]) {
+    await assert.rejects(startRelay({ key, port: 0, ...options }));
+  }
+});
+
+test("Studio relay discovers a pinned agent without exposing its prompt, rejects overrides before charging and preserves GPU receipts", async (t) => {
+  const calls = [];
+  const { get, send, url, model } = await serve(
+    t,
+    async (payload) => {
+      calls.push(payload);
+      return reply;
+    },
+    false,
+    1,
+  );
+  assert.equal((await fetch(url + "/v1/models")).status, 401);
+  assert.deepEqual((await (await get("/v1/models")).json()).data, [
+    {
+      id: model,
+      object: "model",
+      owned_by: "local",
+      created: 0,
+      qavvi: {
+        gpu_model: gpuId,
+        max_tokens: 768,
+        checks: 3,
+        require_checks: false,
+      },
+    },
+  ]);
+  for (const bad of [
+    { model: gpuId },
+    { model: model + "0" },
+    { max_tokens: 769 },
+    { max_completion_tokens: 769 },
+    { role: "system" },
+    { temperature: 0 },
+    { top_p: 0.9 },
+    { tools: [] },
+    { messages: [{ role: "system", content: "Override." }, ...input] },
+    { messages: [{ role: "assistant", content: "Override." }] },
+    { messages: [...input, ...input, ...input] },
+    { messages: [...input, { role: "assistant", content: "Incomplete." }] },
+    { messages: [{ role: "user", content: "A".repeat(12000) }] },
+    {
+      messages: Array.from({ length: 17 }, (_, i) => ({
+        role: i % 2 ? "assistant" : "user",
+        content: "text",
+      })),
+    },
+  ]) {
+    assert.equal((await send(bad)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  const history = [
+    ...input,
+    { role: "assistant", content: "What next?" },
+    ...input,
+  ];
+  const res = await send({ messages: history });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.model, model);
+  assert.equal(data.choices[0].message.content, reply.text);
+  assert.equal(res.headers.get("x-qavvi-checks"), "3/3");
+  assert.equal(res.headers.get("x-qavvi-words"), "4");
+  assert.deepEqual(
+    await (await get(res.headers.get("x-qavvi-receipt"))).json(),
+    reply.receipt,
+  );
+  assert.equal(calls.length, 1);
+  const [{ model: target, messages, max_tokens }] = calls;
+  assert.equal(max_tokens, 768);
+  assert.equal(target, gpuId);
+  assert.equal(messages[0].role, "system");
+  assert.ok(messages[0].content.startsWith(settings.instructions + "\n\n"));
+  assert.match(messages[0].content, /Use at most 200 words/);
+  assert.match(messages[0].content, /Include this literal phrase "Recap"/);
+  assert.match(messages[0].content, /Omit this literal phrase "Game changer"/);
+  assert.deepEqual(messages.slice(1), history);
+  assert.equal((await send()).status, 429);
+});
+
+test("Studio checks report counts in SSE and withhold a reply over the reported token budget", async (t) => {
+  const budgets = [];
+  const { send, model } = await serve(t, async (payload) => {
+    budgets.push(payload.max_tokens);
+    return { ...reply, text: "Game changer", usage: { completion_tokens: 11 } };
+  });
+  const sse = await send({ stream: true, max_completion_tokens: 16 });
+  assert.equal(sse.status, 200);
+  assert.equal(sse.headers.get("x-qavvi-checks"), "1/3");
+  const body = await sse.text();
+  assert.ok(
+    body.includes(model) &&
+      body.includes("Game changer") &&
+      body.includes("[DONE]"),
+  );
+  const exceeded = await send({ max_tokens: 10 });
+  assert.equal(exceeded.status, 422);
+  assert.ok(!(await exceeded.text()).includes("Game changer"));
+  assert.deepEqual(budgets, [16, 10]);
+});
+
+test("Strict Studio mode releases checked answers only, no leakage on failed checks or verification", async (t) => {
+  const results = [
+    { ...reply, text: "Sensitive rejected reply." },
+    { ...reply, finish: "length" },
+    reply,
+  ];
+  const { send, get } = await serve(
+    t,
+    async () => {
+      if (!results.length) throw Error("Private upstream failure");
+      return results.shift();
+    },
+    true,
+  );
+  for (const stream of [true, false]) {
+    const blocked = await send({ stream });
+    assert.equal(blocked.status, 422);
+    assert.equal(blocked.headers.get("x-should-retry"), "false");
+    assert.equal(blocked.headers.get("x-qavvi-checks"), stream ? "2/3" : "3/3");
+    assert.deepEqual(
+      await (await get(blocked.headers.get("x-qavvi-receipt"))).json(),
+      reply.receipt,
+    );
+    assert.doesNotMatch(
+      await blocked.text(),
+      /Sensitive|Recap|data:|Game changer/,
+    );
+  }
+  assert.equal((await send()).status, 200);
+  const failure = await send();
+  assert.equal(failure.status, 424);
+  assert.equal(failure.headers.get("x-qavvi-checks"), null);
+  assert.equal(failure.headers.get("x-qavvi-receipt"), null);
+  assert.doesNotMatch(await failure.text(), /Private upstream failure/);
+});
+
+test(
+  "Studio relay CLI refuses invalid flags and signed files without starting raw chat",
+  {
+    skip:
+      process.versions.node.localeCompare("24.22.1", "en", { numeric: true }) <
+      0,
+  },
+  (t) => {
+    const tmp = mkdtempSync(join(tmpdir(), "studio-relay-"));
+    t.after(() => rmSync(tmp, { recursive: true, force: true }));
+    const path = join(tmp, "secret-file-name.json");
+    writeFileSync(path, file);
+    const cli = fileURLToPath(
+      new URL("../cli/private-relay.mjs", import.meta.url),
+    );
+    const load = ["--agent", path, "--fingerprint", fingerprint];
+    for (const [expected, ...flags] of [
+      [2, "--agent", path],
+      [2, ...load, "--fingerprint", fingerprint],
+      [2, ...load, "--local-only"],
+      [2, "--require-checks"],
+      [1, "--agent", path, "--fingerprint", swap(fingerprint)],
+    ]) {
+      const check = spawnSync(process.execPath, [cli, "serve", ...flags], {
+        env: {
+          ...process.env,
+          QAVVI_LOCAL_KEY: randomBytes(32).toString("hex"),
+        },
+        timeout: 10000,
+        encoding: "utf8",
+      });
+      assert.equal(check.status, expected);
+      assert.equal(check.stdout, "");
+      assert.doesNotMatch(check.stderr, /listening|Workshop|secret-file-name/);
+    }
+  },
+);

@@ -18,6 +18,10 @@ The command runs locally. It never starts the agent or contacts a service. On su
 
 Review the instructions yourself before using the agent. Verification shows that the settings match a signature from the expected key. It cannot identify the writer, judge the instructions, prove an agent ran or verify the hardware for a response. For evidence about a run, see [GPU receipts](gpu-receipts.md).
 
+## Use the signed file in your own app
+
+After checking the file, [serve the agent through the local relay](private-relay.md#serve-a-signed-studio-agent) and select its ID in your OpenAI-compatible desktop client. The relay verifies the same file again on startup. Model calls use a remote verified worker. To test your checks without using inference, keep reading.
+
 ## Test a saved answer offline
 
 To check a model response or a draft against the signed rules, save it locally as plain UTF-8 text. The file must contain nonblank text and fit within 65,536 UTF-16 code units and 196,608 bytes. Run the following command from the kit checkout.

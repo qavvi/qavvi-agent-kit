@@ -26,6 +26,25 @@ Configure a **trusted local client** with these settings.
 
 On macOS and Linux the relay creates an owner-only key on first start. To supply your own instead, set `QAVVI_LOCAL_KEY` through your local secret manager to 32 random bytes encoded as 64 lowercase hex digits. This is required on platforms without POSIX file permissions. Anyone with that key and local access can consume the relay allowance. Avoid cloud-synced client settings and proxying localhost. Do not expose the port, use a hosted API console or paste the key in chat. Use one relay and key per trust boundary. To rotate an automatically generated key, stop the process, remove only the local `relay.key` file, restart, and update your client.
 
+## Serve a signed Studio agent
+
+Use a custom specialist in an OpenAI-compatible desktop app. For example, customize [Line Editor](https://qavvi.xyz/studio?preset=line-editor) with a 100-word limit. Export the signed file from **Share**. Read the instructions, obtain the signing key fingerprint separately and [check the export](studio.md). Stop any running local relay first.
+
+Use the original file path and replace `HEX` with the trusted 64-character SHA-256 fingerprint.
+
+```sh
+npm run private:serve -- --agent agent.json --fingerprint HEX --require-checks
+```
+
+1. Start the relay. It verifies the ML-DSA-65 signature and fingerprint before listening. It reads the file once. Changing the file requires a restart. The command makes no inference request.
+2. Use the client settings above and refresh your model list. Select the single `qavvi-agent-…` ID printed on startup. Its suffix is the SHA-256 digest of the entire signed file. Each fresh export gets a new model ID. Authenticated `GET /v1/models` also returns the underlying GPU model, token ceiling, number of checks and strict mode setting under `data[0].qavvi`.
+3. Turn off system prompts, automatic sampling settings and tools in your client. Use the agent ID in the script below in place of the raw model ID. Omit `max_tokens` to use the signed limit. This mode accepts up to seven prior user and assistant pairs followed by one user message, all in plain text. Leave space for the agent’s system message within the 12,000 character budget.
+4. Send a draft. The relay prepends the signed instructions, the same task guidance as Studio and the configured output rules. The underlying model runs on a remote verified GPU. The relay rejects raw model IDs, system messages, sampling overrides, tools and token requests above the signed limit with HTTP 400 before counting an attempt. A smaller token budget is allowed.
+
+**Checking replies.** The HTTP header `X-Qavvi-Checks` reports passed checks over configured checks, such as `2/3`. A value of `0/0` means no checks were set. `X-Qavvi-Words` reports the local word count. With `--require-checks`, at least one word or phrase rule must be configured. The relay withholds truncated replies and replies that fail any such rule. Omit the flag to report only. In either mode the relay withholds replies if reported completion usage exceeds the requested budget. It does not independently tokenize replies. A withheld response returns HTTP 422 with a receipt path, even for buffered streaming. It still consumes an attempt. No automatic retry occurs.
+
+**Trust limits.** The relay verifies the settings and sends the specified instructions. A model may ignore them or reveal them in an answer. Keep secrets out of the settings and redact sensitive messages yourself. Local [word and phrase checks](studio.md#test-a-saved-answer-offline) cannot assess meaning, correctness or safety. They are separate from the GPU receipt, which covers the encrypted exchange. This Studio mode runs one agent at a time and cannot be combined with local search or speech flags.
+
 ## Try a script
 
 This Node.js example sends **one inference request** when run. It reads the local key directly and saves a receipt in the current directory. It writes neither the key nor the reply to the terminal. The relay only accepts direct, authenticated requests to the numeric loopback address. Browser origins and cookies are refused.

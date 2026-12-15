@@ -157,10 +157,10 @@ export function verifyStudioAgent(input, expectedFingerprint) {
 // Capture only rules from the verified file before opening a private answer.
 // Return numeric evidence only, never the answer, agent name or phrases.
 export function studioAnswerChecker(input, expectedFingerprint) {
-  const { maxWords, required, forbidden } = verified(
-    input,
-    expectedFingerprint,
-  ).agent;
+  return answerChecker(verified(input, expectedFingerprint).agent);
+}
+
+function answerChecker({ maxWords, required, forbidden }) {
   return (bytes) => {
     if (
       !(bytes instanceof Uint8Array) ||
@@ -194,5 +194,75 @@ export function studioAnswerChecker(input, expectedFingerprint) {
       failed: checks.length - passed,
       ...rules,
     });
+  };
+}
+
+export function studioModelId(bytes) {
+  return "qavvi-agent-" + createHash("sha256").update(bytes).digest("hex");
+}
+
+// Keep this system message in sync with the Studio v1 browser review.
+// The model ID describes the exact, signed export loaded at startup. Neither
+// client-provided settings nor a replacement on disk can change that snapshot.
+export function studioRelayModel({
+  bytes,
+  fingerprint,
+  requireChecks = false,
+}) {
+  const { agent } = verified(bytes, fingerprint);
+  const checks = [agent.maxWords, agent.required, agent.forbidden].filter(
+    Boolean,
+  ).length;
+  check(typeof requireChecks === "boolean" && (!requireChecks || checks));
+  const system = [
+    agent.instructions,
+    "Work only with the conversation text. Do not claim to have used tools, browsed sites or sent messages. Preserve privacy placeholders and never guess missing identifiers.",
+    agent.maxWords ? "Use at most " + agent.maxWords + " words." : "",
+    agent.required
+      ? "Include this literal phrase " + JSON.stringify(agent.required) + "."
+      : "",
+    agent.forbidden
+      ? "Omit this literal phrase " + JSON.stringify(agent.forbidden) + "."
+      : "",
+    "Return the finished answer without labels for internal work, reasoning or checks.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const id = studioModelId(bytes);
+  return {
+    model: {
+      id,
+      object: "model",
+      created: 0,
+      owned_by: "local",
+      qavvi: {
+        gpu_model: agent.model,
+        max_tokens: agent.maxTokens,
+        checks,
+        require_checks: requireChecks,
+      },
+    },
+    evaluate: answerChecker(agent),
+    prepare(body) {
+      const messages = body.messages;
+      const budget =
+        body.max_tokens ?? body.max_completion_tokens ?? agent.maxTokens;
+      if (
+        body.model !== id ||
+        budget > agent.maxTokens ||
+        body.temperature !== undefined ||
+        body.top_p !== undefined ||
+        messages.length > 15 ||
+        messages.length % 2 !== 1 ||
+        messages.some((m, i) => m.role !== (i % 2 ? "assistant" : "user")) ||
+        messages.reduce((n, m) => n + m.content.length, system.length) > 12000
+      )
+        return;
+      return {
+        model: agent.model,
+        messages: [{ role: "system", content: system }, ...messages],
+        max_tokens: budget,
+      };
+    },
   };
 }

@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { read } from "./studio-file.mjs";
+import { studioPackageLimit, studioModelId } from "../src/studio-agent.mjs";
 import { appKey } from "../src/relay/key.mjs";
 import { startRelay } from "../src/relay/http.mjs";
 import { verifyHardware } from "../src/relay/confidential.mjs";
@@ -6,6 +9,35 @@ import { isGpuModel, gpuId } from "../review/shared/gpu-models.js";
 
 const [command, model, ...rest] = process.argv.slice(2);
 const flags = process.argv.slice(3);
+function studioOptions(args) {
+  try {
+    const { values } = parseArgs({
+      args,
+      options: {
+        agent: { type: "string", multiple: true },
+        fingerprint: { type: "string", multiple: true },
+        "require-checks": { type: "boolean", multiple: true },
+      },
+    });
+    if (
+      values.agent?.length !== 1 ||
+      !values.agent[0] ||
+      values.fingerprint?.length !== 1 ||
+      !/^[a-f0-9]{64}$/i.test(values.fingerprint[0]) ||
+      values["require-checks"]?.length > 1
+    )
+      return;
+    return {
+      path: values.agent[0],
+      fingerprint: values.fingerprint[0],
+      requireChecks: !!values["require-checks"],
+    };
+  } catch {
+    // Mixed relay modes and unknown flags never fall through to raw chat.
+    return;
+  }
+}
+const studio = studioOptions(flags);
 const speech =
   flags.includes("--with-speech") || flags.includes("--speech-only");
 const search =
@@ -40,7 +72,7 @@ if (
     );
     process.exitCode = 1;
   }
-} else if (command === "serve" && validFlags) {
+} else if (command === "serve" && (validFlags || studio)) {
   let encoder, transcriber;
   async function cleanup() {
     const status = await Promise.allSettled([
@@ -60,7 +92,13 @@ if (
       const { openTranscriber } = await import("../speech/transcriber.mjs");
       transcriber = await openTranscriber();
     }
+    const agent = studio && {
+      bytes: await read(studio.path, studioPackageLimit),
+      fingerprint: studio.fingerprint,
+      requireChecks: studio.requireChecks,
+    };
     const server = await startRelay({
+      agent,
       key: await appKey(),
       limit,
       encoder,
@@ -76,6 +114,14 @@ if (
         ? "Using QAVVI_LOCAL_KEY."
         : "Local app key file: ~/.qavvi/relay.key",
     );
+    if (agent) {
+      console.error("Studio model ID: " + studioModelId(agent.bytes));
+      console.error(
+        agent.requireChecks
+          ? "Answer checks required."
+          : "Answer checks reported only.",
+      );
+    }
     if (encoder) console.error("Local embeddings and rerank enabled.");
     if (transcriber) console.error("Local English transcription enabled.");
     if (localOnly)
@@ -94,6 +140,10 @@ if (
     }
   } catch {
     await cleanup();
+    if (studio)
+      console.error(
+        "Check the original signed agent file and trusted fingerprint. Strict mode needs at least one answer check.",
+      );
     if (speech)
       console.error(
         "Check the optional speech install and model files in docs/local-speech.md.",

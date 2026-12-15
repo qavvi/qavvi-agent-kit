@@ -5,6 +5,7 @@ import { gpuModels, isGpuModel } from "../../review/shared/gpu-models.js";
 import { retrievalModels, retrievalResponse } from "./retrieval.mjs";
 import { transcriptionModel, transcriptionResponse } from "./transcription.mjs";
 import { validKey } from "./key.mjs";
+import { studioRelayModel } from "../studio-agent.mjs";
 import { confidentialChat } from "./confidential.mjs";
 
 const host = "127.0.0.1";
@@ -12,7 +13,7 @@ const maxBody = 96 * 1024;
 const tokens = z.number().int().min(1).max(2048).optional();
 const chat = z
   .strictObject({
-    model: z.string().refine(isGpuModel),
+    model: z.string(),
     messages: z
       .array(
         z.strictObject({
@@ -40,6 +41,19 @@ const chat = z
       body.messages.reduce((sum, message) => sum + message.content.length, 0) <=
         12000,
   );
+
+function prepareChat(body, studio) {
+  if (!body) return;
+  if (studio) return studio.prepare(body);
+  if (!isGpuModel(body.model)) return;
+  return {
+    model: body.model,
+    messages: body.messages,
+    max_tokens: body.max_tokens ?? body.max_completion_tokens ?? 1024,
+    temperature: body.temperature,
+    top_p: body.top_p,
+  };
+}
 
 async function parse(req, key) {
   if (
@@ -79,7 +93,6 @@ function answer(res, id, request, result) {
     model: request.model,
     created: Math.floor(Date.now() / 1000),
   };
-  res.setHeader("X-Qavvi-Receipt", "/v1/receipts/" + id);
   if (!request.stream) {
     return json(res, 200, {
       ...base,
@@ -135,9 +148,11 @@ export async function startRelay({
   encoder,
   transcriber,
   localOnly = false,
+  agent,
 }) {
   if (
     !validKey(key) ||
+    (agent !== undefined && (localOnly || encoder || transcriber)) ||
     typeof localOnly !== "boolean" ||
     (localOnly && !encoder && !transcriber) ||
     (transcriber !== undefined &&
@@ -151,6 +166,15 @@ export async function startRelay({
     limit > 100
   )
     throw Error("Invalid relay settings.");
+  const studio = agent === undefined ? undefined : studioRelayModel(agent);
+  const hostedModels = studio
+    ? [studio.model]
+    : gpuModels.map(({ id }) => ({
+        id,
+        object: "model",
+        created: 0,
+        owned_by: "qavvi",
+      }));
   const expected = Buffer.from("Bearer " + key);
   const receipts = new Map();
   let pending = false;
@@ -200,14 +224,7 @@ export async function startRelay({
         return json(res, 200, {
           object: "list",
           data: [
-            ...(localOnly
-              ? []
-              : gpuModels.map(({ id }) => ({
-                  id,
-                  object: "model",
-                  created: 0,
-                  owned_by: "qavvi",
-                }))),
+            ...(localOnly ? [] : hostedModels),
             ...(encoder ? retrievalModels : []),
             ...(transcriber ? [transcriptionModel] : []),
           ],
@@ -232,14 +249,22 @@ export async function startRelay({
         : await parse(req, key).catch(() => undefined);
       if (res.destroyed) return;
       const body = local ? raw : chat.safeParse(raw).data;
-      if (!audio && !body)
+      const prepared = local ? undefined : prepareChat(body, studio);
+      if (
+        !audio &&
+        (local
+          ? !body
+          : !prepared || (studio && JSON.stringify(prepared).includes(key)))
+      )
         return error(
           res,
           400,
           "invalid_request_error",
           retrieve
             ? "Expected a supported local model and valid JSON input."
-            : "Expected a supported model and text messages. Check options and limits.",
+            : studio
+              ? "Use the Studio model from /v1/models with alternating user and assistant messages within the signed limits."
+              : "Expected a supported model and text messages. Check options and limits.",
         );
       if (pending || (!local && !remaining))
         return error(
@@ -267,21 +292,30 @@ export async function startRelay({
           res.setHeader("X-Qavvi-Execution", "local");
           return json(res, 200, output);
         }
-        const result = await complete(
-          {
-            model: body.model,
-            messages: body.messages,
-            max_tokens: body.max_tokens ?? body.max_completion_tokens ?? 1024,
-            temperature: body.temperature,
-            top_p: body.top_p,
-          },
-          signal,
-        );
+        const result = await complete(prepared, signal);
         signal.throwIfAborted();
         const id = "chatcmpl-" + randomBytes(16).toString("hex");
         if (receipts.size >= 4) receipts.delete(receipts.keys().next().value);
         receipts.set(id, result.receipt);
         setTimeout(() => receipts.delete(id), 5 * 60000).unref();
+        res.setHeader("X-Qavvi-Receipt", "/v1/receipts/" + id);
+        if (studio) {
+          const score = studio.evaluate(Buffer.from(result.text));
+          res.setHeader("X-Qavvi-Checks", score.passed + "/" + score.checks);
+          res.setHeader("X-Qavvi-Words", String(score.words));
+          if (
+            result.usage?.completion_tokens > prepared.max_tokens ||
+            (studio.model.qavvi.require_checks &&
+              (score.failed || result.finish !== "stop"))
+          ) {
+            return error(
+              res,
+              422,
+              "agent_output_rejected",
+              "Reply withheld. Check the output budget and signed answer rules before another request.",
+            );
+          }
+        }
         answer(res, id, body, result);
       } catch (err) {
         if (local && !res.destroyed && !res.headersSent) {
