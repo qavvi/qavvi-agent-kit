@@ -2,6 +2,8 @@
 
 Qavvi's `qavvi-pq-v1` protocol adds ML-DSA-65 provider identity, request signatures and independently verifiable response receipts to participating services. Protected mode is explicit and fails closed. Ordinary marketplace discovery does not imply participation.
 
+[Install the Agent Kit](README.md#install-the-agent-kit) before running the commands. From the checkout root, use `node bin/qavvi-pq.mjs` wherever this guide says `qavvi-pq` and `node bin/qavvi.mjs` for `qavvi`. Use absolute paths outside the checkout for private keys, trust files and request records.
+
 ## Trust and ownership
 
 A provider generates keys locally with `qavvi-pq keygen provider.private.json`. Keep the private file outside the repository and back it up encrypted. Qavvi only receives the public key and proof of possession. Enrollment binds the key to an authenticated account that owns the registered service. This proves account control, not a legal identity, reputation, audit or honest behavior.

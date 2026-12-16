@@ -1,6 +1,6 @@
 import { imageRequest } from "../../shared/gpu-image.js";
 import type { MeasuredDeployment } from "@nearai/inference-sdk";
-import { checkPins, checkWorkerSet } from "./pins.js";
+import { checkPins, checkWorkerSet, DeploymentChangedError, verifyGpuEvidence } from "./pins.js";
 import { createGpuReceipt, type GpuReceipt } from "./receipt.js";
 import {
   gpuId as managedModel,
@@ -54,7 +54,7 @@ async function verified(signal: AbortSignal | undefined, model: string) {
   if (!isGpuModel(model)) throw Error("Unsupported confidential model.");
   signal?.throwIfAborted();
   try {
-    const { InferenceClient } = await import("@nearai/inference-sdk");
+    const { InferenceClient, createGpuEvidenceVerifier } = await import("@nearai/inference-sdk");
     // One private session for this attempt. No credential is present in client code.
     const client = new InferenceClient({
       baseUrl: new URL(path + "/", location.origin).href,
@@ -71,6 +71,7 @@ async function verified(signal: AbortSignal | undefined, model: string) {
         policy: { acceptedTcbStatuses: ["UpToDate"], gpuEvidence: "required" },
         verifiers: {
           deployment: (d: MeasuredDeployment) => checkPins(d, "model", model),
+          gpuEvidence: verifyGpuEvidence(createGpuEvidenceVerifier(), signal),
         },
       },
     });
@@ -100,8 +101,11 @@ async function verified(signal: AbortSignal | undefined, model: string) {
         ),
       },
     };
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof DeploymentChangedError ||
+        (error instanceof Error && error.cause instanceof DeploymentChangedError))
+      throw new DeploymentChangedError();
     throw Error(
       "Could not verify NEAR AI hardware and software. No prompt was sent.",
     );

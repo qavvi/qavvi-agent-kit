@@ -17,6 +17,7 @@ const kit = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const sdk = {
   name: "@qavvi/capsules",
   version: kit.version,
+  license: kit.license,
   private: true,
   type: "module",
   description:
@@ -51,6 +52,7 @@ const sdk = {
 const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
   for (const name of [
+    "LICENSE",
     "src/capsules/solana.js",
     "src/capsules/solana.d.ts",
     "src/capsules/review.js",

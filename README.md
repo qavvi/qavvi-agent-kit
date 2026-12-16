@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.9.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.9.0" />
+  <img src="https://img.shields.io/badge/version-0.9.1-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.9.1" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -19,7 +19,8 @@
   <a href="docs/README.md">Documentation</a> ·
   <a href="docs/client-setup/README.md">Connect your agent</a> ·
   <a href="docs/mcp-tools-reference.md">Tool reference</a> ·
-  <a href="SECURITY.md">Security</a>
+  <a href="SECURITY.md">Security</a> ·
+  <a href="LICENSE">MIT License</a>
 </p>
 
 ---
@@ -37,7 +38,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 Install just the Solana SDK in your application. You can [check the archive checksum](docs/solana-capsules.sha256) against this release before installing.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.9.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.9.1.tgz
 ```
 
 The full Agent Kit exports the same API at `qavvi-agent-kit/solana`. After installing dependencies, run `npm run capsules:demo` for SOL and `npm run capsules:tokens` for [SPL and swaps](examples/solana/tokens.mjs).
@@ -59,7 +60,7 @@ npm run private:verify -- Qwen/Qwen3.6-35B-A3B-FP8 &&
 npm run private:serve -- --model Qwen/Qwen3.6-35B-A3B-FP8 --limit 10
 ```
 
-This configuration accepts one model and up to ten attempts per relay process. Other model IDs are rejected locally. A failed check can consume an attempt. [Choose a different model and limit](https://qavvi.xyz/#build), or omit both flags to allow every supported confidential model.
+This configuration accepts one model and up to ten attempts per relay process. Other model IDs are rejected locally. A failed check can consume an attempt. [Choose a different model and limit](https://qavvi.xyz/developers), or omit both flags to allow every supported confidential model.
 
 Use `http://127.0.0.1:4107/v1` in a trusted local client. Read its local API key from `~/.qavvi/relay.key` on macOS or Linux. Keep this key on the device. The verification command checks live hardware evidence without sending a prompt. The local app and relay handle plaintext, and inference happens on a remote attested worker.
 
@@ -93,7 +94,7 @@ Choose a preset in [Agent Studio](https://qavvi.xyz/studio) or create your own. 
 
 ## Verify a confidential GPU reply
 
-[Open confidential chat](https://chat.qavvi.xyz/?route=confidential) or run a [Capsule](https://qavvi.xyz/capsules). Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.
+[Open confidential chat](https://chat.qavvi.xyz/?route=confidential) or run a [shared task](https://qavvi.xyz/tasks) on a confidential GPU. Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.
 
 ```sh
 npm ci --ignore-scripts
@@ -116,7 +117,7 @@ The [team verifier](docs/team-proofs.md) checks the ML-DSA-65 seal and each GPU 
 
 Use the Qavvi Security Protocol (QSP) to run a model request with a pinned worker key and a signed receipt. The client encrypts the request using hybrid ML-KEM-768 and X25519, then authenticates the encrypted reply using ML-DSA-65. The hosted worker and downstream model provider can read the submitted message. Redact sensitive details before sending.
 
-[Test a request](https://qavvi.xyz/protect) · [Verify a Capsule receipt](https://qavvi.xyz/verify) · [Try the CLI and JavaScript client](docs/sealed-client.md) · [Protocol and limits](docs/sealed-protocol.md)
+[Test a request](https://qavvi.xyz/protect) · [Verify a signed receipt](https://qavvi.xyz/verify) · [Try the CLI and JavaScript client](docs/sealed-client.md) · [Protocol and limits](docs/sealed-protocol.md)
 
 ### Check private inference for $0
 

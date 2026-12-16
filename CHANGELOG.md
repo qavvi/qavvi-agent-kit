@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+- Add the MIT license to the Agent Kit and the standalone Solana Capsules package.
+- Update confidential inference verification for the reviewed NEAR AI gateway and worker deployments. Keep the existing checks for saved receipts.
+- Explain when a model uses the requested output token limit before returning a visible answer.
+
 ## 0.9.0
 
 - Serve encrypted reviews from a measured Intel TDX guest using Linux TSM or Dstack. Verify the guest before loading keys and require authenticated requests.

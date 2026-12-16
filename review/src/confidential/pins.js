@@ -1,11 +1,11 @@
 import { getGpuModel, gpuId } from "../../shared/gpu-models.js";
 
-// Deployment allowlist, captured 2026-12-14 from separately verified public
+// Deployment allowlist, reviewed 2026-12-16 UTC from separately verified public
 // Intel/NVIDIA evidence. This is trust on first verification. The hashes lock
 // the observed deployments, not a claim of an independent code audit.
 const gateway = {
   os: "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
-  compose: "78550088315dbca12dcdf43d205b60ed74edadf548d58818680b5d463b05168e",
+  compose: "c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab",
 };
 const workerOS =
   "3bb7d262416f47db06855d7b7cf7d380538747206014b3c0adcddfef9b7c4ef2";
@@ -20,12 +20,71 @@ const qwen38OS =
 
 // Only accept deployments explicitly reviewed for the exact route.
 const deployments = new Map([
-  [gpuId, [qwenDeployment, glmDeployment]],
+  [gpuId, [qwenDeployment]],
   ["Qwen/Qwen3.6-35B-A3B-FP8", [qwenDeployment]],
   ["Qwen/Qwen3-VL-30B-A3B-Instruct", [qwenDeployment]],
   ["Qwen/Qwen3.8-27B", [qwenDeployment, qwen38Deployment]],
 ]);
+// The current GLM route reports exactly one measured worker. Bind this
+// topology to its reviewed Ed25519 public key, including before encryption.
+const glmKey =
+  "5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff";
+const archivedGlm = [qwenDeployment, glmDeployment];
+
+// See tests/fixtures/near-dec16-actions.json. Each later Qwen 3.8 state
+// expires exactly one superseded event under the measured manager's rules.
 const workers = new Map([
+  [
+    qwenDeployment,
+    new Map([
+      [
+        "5ba2055f648f3952f84bb20cd11afc2a8dec47112db8da07044c7d605a1e1e50",
+        Date.parse("2026-12-15T17:31:52Z"),
+      ],
+    ]),
+  ],
+  [
+    qwen38Deployment,
+    new Map([
+      [
+        "93debb066dc1aac3cc48187a9cff25a31662cc0f8c58b2485b969c20b2aa340a",
+        Date.parse("2026-12-16T02:07:01Z"),
+      ],
+      [
+        "8e2fb7bcb2a856c09648cafe8f9822e0dec00af7d0b0c2e2e99a5dae4418d762",
+        Date.parse("2026-12-19T18:49:57Z"),
+      ],
+      [
+        "93855793ec8fb83969b0eeaf176a410137599dc2e63e44bfa190e884aa4386fc",
+        Date.parse("2026-12-19T18:56:12Z"),
+      ],
+      [
+        "5031c044ec8a09f088f87d86812c823b25f244d0621b07d45eed3c44880dea08",
+        Date.parse("2026-12-19T18:56:23Z"),
+      ],
+      [
+        "966e22505e172614c712634207eec6d242f5f4541359c207fabccf5adb62843a",
+        Date.parse("2026-12-19T18:56:55Z"),
+      ],
+      [
+        "d39b25096769210536ead6ad222e5f84ab29909d703177231ad92065306de119",
+        Date.parse("2026-12-23T02:05:19Z"),
+      ],
+      [
+        "faf31f155c10dd007a994c1deb519481ba03d51292989231458bee9e3675b219",
+        Date.parse("2026-12-23T02:05:46Z"),
+      ],
+      [
+        "34ee16f3435eb92f637c59e5dfa11d03b386a256d3cd2a2f1a30036311b442cb",
+        Date.parse("2026-12-23T02:05:50Z"),
+      ],
+    ]),
+  ],
+]);
+
+// Offline exports may include the previous measured deployments. They
+// never authorize a new request or a verification of the current route.
+const archivedWorkers = new Map([
   [
     qwenDeployment,
     // Exact, ordered logs only. NEAR prunes superseded actions after seven
@@ -79,6 +138,38 @@ const workers = new Map([
   ],
 ]);
 
+export class DeploymentChangedError extends Error {
+  constructor() {
+    super("NEAR AI’s deployment does not match the approved version. No prompt was sent.");
+  }
+}
+
+// NVIDIA's signed token can briefly precede its own valid-from time on
+// this device. Request one fresh verdict for the same public evidence in
+// the next second. The SDK still enforces every signature, time and nonce.
+// This callback never retries an inference, a charge or a failed pin check.
+/**
+ * @param {import("@nearai/inference-sdk").GpuEvidenceVerifier} verify
+ * @param {AbortSignal} [signal]
+ */
+export function verifyGpuEvidence(verify, signal) {
+  return async (payload) => {
+    signal?.throwIfAborted();
+    try {
+      await verify(payload);
+    } catch (error) {
+      if (
+        error?.failure?.code !== "gpu.jwt_verification_failed" ||
+        error.failure.details?.reason !== "not_yet_valid"
+      ) throw error;
+      signal?.throwIfAborted();
+      await new Promise((resolve) => setTimeout(resolve, 1100 - Date.now() % 1000));
+      signal?.throwIfAborted();
+      await verify(payload);
+    }
+  };
+}
+
 // All reports for a route must share its key. Reject incomplete
 // evidence even if one individual report would pass all checks by itself.
 export function checkWorkerSet(models, id = gpuId) {
@@ -86,6 +177,12 @@ export function checkWorkerSet(models, id = gpuId) {
   const expected = new Set(deployments.get(id));
   if (!policy || policy.workerCount !== expected.size)
     throw Error("Unknown worker set.");
+  if (id === gpuId && models[0]?.signingPublicKey !== glmKey)
+    throw new DeploymentChangedError();
+  requireWorkers(models, expected);
+}
+
+function requireWorkers(models, expected) {
   const key = models[0]?.signingPublicKey;
   if (
     !key ||
@@ -96,8 +193,24 @@ export function checkWorkerSet(models, id = gpuId) {
         expected.delete(m.deployment.runtimeMeasurements.composeHash),
     )
   ) {
-    throw Error("Incomplete NEAR AI hardware evidence.");
+    throw new DeploymentChangedError();
   }
+}
+
+// A saved two-worker GLM receipt must still carry both original reports.
+// Never infer a new worker count from a response on the live path.
+export function validReceiptCount(id, signer, count) {
+  if (id === gpuId && count === archivedGlm.length) return true;
+  return (
+    count === getGpuModel(id)?.workerCount &&
+    (id !== gpuId || signer === glmKey)
+  );
+}
+
+export function checkReceiptWorkerSet(models, id) {
+  if (id === gpuId && models.length === archivedGlm.length)
+    return requireWorkers(models, new Set(archivedGlm));
+  checkWorkerSet(models, id);
 }
 
 // Match NEAR's quoted actions_hash encoding. Object field order can vary in
@@ -135,12 +248,27 @@ export async function checkPins(d, kind, id = gpuId) {
     composeHash === gateway.compose
   )
     return;
+  if (kind === "model")
+    return checkModelPins(d, deployments.get(id), workers);
+  throw new DeploymentChangedError();
+}
+
+export function checkReceiptPins(d, id, count) {
+  if (id === gpuId) {
+    if (count === archivedGlm.length)
+      return checkModelPins(d, archivedGlm, archivedWorkers);
+    return checkPins(d, "model", id);
+  }
+  return checkModelPins(d, deployments.get(id), workers, archivedWorkers);
+}
+
+async function checkModelPins(d, allowed, pins, archive = undefined) {
+  const { osImageHash, composeHash } = d.runtimeMeasurements;
   const manager = d.composeManager;
   const os = composeHash === qwen38Deployment ? qwen38OS : workerOS;
   if (
-    kind === "model" &&
     osImageHash === os &&
-    deployments.get(id)?.includes(composeHash) &&
+    allowed?.includes(composeHash) &&
     manager?.tcbStatus === "UpToDate" &&
     manager.runtimeMeasurements?.osImageHash === os &&
     manager.runtimeMeasurements?.composeHash === composeHash &&
@@ -151,8 +279,8 @@ export async function checkPins(d, kind, id = gpuId) {
     const hex = Array.from(digest, (v) => v.toString(16).padStart(2, "0")).join(
       "",
     );
-    const validFrom = workers.get(composeHash)?.get(hex);
+    const validFrom = pins.get(composeHash)?.get(hex) ?? archive?.get(composeHash)?.get(hex);
     if (validFrom !== undefined && Date.now() >= validFrom) return;
   }
-  throw Error("Unknown NEAR AI deployment.");
+  throw new DeploymentChangedError();
 }

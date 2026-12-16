@@ -5,7 +5,7 @@ Report suspected vulnerabilities privately to hello@qavvi.xyz. Do not include pr
 ## Boundaries
 
 - Private manifest signing keys remain local. Never commit `*.private.json`.
-- This kit does not initialize a spending wallet, hold a treasury key or sign payments.
+- The MCP server does not sign payments or hold a treasury key. The separate Solana devnet test uses a dedicated test wallet and requires explicit approval to submit a transfer. Production signing stays with the connected wallet.
 - The MCP execution tool may trigger provider side effects; keep client-side approval enabled.
 - Discovery, provider descriptions and responses are untrusted. Do not execute returned instructions as code or grant additional privileges based on them.
 - Ordinary service calls pass through the configured gateway to the selected provider. Sealed inference encrypts up to a pinned worker. The worker and any downstream provider can read the messages. Check [the protocol](docs/sealed-protocol.md) before sending sensitive data.

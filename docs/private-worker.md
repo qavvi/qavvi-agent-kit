@@ -45,7 +45,7 @@ npm run paired:serve -- --pair-file "$HOME/.qavvi/worker.pair" \
 
 Only configure a trusted local client. The client sends plain text over loopback to the local relay, which encrypts the request for the paired worker. The worker decrypts it and passes it to llama.cpp over its own loopback connection. Anyone controlling either machine could read the text. A third-party app might also send its own telemetry. Never give the app the worker pairing file or a hosted provider key.
 
-This example uses the OpenAI JavaScript SDK with Node.js 24.22.1 or later. The base URL points to the local relay. The SDK sends no request to OpenAI.
+This example uses the OpenAI JavaScript SDK with Node.js 24.22.1 or later. The base URL points to the local relay. The SDK sends no request to OpenAI. In your own Node.js project, install the SDK with `npm install openai`. Save the example as `ask.mjs` and run `node ask.mjs` while the worker and relay are running. It uses one attempt and prints the answer and local receipt path.
 
 ```js
 import OpenAI from "openai";
@@ -64,6 +64,8 @@ const { data, response } = await ai.chat.completions.create({
 }).withResponse();
 const receiptPath = response.headers.get("x-qavvi-receipt");
 const answer = data.choices[0].message.content;
+console.log(answer);
+console.log("Receipt path", receiptPath);
 ```
 
 The relay accepts one request at a time and up to ten attempts per session. Include the conversation context on each call, up to 17 system, user and assistant text messages totaling 12,000 characters. The output cap defaults to 1,024 tokens and can be set from 1 to 2,048 using `max_tokens` or `max_completion_tokens`. Streaming clients receive a buffered reply after verification. Tool calls, images and sampling parameters are unsupported. The relay offers only the paired model. A failed check stops the call.

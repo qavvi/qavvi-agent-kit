@@ -4,9 +4,9 @@ The Qavvi Security Protocol (QSP) client encrypts one request to a pinned worker
 
 **Decide who can read your text.** The Qavvi gateway worker decrypts accepted requests before forwarding messages to Vercel AI Gateway and the model provider. Providers may retain them. Redact sensitive details locally first. A self-hosted worker uses the backend configured by its operator. A signed receipt records a worker statement about an exchange. It cannot certify hardware, model execution or an answer’s accuracy.
 
-## Try a Capsule receipt
+## Check a signed worker receipt
 
-Open [Capsules](https://qavvi.xyz/capsules), review a sample, run it, and choose **Save receipt**. Verify the downloaded JSON offline from the kit directory.
+Open [the request tester](https://qavvi.xyz/protect), choose a gateway model, run a request, then choose **Save receipt**. Verify the downloaded JSON offline from the kit directory.
 
 ```sh
 node bin/qavvi-sealed.mjs verify /path/to/receipt.json

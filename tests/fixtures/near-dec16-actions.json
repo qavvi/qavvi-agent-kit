@@ -1,0 +1,179 @@
+{
+  "shared": [
+    {
+      "timestamp": "2026-11-10T00:35:55.604632305+00:00",
+      "action": "compose_up",
+      "tag": "v0.0.554",
+      "commit": "fe7493ee3a0b3d36c1079c095de554e7b218da5c",
+      "file": "prod/rotate-compose-manager-token.yaml",
+      "file_sha256": "3154095bde664e261c18e034f2c74419014559583e260799f1528fd9bb016371",
+      "services": [
+        "rotate-token"
+      ]
+    },
+    {
+      "timestamp": "2026-11-10T00:36:24.210940833+00:00",
+      "action": "compose_down",
+      "tag": "v0.0.554",
+      "commit": "fe7493ee3a0b3d36c1079c095de554e7b218da5c",
+      "file": "prod/rotate-compose-manager-token.yaml",
+      "services": [
+        "rotate-token"
+      ]
+    },
+    {
+      "timestamp": "2026-11-20T01:38:27.462462754+00:00",
+      "action": "compose_manager_started",
+      "container": "compose-manager",
+      "image": "nearaidev/compose-manager@sha256:ae4332fdb0bfccf6410bc153a58d0b72a596a989cbb98fd5b6461fe32e079814"
+    },
+    {
+      "timestamp": "2026-12-15T17:30:32.615255142+00:00",
+      "action": "compose_up",
+      "tag": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "commit": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "file": "prod/util-pull-sage.yaml",
+      "file_sha256": "f8a08a62309d2a0f9ba835c334a7684e4cc865b6cfc4302142ee46e3bdf9a45f",
+      "services": [
+        "sage-pull"
+      ]
+    },
+    {
+      "timestamp": "2026-12-15T17:31:34.582399232+00:00",
+      "action": "compose_down",
+      "tag": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "commit": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "file": "prod/util-pull-sage.yaml",
+      "services": [
+        "sage-pull"
+      ]
+    },
+    {
+      "timestamp": "2026-12-15T17:31:51.396617164+00:00",
+      "action": "compose_up",
+      "tag": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "commit": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "5acd98e0538dbcf76eae63221bf56ab0c0dc99fa27c3fdcf6235002a0f9a4b22",
+      "services": [
+        "sage"
+      ]
+    }
+  ],
+  "qwen38": [
+    {
+      "timestamp": "2026-12-12T17:12:31.094187018+00:00",
+      "action": "compose_manager_started",
+      "container": "compose-manager",
+      "image": "nearaidev/compose-manager@sha256:ae4332fdb0bfccf6410bc153a58d0b72a596a989cbb98fd5b6461fe32e079814"
+    },
+    {
+      "timestamp": "2026-12-12T18:49:56.758853542+00:00",
+      "action": "compose_stage",
+      "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "file_sha256": "f08de2eb16181f85878eb8c756e9bbaaa2f57d101c112da82ce796600ca81eaf",
+      "services": [
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated",
+        "nginx-qwen38"
+      ]
+    },
+    {
+      "timestamp": "2026-12-12T18:56:11.052045552+00:00",
+      "action": "compose_down",
+      "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "services": [
+        "nginx-qwen38"
+      ]
+    },
+    {
+      "timestamp": "2026-12-12T18:56:22.573353955+00:00",
+      "action": "compose_up",
+      "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "file_sha256": "f08de2eb16181f85878eb8c756e9bbaaa2f57d101c112da82ce796600ca81eaf",
+      "services": [
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated"
+      ]
+    },
+    {
+      "timestamp": "2026-12-12T18:56:54.930308978+00:00",
+      "action": "compose_up",
+      "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "file_sha256": "f08de2eb16181f85878eb8c756e9bbaaa2f57d101c112da82ce796600ca81eaf",
+      "services": [
+        "nginx-qwen38"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T02:05:18.222814629+00:00",
+      "action": "compose_stage",
+      "tag": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "file_sha256": "381ee72a495a7f2e2c9636d5b30b3ff75cbfeb5e7f4196cd391911f5b5ec0fd7",
+      "services": [
+        "model-downloader-qwen38",
+        "qwen38-lora-adapter-downloader",
+        "model-sg-qwen38-27b-fp8-tp1-lora",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated",
+        "nginx-qwen38",
+        "qwen38-registrar",
+        "qwen38-abliterated-registrar",
+        "dcgm-qwen38-abliterated",
+        "engine-egress-probe",
+        "otelcol-contrib"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T02:05:45.246352925+00:00",
+      "action": "compose_down",
+      "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "services": [
+        "qwen38-abliterated-registrar"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T02:05:49.365033423+00:00",
+      "action": "compose_down",
+      "tag": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "commit": "cea9520c5ba08677e5a3e9b8bcdaa6fc611596b3",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "services": [
+        "qwen38-registrar"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T02:07:00.434055267+00:00",
+      "action": "compose_up",
+      "tag": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "file_sha256": "381ee72a495a7f2e2c9636d5b30b3ff75cbfeb5e7f4196cd391911f5b5ec0fd7",
+      "services": [
+        "model-downloader-qwen38",
+        "qwen38-lora-adapter-downloader",
+        "model-sg-qwen38-27b-fp8-tp1-lora",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated",
+        "nginx-qwen38",
+        "qwen38-registrar",
+        "qwen38-abliterated-registrar",
+        "dcgm-qwen38-abliterated",
+        "engine-egress-probe",
+        "otelcol-contrib"
+      ]
+    }
+  ]
+}

@@ -36,18 +36,35 @@ The verifier uses the exact, case-sensitive model ID in the signed text. Both mo
 
 | Signed model ID | Reports | Required deployments |
 | --- | ---: | --- |
-| `z-ai/glm-5.3-flash` | 2 | `e4b83d92` and `d7871cce` |
+| `z-ai/glm-5.3-flash` | 1 | `e4b83d92` with pinned Ed25519 key |
 | `Qwen/Qwen3.6-35B-A3B-FP8` | 1 | `e4b83d92` |
 | `Qwen/Qwen3-VL-30B-A3B-Instruct` | 1 | `e4b83d92` |
 | `Qwen/Qwen3.8-27B` | 2 | `e4b83d92` and `32e60a84` |
 
-For GLM and Qwen 3.8, both deployments listed for the selected model must verify and report the same key. The second GLM deployment cannot substitute for the second Qwen 3.8 deployment. Each other Qwen route requires exactly one report. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
+The current GLM route requires one specific signing key and one specific worker. Earlier GLM receipts require both `e4b83d92` and `d7871cce` with their archived measurements and the same key. Archived deployments cannot authorize new requests. Qwen 3.8 requires both listed deployments with a matching key. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
 
 Full verification checks each worker’s Intel TDX report, the claimed signing key, NVIDIA GPU evidence, measured launcher and deployment manager actions. It requires current accepted security status and the [pinned deployment measurements](../review/src/confidential/pins.js). These pins came from previously observed deployments. They provide continuity and do not establish independent source provenance. A changed policy, stale evidence or unavailable verification service can prevent verification. The verifier never treats an inconclusive hardware check as success.
 
 The report includes the worker key, an attestation nonce, measurement logs, deployment configuration and action history. Sharing the file can reveal which model was used and link repeated copies of the receipt or evidence. The original browser provided a fresh challenge. Rechecking a stored challenge proves consistency with the saved evidence and cannot establish current worker liveness or when the exchange occurred. No receipt independently establishes the model weights, response accuracy, data deletion, or post-quantum protection.
 
-### Deployment history
+### Deployment review, December 16, 2026 UTC
+
+Fresh public challenges verified Intel TDX and NVIDIA evidence for all four models. Repeated GLM checks returned only `e4b83d92` with public key `5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff`. The gateway Compose measurement changed to `c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab`. The OS measurements stayed the same. If a fresh challenge returns different software, an unexpected GLM key or a different worker set, the client stops before sending the prompt.
+
+The [observed action logs](../tests/fixtures/near-dec16-actions.json) matched the published [Sage image pull](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/util-pull-sage.yaml), [shared deployment](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/pack-small-models.yaml) and [Qwen 3.8 configuration](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/qwen3.8-27b-sglang-tp1.yaml) file digests. The shared manager retains the latest startup and deployment records. The Qwen 3.8 manager can prune events 2 through 8 in order seven days after each event. [Regression tests](../tests/gpu-receipt.test.mjs) check every permitted digest and its earliest acceptance time. A changed or shortened sequence outside this list fails verification.
+
+The NEAR SDK verified these image digests against Sigstore build attestations. This review did not establish the provenance of every image or audit the source code.
+
+| Component | SHA-256 prefix | Source |
+| --- | --- | --- |
+| Gateway API | `008c1a34` | [nearai/cloud-api](https://github.com/nearai/cloud-api/commit/6065bcc48f1c8b07097642146f06ef05396c2d73) |
+| Gateway ingress | `9e9aacb7` | [nearai/cvm-ingress](https://github.com/nearai/cvm-ingress/commit/5654d298a2d1f8a9e7f42325ac7dfbe8c8824bc9) |
+| Compose manager launcher | `91fdff3c` | [nearai/compose-manager](https://github.com/nearai/compose-manager/commit/8e07c3583909c9ab9da94d883e87add1ae90832d) |
+| Qwen 3.8 proxy | `b1b4ae8e` | [nearai/inference-proxy](https://github.com/nearai/inference-proxy/commit/23ab1909f5dc45f4149a71e9ebf9d5d08316a05b) |
+
+When the local clock precedes NVIDIA’s token validity window, the client requests one fresh verdict for the same public hardware evidence in the next second. The SDK still checks the token’s time, signature and nonce. This check never sends a prompt or retries inference.
+
+### Archived deployments
 
 [NEAR’s manager](https://github.com/nearai/compose-manager/blob/c6684d61b1f133ad19c8bfe694a65cdf62ed8f7c/src/main.rs#L1503-L1558) expires superseded records after seven days. This verifier pins the complete eight-event history of the deployment beginning with `e4b83d92` and two specific later digests for the scheduled expiry of the earlier Sage startup and staging entry. Each later digest has an earliest acceptance time checked against your device clock. The GLM-only deployment beginning with `d7871cce` requires one exact 96-event history. The verifier never discards events or accepts an arbitrary shorter history.
 

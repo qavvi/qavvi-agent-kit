@@ -1,6 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { getGpuModel } from "../../shared/gpu-models.js";
-import { checkPins, checkWorkerSet } from "./pins.js";
+import { checkReceiptPins, checkReceiptWorkerSet, validReceiptCount, verifyGpuEvidence } from "./pins.js";
 
 export const gpuReceiptFormat = "qavvi.gpu-receipt.v1";
 export const gpuReceiptMaxBytes = 3_500_000;
@@ -144,11 +143,9 @@ function validateReceipt(value) {
   const match = providerText.exec(signature.signedText);
   const sig = hex(signature.signature);
   requireField(match && hex64.test(sig));
-  const policy = getGpuModel(match[1]);
   requireField(
-    policy &&
-      Array.isArray(attestations) &&
-      attestations.length === policy.workerCount,
+    Array.isArray(attestations) &&
+      validReceiptCount(match[1], signer, attestations.length),
   );
   for (const report of attestations) validateReport(report, signer);
   requireField(
@@ -215,7 +212,7 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
   const summary = validateReceipt(receipt);
   if (hardware === false) return { ...summary, hardware: false };
   try {
-    const { verifyModelAttestation } = await import("@nearai/inference-sdk");
+    const { verifyModelAttestation, createGpuEvidenceVerifier } = await import("@nearai/inference-sdk");
     const workers = await Promise.all(
       receipt.attestations.map((attestation) =>
         verifyModelAttestation({
@@ -225,12 +222,16 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
             acceptedTcbStatuses: ["UpToDate"],
             gpuEvidence: "required",
           },
-          verifiers: { deployment: (d) => checkPins(d, "model", summary.model) },
+          verifiers: {
+            gpuEvidence: verifyGpuEvidence(createGpuEvidenceVerifier()),
+            deployment: (d) =>
+              checkReceiptPins(d, summary.model, receipt.attestations.length),
+          },
         }),
       ),
     );
     for (const worker of workers) checkVerifiedIdentity(worker, summary.signer);
-    checkWorkerSet(workers, summary.model);
+    checkReceiptWorkerSet(workers, summary.model);
   } catch {
     throw Error(
       "The signature matches the included key. The hardware evidence could not be verified.",

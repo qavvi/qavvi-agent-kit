@@ -1,23 +1,35 @@
 # Architecture
 
-The local kit contains the CLI, service-manifest signing utilities, reusable HTTP client and stdio MCP bridge. The website repository contains the hosted registry, gateway, provider workspace, database and treasury operations.
+The Agent Kit runs in your app, on your computer or on a worker you operate. Qavvi hosts the public API, confidential inference relay, sealed gateway, service registry and checkout. [Moss](https://chat.qavvi.xyz/) is one client of these services. Start with [the integration guide](what-is-qavvi.md) to choose a route.
 
-Both browser and kit consume the hosted discovery, inspection, quote, prepare and call API. The kit does not duplicate the service catalogue. HTTP requests reject redirects and time out after 45 seconds; a timeout never implies an action can safely be retried.
+## AI inference
 
-## Implemented
+For a desktop client that supports OpenAI Chat Completions, choose a relay and configure its base URL and local bearer key. Keep the relay on loopback. The client and relay both handle plaintext.
 
-- Local stdio MCP discovery, inspection, quote, preparation and approved execution tools.
-- Durable, single-use gateway reviews and local plans; changed, reused, cancelled or expired reviews are rejected.
-- Structured handling of non-JSON gateway errors and HTTP 402 challenges.
-- CLI publishing with an owner session token and optional externally authorized payment payloads.
-- Local ML-DSA-65 service-manifest signatures.
+| Local endpoint | Destination | Verification |
+| --- | --- | --- |
+| `http://127.0.0.1:4107/v1` | [Confidential GPU](private-relay.md) through Qavvi | The relay checks hardware evidence before encrypting the prompt to the model worker. It checks the worker’s signature before releasing the reply. This route uses classical encryption. Qavvi sees routing and usage metadata. |
+| `http://127.0.0.1:4109/v1` | [Paired worker](private-worker.md) running a local model | The relay checks your trusted worker fingerprint. The worker signs a fresh hybrid ML-KEM-768 and X25519 key and signs the encrypted exchange with ML-DSA-65. The model host can read the text. There is no hardware attestation. |
+| `http://127.0.0.1:4108/v1` | [External provider](local-gateway.md) under your own account | You review the masked request on your device before dispatch. The provider sees the approved text. Your gateway signs a local record. |
 
-## Still to build
+For a hosted integration, [the sealed client](sealed-client.md) encrypts each request to a pinned Qavvi gateway key and checks the gateway’s ML-DSA-65 receipt. The gateway decrypts the request before forwarding it to the provider. A [receipt](sealed-protocol.md) authenticates the gateway’s account of the encrypted exchange. It cannot establish the provider’s identity, hardware or data retention.
 
-Local wallet signing, independent payment reconciliation and bounded spending policies. The gateway stores review state, payment digests and outcome metadata, without retaining request or response bodies. Wallet-authorized checkout binds the payment to one request; the kit does not create wallet signatures. No automatic payment negotiation, refunds or Private Mode are claimed.
+The [standard streaming API](https://qavvi.xyz/docs?topic=models) at `https://qavvi.xyz/api/ai/v1` accepts ordinary text requests over HTTPS. Qavvi and the upstream provider can read the text. This API issues no signed inference receipt.
+
+## Solana Capsules
+
+The [Capsules SDK](solana-capsules.md) encrypts a transaction message for a review worker. An app can require [Intel TDX evidence](capsule-tdx.md) in addition to the pinned worker identity. The wallet checks the signed review against the exact message, current accounts, policy and fresh challenge before asking for consent.
+
+The [wallet adapter](capsule-wallet.md) returns signed bytes to your app. The separate [devnet test](capsule-devnet.md) can submit a test transfer with explicit approval and verify finality. The review protects the decision to sign. Solana still uses its native transaction signatures.
+
+## Agent tools and checkout
+
+The [local MCP bridge](mcp-tools-reference.md) and CLI use the hosted service registry. The [review workflow](reviewed-calls.md) validates the input, obtains a signed single-use review and rechecks the quote before dispatch. Keep client approval enabled. Ordinary service requests pass through Qavvi to the provider.
+
+Participating POST providers can use [protected calls](post-quantum-protocol.md). The client pins the provider’s identity, signs the reviewed request and verifies the provider’s response signature. A provider signature and a gateway receipt have different signers.
+
+An HTTP 402 challenge requires [separate payment approval](access-and-pricing.md). The payer’s wallet signs the transaction and the request-specific authorization. The local MCP bridge never pays automatically. Check the recorded outcome before retrying a timed-out call.
 
 ## Source and history
 
-The CLI was extracted from Qavvi website release e9a244bde13f5c17143507aab0200f77c7ac511f. The full historical commits remain in qavvi/website. The kit has a separate history beginning with this extraction; original authors and dates are not rewritten. No Oak implementation code was copied.
-
-The npm package is private pending a separate package release decision. GitHub publication does not publish an npm package or change production deployment routing.
+The [Agent Kit history](https://github.com/qavvi/qavvi-agent-kit/commits/main/) starts with the [CLI and MCP extraction](https://github.com/qavvi/qavvi-agent-kit/commit/f9be791aa69db48eb58d17f5e45c85fcfb292961) from the separate website repository. The [installation guide](README.md#install-the-agent-kit) covers the public checkout and the standalone Solana SDK.

@@ -58,6 +58,10 @@ function checked({ status, data }) {
     throw Error(
       "The gateway detected sensitive text. Redact it and try again.",
     );
+  if (data?.error?.code === "output_limit_reached")
+    throw Error(
+      "The model used its token limit before answering. Simplify the request or ask one question at a time.",
+    );
   if (status === 400)
     throw Error(
       "The gateway rejected this request. Check the input and your clock.",

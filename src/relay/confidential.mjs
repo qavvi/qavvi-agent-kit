@@ -1,7 +1,9 @@
+import { createGpuEvidenceVerifier } from "@nearai/inference-sdk";
 import { AttestationClient, InferenceClient } from "@nearai/inference-sdk/node";
 import {
   checkPins,
   checkWorkerSet,
+  verifyGpuEvidence,
 } from "../../review/src/confidential/pins.js";
 import { createGpuReceipt } from "../../review/src/confidential/receipt.js";
 import { gpuId, getGpuModel } from "../../review/shared/gpu-models.js";
@@ -10,7 +12,7 @@ import { base, privateTransport } from "./wire.mjs";
 // NEAR 0.4.0 exposes these protected hooks for Node. HTTPS terminates at
 // Qavvi, so binding the gateway TDX quote to Qavvi's certificate would fail.
 // We still require a fresh nonce, pinned deployments and signed GPU evidence.
-function createClient(wire, model) {
+function createClient(wire, model, signal) {
   class Bootstrap extends AttestationClient {
     async requestGatewayAttestation(request, capture) {
       if (capture) throw Error("Unexpected TLS binding.");
@@ -40,7 +42,10 @@ function createClient(wire, model) {
     },
     modelVerification: {
       policy: { acceptedTcbStatuses: ["UpToDate"], gpuEvidence: "required" },
-      verifiers: { deployment: (d) => checkPins(d, "model", model) },
+      verifiers: {
+        deployment: (d) => checkPins(d, "model", model),
+        gpuEvidence: verifyGpuEvidence(createGpuEvidenceVerifier(), signal),
+      },
     },
   });
 }
@@ -72,7 +77,7 @@ async function verify(client, model, signal) {
 export async function verifyHardware(model = gpuId) {
   const signal = AbortSignal.timeout(90000);
   return verify(
-    createClient(privateTransport(model, signal).wire, model),
+    createClient(privateTransport(model, signal).wire, model, signal),
     model,
     signal,
   );
@@ -84,7 +89,7 @@ export async function confidentialChat(
 ) {
   const transport = privateTransport(model, signal);
   if (!(await transport.available())) throw Error("Quota unavailable.");
-  const client = createClient(transport.wire, model);
+  const client = createClient(transport.wire, model, signal);
   await verify(client, model, signal);
   signal.throwIfAborted();
   // Use the SDK's own verified fetch so no OpenAI client retry, environment

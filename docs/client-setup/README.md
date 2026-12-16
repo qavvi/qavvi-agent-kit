@@ -1,6 +1,8 @@
 # Connect an MCP client
 
-Install dependencies with `npm ci` in the repository first. Use an absolute path to Node if your desktop client does not inherit your shell PATH.
+For service discovery and reviewed tool calls, [install the Agent Kit](../README.md#install-the-agent-kit) and use the local MCP bridge below. Use an absolute path to Node if your desktop client does not inherit your shell PATH.
+
+For model inference in a Chat Completions client, choose the [confidential GPU relay](../private-relay.md) or [pair a model you run](../private-worker.md). These use separate local HTTP endpoints.
 
 For Claude Desktop, Cursor and other clients supporting `mcpServers`, adapt this configuration:
 
