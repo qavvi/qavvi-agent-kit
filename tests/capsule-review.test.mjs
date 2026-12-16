@@ -143,3 +143,77 @@ test("an expired review still supports historical comparison without authorizing
   assert.equal(result.matches, true);
   assert.equal(result.authorizesSigning, false);
 });
+
+import {
+  encryptSolanaReview,
+  decryptSolanaReview,
+} from "qavvi-agent-kit/solana/archive";
+
+test("encrypted archives hide review details and reauthenticate the independent worker pin", async () => {
+  const { input } = await setup();
+  const passphrase = "très long secret for a single test";
+  const params = { ...input, passphrase };
+  const archive = await encryptSolanaReview(params);
+  const again = await encryptSolanaReview(params);
+  for (const field of ["salt", "iv", "ciphertext"])
+    assert.notEqual(archive[field], again[field]);
+  const stored = JSON.stringify(archive);
+  for (const secret of [
+    input.review.message,
+    input.review.opening,
+    input.workerPin,
+    policy.sender,
+    passphrase,
+  ])
+    assert.ok(!stored.includes(secret));
+  const open = (patch = {}) =>
+    decryptSolanaReview({
+      archive: JSON.parse(stored),
+      workerPin: input.workerPin,
+      passphrase,
+      ...patch,
+    });
+  assert.deepEqual(await open(), input.review);
+  for (const patch of [
+    { passphrase: passphrase + "x" },
+    { workerPin: "0".repeat(64) },
+    { archive: { ...archive, version: "v2" } },
+    { archive: { ...archive, pin: input.workerPin } },
+    { archive: { ...archive, iv: again.iv } },
+    { archive: { ...archive, salt: again.salt } },
+    { archive: { ...archive, ciphertext: again.ciphertext } },
+    { archive: { ...archive, ciphertext: "a".repeat(100000) } },
+  ])
+    await assert.rejects(open(patch), /Cannot open/);
+  for (const passphrase of ["", "too short", "            ", "abc\n".repeat(6)])
+    await assert.rejects(
+      encryptSolanaReview({ ...params, passphrase }),
+      /passphrase/,
+    );
+  await assert.rejects(
+    encryptSolanaReview({
+      ...params,
+      review: { ...input.review, opening: "00".repeat(32) },
+    }),
+    /unverified/,
+  );
+});
+
+test("a locked attested review still requires trusted hardware verification", async () => {
+  const { input } = await setup(true);
+  const passphrase = "uncorrelated secrets made for testing";
+  const archive = await encryptSolanaReview({ ...input, passphrase });
+  const params = { workerPin: input.workerPin, passphrase, archive };
+  await assert.rejects(decryptSolanaReview(params), /Cannot open/);
+  await assert.rejects(
+    decryptSolanaReview({ ...params, verifyHardware: () => false }),
+    /Cannot open/,
+  );
+  assert.deepEqual(
+    await decryptSolanaReview({
+      ...params,
+      verifyHardware: input.verifyHardware,
+    }),
+    input.review,
+  );
+});

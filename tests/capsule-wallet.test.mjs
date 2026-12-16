@@ -326,4 +326,314 @@ test("a classic SPL transfer must pass both trusted account checks before a wall
     "consume",
     "sign",
   ]);
+  const preflight = checks(options, []);
+  const rpc = preflight.rpc;
+  preflight.rpc = (method, params) => {
+    const response = rpc(method, params);
+    if (method === "isBlockhashValid") {
+      assert.equal(params[1].minContextSlot, 100);
+      response.context.slot = 99;
+    }
+    return response;
+  };
+  await assert.rejects(signWithWallet({ ...options, preflight }), /slot/);
+});
+
+function checks(options, events) {
+  let slot = 100;
+  return {
+    maxFeeLamports: "6000",
+    simulate: true,
+    allowDisclosure(review, details) {
+      events.push("disclose");
+      assert.deepEqual(review.policy, options.policy);
+      assert.equal(review.preflight, undefined);
+      assert.equal(Object.isFrozen(details), true);
+      assert.deepEqual(details, { maxFeeLamports: "6000", simulate: true });
+      return true;
+    },
+    rpc(method, params) {
+      events.push(method);
+      if (method === "getGenesisHash") return options.policy.genesisHash;
+      const value = {
+        isBlockhashValid: true,
+        getFeeForMessage: 5000,
+        simulateTransaction: {
+          err: null,
+          fee: 5000,
+          logs: ["private RPC log"],
+        },
+      }[method];
+      assert.notEqual(value, undefined);
+      return { context: { slot: ++slot }, value };
+    },
+  };
+}
+
+test("fee and simulation use exact legacy or v0 bytes before confirmation and immediately before signing", async (t) => {
+  for (const format of ["legacy", "v0"]) {
+    const { options, events, calls } = await fixture(t, devnet, format);
+    const original = options.message;
+    const sent = [];
+    const preflight = checks(options, events);
+    const rpc = preflight.rpc;
+    preflight.rpc = (method, params) => {
+      sent.push({ method, params });
+      return rpc(method, params);
+    };
+    const source = Buffer.from(original);
+    const signed = await signWithWallet({
+      ...options,
+      message: source,
+      preflight,
+      confirm(review) {
+        // Neither mutable application inputs nor a replaced callback can
+        // change the bytes, policy or trusted endpoint on the second pass.
+        source.fill(0);
+        preflight.maxFeeLamports = "999999";
+        preflight.simulate = false;
+        preflight.rpc = () => assert.fail("replaced endpoint");
+        assert.ok(Object.isFrozen(review) && Object.isFrozen(review.preflight));
+        assert.deepEqual(review.preflight, {
+          feeLamports: "5000",
+          maxFeeLamports: "6000",
+          simulated: true,
+          slot: 103,
+        });
+        return options.confirm(review);
+      },
+    });
+    const cycle = [
+      "getGenesisHash",
+      "isBlockhashValid",
+      "getFeeForMessage",
+      "simulateTransaction",
+    ];
+    assert.deepEqual(events, [
+      "disclose",
+      ...cycle,
+      "confirm",
+      "consume",
+      ...cycle,
+      "sign",
+    ]);
+    for (const [index, minContextSlot] of [
+      [0, 0],
+      [4, 103],
+    ]) {
+      assert.deepEqual(sent[index].params, []);
+      const config = (slot) => ({
+        commitment: "confirmed",
+        minContextSlot: slot,
+      });
+      const slot = index === 0 ? 101 : 104;
+      assert.deepEqual(sent[index + 1].params[1], config(minContextSlot));
+      assert.equal(
+        options.connection.isBlockhashValid(sent[index + 1].params[0]).value,
+        true,
+      );
+      assert.deepEqual(sent[index + 2].params, [
+        Buffer.from(original).toString("base64"),
+        config(slot),
+      ]);
+      assert.deepEqual(sent[index + 3].params, [
+        Buffer.from(calls[0].transaction).toString("base64"),
+        {
+          ...config(slot + 1),
+          encoding: "base64",
+          sigVerify: false,
+          replaceRecentBlockhash: false,
+        },
+      ]);
+    }
+    assert.deepEqual(signed.subarray(65), original);
+  }
+});
+
+test("preflight requires explicit disclosure and transaction approval, with simulation off by default", async (t) => {
+  const { options, events } = await fixture(t);
+  const preflight = checks(options, events);
+  for (const patch of [
+    { rpc: undefined },
+    { simulate: 1 },
+    { simulate: "false" },
+    { simulate: undefined },
+    { maxFeeLamports: "0" },
+    { maxFeeLamports: "1.5" },
+    { maxFeeLamports: 5000 },
+    { maxFeeLamports: "18446744073709551616" },
+    { allowDisclosure: false },
+    { url: "https://untrusted.example" },
+    { allowDisclosure: () => "yes" },
+    { allowDisclosure: async () => false },
+  ]) {
+    await assert.rejects(
+      signWithWallet({ ...options, preflight: { ...preflight, ...patch } }),
+    );
+  }
+  await assert.rejects(
+    signWithWallet({ ...options, preflight, message: new Uint8Array(30) }),
+  );
+  assert.deepEqual(events, []);
+  delete preflight.simulate;
+  preflight.maxFeeLamports = "5000";
+  preflight.allowDisclosure = (_, details) => details.simulate === false;
+  const params = {
+    ...options,
+    preflight,
+    confirm: (review) => {
+      assert.equal(review.preflight.simulated, false);
+      return false;
+    },
+  };
+  await assert.rejects(signWithWallet(params), /not approved/);
+  const quote = ["getGenesisHash", "isBlockhashValid", "getFeeForMessage"];
+  assert.deepEqual(events, quote);
+  events.length = 0;
+  await signWithWallet({ ...options, preflight });
+  assert.deepEqual(events, [...quote, "confirm", "consume", ...quote, "sign"]);
+});
+
+test("unexpected fee, stale RPC, replacement blockhash and failed simulation prevent approval", async (t) => {
+  const { options, events } = await fixture(t);
+  const preflight = checks(options, events);
+  const rpc = preflight.rpc;
+  const result = (value, slot = 110) => ({ context: { slot }, value });
+  for (const [target, response] of [
+    ["getGenesisHash", mainnet],
+    ["isBlockhashValid", result(false)],
+    ["isBlockhashValid", result(true, 0)],
+    ...[null, 0, -1, 0.125, "5000", 6001, Number.MAX_SAFE_INTEGER + 1].map(
+      (fee) => ["getFeeForMessage", result(fee)],
+    ),
+    ["getFeeForMessage", { value: 5000 }],
+    ["getFeeForMessage", { ...result(5000), error: "private RPC error" }],
+    ["getFeeForMessage", result(5000, 90)],
+    ["simulateTransaction", result({ err: null, fee: 5000 }, 101)],
+    ["simulateTransaction", result({ err: null, fee: 5000 }, 102.5)],
+    ...[
+      null,
+      {},
+      { fee: 5000 },
+      { err: null },
+      { err: null, fee: null },
+      { err: null, fee: 4999 },
+      { err: { InstructionError: [0, "private"] }, fee: 5000 },
+      { err: null, fee: 5000, replacementBlockhash: { blockhash: address() } },
+      { err: null, fee: 5000, unitsConsumed: -1 },
+      { err: null, unitsConsumed: 0 },
+      { err: null, fee: null, unitsConsumed: 150 },
+      { err: null, fee: 5000, logs: { error: "private" } },
+    ].map((value) => ["simulateTransaction", result(value)]),
+  ]) {
+    preflight.rpc = (method, params) =>
+      method === target ? response : rpc(method, params);
+    await assert.rejects(
+      signWithWallet({ ...options, preflight }),
+      (err) => !err.message.includes("private"),
+    );
+  }
+  preflight.rpc = () => {
+    throw Error("private provider detail");
+  };
+  await assert.rejects(
+    signWithWallet({ ...options, preflight }),
+    /^Error: Wallet preflight RPC failed\.$/,
+  );
+  assert.ok(
+    !events.includes("confirm") &&
+      !events.includes("consume") &&
+      !events.includes("sign"),
+  );
+});
+
+test("older RPCs omitting simulation fees must still return an independent quote and positive units", async (t) => {
+  const { options, events } = await fixture(t);
+  const preflight = checks(options, events);
+  const rpc = preflight.rpc;
+  preflight.rpc = (method, params) => {
+    const result = rpc(method, params);
+    if (method === "simulateTransaction") {
+      result.value = {
+        err: null,
+        unitsConsumed: 150,
+        replacementBlockhash: null,
+      };
+    }
+    return result;
+  };
+  await signWithWallet({ ...options, preflight });
+  assert.equal(
+    events.filter((event) => event === "getFeeForMessage").length,
+    2,
+  );
+  assert.equal(
+    events.filter((event) => event === "simulateTransaction").length,
+    2,
+  );
+  assert.equal(events.at(-1), "sign");
+});
+
+test("changed fees, stale state, expiry and failed simulations after claim never reach the wallet", async (t) => {
+  const now = Date.now;
+  let expired = false;
+  t.mock.method(Date, "now", () => now() + (expired ? 120000 : 0));
+  for (const [target, update, reason] of [
+    [
+      "getFeeForMessage",
+      (r) => {
+        r.value = 4999;
+      },
+      /fee changed/,
+    ],
+    [
+      "getFeeForMessage",
+      (r) => {
+        r.value = 6001;
+      },
+      /limit/,
+    ],
+    [
+      "isBlockhashValid",
+      (r) => {
+        r.context.slot = 102;
+      },
+      /slot/,
+    ],
+    [
+      "simulateTransaction",
+      (r) => {
+        r.context.slot = 104;
+      },
+      /slot/,
+    ],
+    [
+      "simulateTransaction",
+      (r) => {
+        r.value.err = "AccountNotFound";
+      },
+      /Simulation/,
+    ],
+    [
+      "simulateTransaction",
+      () => {
+        expired = true;
+      },
+      /expired/,
+    ],
+  ]) {
+    const { options, calls, events } = await fixture(t);
+    const preflight = checks(options, events);
+    const rpc = preflight.rpc;
+    preflight.rpc = async (method, params) => {
+      const response = rpc(method, params);
+      if (events.includes("consume") && method === target) update(response);
+      return response;
+    };
+    await assert.rejects(signWithWallet({ ...options, preflight }), reason);
+    expired = false;
+    assert.ok(events.includes("confirm") && events.includes("consume"));
+    assert.equal(calls.length, 0);
+    await assert.rejects(signWithWallet(options), /already used/);
+  }
 });

@@ -1,5 +1,6 @@
 import bs58 from "bs58";
 import { signReviewedTransfer } from "./solana.js";
+import { amount, fields } from "./wire.js";
 
 const featureName = "solana:signTransaction";
 // getGenesisHash on the three public Solana clusters. A caller-supplied
@@ -18,6 +19,174 @@ function includes(list, value) {
   return Array.isArray(list) && list.includes(value);
 }
 
+const encode = (bytes) => btoa(String.fromCharCode(...bytes));
+
+// Local wallet policy. Never add RPC settings or simulation output to the
+// signed Capsule, and never accept a provider URL from a transaction.
+function walletPreflight(settings, connection, message, selected) {
+  const names = ["rpc", "allowDisclosure", "maxFeeLamports"];
+  if (Object.hasOwn(settings ?? {}, "simulate")) names.push("simulate");
+  const policy = fields(settings, names);
+  const { rpc, allowDisclosure, maxFeeLamports } = policy;
+  const simulate = Object.hasOwn(policy, "simulate") ? policy.simulate : false;
+  const limit = amount(maxFeeLamports);
+  check(
+    typeof rpc === "function" &&
+      typeof allowDisclosure === "function" &&
+      typeof simulate === "boolean",
+    "Preflight requires a trusted RPC, disclosure approval and a valid policy.",
+  );
+  check(
+    message instanceof Uint8Array &&
+      message.length > 0 &&
+      message.length <= 1167,
+    "Invalid preflight message.",
+  );
+  const bytes = new Uint8Array(message);
+  const unsigned = new Uint8Array(65 + bytes.length);
+  unsigned[0] = 1;
+  unsigned.set(bytes, 65);
+  let minContextSlot = 0;
+  let approvedReview;
+  function observe(slot) {
+    check(
+      Number.isSafeInteger(slot) && slot > 0 && slot >= minContextSlot,
+      "Stale or invalid preflight slot. Request a new review.",
+    );
+    minContextSlot = slot;
+  }
+  function active(review) {
+    selected();
+    const now = Date.now();
+    check(
+      review.issuedAt <= now + 15000 && now < review.expiresAt,
+      "Capsule expired during wallet preflight.",
+    );
+  }
+  async function request(review, method, params) {
+    active(review);
+    let result;
+    try {
+      // Only the parsed JSON-RPC result crosses this boundary. Do not expose
+      // provider logs, raw errors or transaction data to the confirmation UI.
+      result = structuredClone(await rpc(method, params));
+      if (method !== "getGenesisHash")
+        result = fields(result, ["context", "value"]);
+    } catch {
+      throw Error("Wallet preflight RPC failed.");
+    }
+    active(review);
+    if (method === "getGenesisHash") {
+      check(result === review.policy.genesisHash, "Wrong preflight network.");
+      return;
+    }
+    observe(result.context?.slot);
+    return result.value;
+  }
+  async function inspect(review) {
+    await request(review, "getGenesisHash", []);
+    // Use a current confirmed blockhash check as the slot floor even for a
+    // simple SOL transfer, which needs no token account snapshots.
+    const config = () => ({ commitment: "confirmed", minContextSlot });
+    const valid = await request(review, "isBlockhashValid", [
+      review.transfer.recentBlockhash,
+      config(),
+    ]);
+    check(valid === true, "Blockhash invalid during wallet preflight.");
+    const fee = await request(review, "getFeeForMessage", [
+      encode(bytes),
+      config(),
+    ]);
+    check(
+      Number.isSafeInteger(fee) && fee > 0 && BigInt(fee) <= limit,
+      "Invalid network fee or fee exceeds the wallet limit.",
+    );
+    const feeLamports = String(fee);
+    check(
+      !approvedReview || feeLamports === approvedReview.preflight.feeLamports,
+      "Network fee changed. Request a new review.",
+    );
+    if (simulate) {
+      const result = await request(review, "simulateTransaction", [
+        encode(unsigned),
+        {
+          ...config(),
+          encoding: "base64",
+          sigVerify: false,
+          replaceRecentBlockhash: false,
+        },
+      ]);
+      check(
+        result &&
+          Object.getPrototypeOf(result) === Object.prototype &&
+          Object.hasOwn(result, "err") &&
+          result.err === null &&
+          // Agave 2.x omits the simulation fee. Require evidence of actual
+          // execution there. A reported fee must always match the quote.
+          (Object.hasOwn(result, "fee")
+            ? result.fee === fee
+            : result.unitsConsumed != null) &&
+          result.replacementBlockhash == null &&
+          (result.unitsConsumed == null ||
+            (Number.isSafeInteger(result.unitsConsumed) &&
+              result.unitsConsumed > 0)) &&
+          (result.logs == null ||
+            (Array.isArray(result.logs) &&
+              result.logs.every((line) => typeof line === "string"))) &&
+          !Object.hasOwn(result, "error"),
+        "Simulation failed or returned inconsistent transaction details.",
+      );
+    }
+    return Object.freeze({
+      feeLamports,
+      maxFeeLamports,
+      simulated: simulate,
+      slot: minContextSlot,
+    });
+  }
+  return {
+    message: bytes,
+    // Carry the core verifier's account slots into the fee and simulation
+    // checks. Never allow the RPC view to go backwards across confirmation.
+    connection: {
+      getGenesisHash: () => connection.getGenesisHash(),
+      async getMultipleAccountsInfoAndContext(...args) {
+        const state = await connection.getMultipleAccountsInfoAndContext(
+          ...args,
+        );
+        observe(state?.context?.slot);
+        return state;
+      },
+      async isBlockhashValid(...args) {
+        const result = await connection.isBlockhashValid(...args);
+        if (result?.context !== undefined) observe(result.context?.slot);
+        return result;
+      },
+    },
+    async preview(review) {
+      const details = Object.freeze({ maxFeeLamports, simulate });
+      check(
+        (await allowDisclosure(review, details)) === true,
+        "Preflight disclosure not approved.",
+      );
+      const preflight = await inspect(review);
+      active(review);
+      approvedReview = Object.freeze({ ...review, preflight });
+      return approvedReview;
+    },
+    async recheck(transaction) {
+      check(
+        approvedReview &&
+          transaction.length === unsigned.length &&
+          unsigned.every((byte, i) => transaction[i] === byte),
+        "Preflight transaction differs from reviewed bytes.",
+      );
+      await inspect(approvedReview);
+      active(approvedReview);
+    },
+  };
+}
+
 // The app supplies an already authorized Wallet Standard account. An object
 // copied from a transaction request is never a substitute for that selection.
 export async function signWithWallet({
@@ -25,6 +194,7 @@ export async function signWithWallet({
   account,
   confirm,
   consume,
+  preflight,
   ...options
 }) {
   check(
@@ -75,9 +245,19 @@ export async function signWithWallet({
   }
 
   selected();
+  const guard =
+    preflight === undefined
+      ? undefined
+      : walletPreflight(
+          preflight,
+          options.connection,
+          options.message,
+          selected,
+        );
   return signReviewedTransfer({
     ...options,
-    confirm(review) {
+    ...(guard && { connection: guard.connection, message: guard.message }),
+    async confirm(review) {
       check(
         review.transfer.sender === sender &&
           review.transfer.format === format &&
@@ -85,7 +265,7 @@ export async function signWithWallet({
         "Wallet selection differs from the verified review.",
       );
       selected();
-      return confirm(review);
+      return confirm(guard ? await guard.preview(review) : review);
     },
     consume(challenge, expiresAt) {
       selected();
@@ -94,6 +274,7 @@ export async function signWithWallet({
     async signTransaction(transaction) {
       // Claiming a challenge can involve asynchronous storage. Recheck the
       // selected capability immediately before its only invocation.
+      if (guard) await guard.recheck(transaction);
       const feature = selected();
       const outputs = await sign.call(feature, { account, chain, transaction });
       selected();

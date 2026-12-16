@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+- Add optional wallet fee limits and simulation. Ask before sending transaction data to an RPC, then repeat the checks before signing.
+- Verify finalized classic SPL transfers and direct Raydium CPMM swaps on devnet alongside SOL transfers. Use the new `--devnet-settlement` option for a read-only CLI check.
+- Encrypt private reviews for storage and check them in memory in Capsule Check or the CLI. The trusted worker fingerprint and hardware requirements still apply.
+- Run `qavvi-capsule-example` to compare an original swap with a changed one offline.
+
 ## 0.9.1
 
 - Add the MIT license to the Agent Kit and the standalone Solana Capsules package.

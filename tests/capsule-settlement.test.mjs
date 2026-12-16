@@ -107,8 +107,13 @@ for (const format of ["legacy", "v0"]) {
       args.review = structuredClone(args.review);
       const result = verifyDevnetSettlement(args);
       const { signature } = args;
+      const { sender, recipient } = args.review.policy;
       args.review.policy.recipient = "changed";
       assert.deepEqual(await result, {
+        kind: "sol-transfer",
+        sender,
+        recipient,
+        lamports: "1000000",
         signature,
         slot: 1234567,
         fee: 5000,

@@ -1,6 +1,6 @@
 import bs58 from "bs58";
 import { verifySolanaReview } from "./review.js";
-import { normalizePolicy } from "./transfer.js";
+import { TOKEN_PROGRAM_ID } from "./token.js";
 
 import { devnetRpc as readRpc, genesis } from "./devnet-rpc.js";
 
@@ -34,30 +34,231 @@ function signedCandidate(signature, message) {
   );
 }
 
-function balances(values) {
+// The policy decoder has already checked a single instruction, static
+// accounts only and a one-byte account count. Resolve RPC indices from the
+// signed bytes, even if a wallet ordered equivalent keys differently.
+function staticKeys(message, format) {
+  const offset = format === "v0" ? 5 : 4;
+  return Array.from({ length: message[offset - 1] }, (_, i) => {
+    const start = offset + i * 32;
+    return bs58.encode(message.subarray(start, start + 32));
+  });
+}
+
+function balances(values, count) {
   requireValue(
     Array.isArray(values) &&
-      values.length === 3 &&
+      values.length === count &&
       values.every((v) => Number.isSafeInteger(v) && v >= 0),
   );
   return values.map(BigInt);
 }
 
-// The decoder has already restricted this to an exact, single-instruction
-// System transfer. The keys are payer, recipient and System Program, in order.
-function checkAmounts(meta, lamports) {
+const wrappedSol = "So11111111111111111111111111111111111111112";
+const tokenError =
+  "Unexpected devnet token account, authority, mint or amount.";
+
+// Only raw token units enter the accounting. RPC UI amounts are floats and
+// may be rounded. Unlike instruction amounts a balance may be zero.
+function tokenBalances(entries, keys, expected) {
+  requireValue(
+    Array.isArray(entries) && entries.length === expected.size,
+    tokenError,
+  );
+  const result = new Map();
+  for (const entry of entries) {
+    const index = entry?.accountIndex;
+    const account = keys[index];
+    const terms = expected.get(account);
+    const { amount, decimals } = entry?.uiTokenAmount ?? {};
+    requireValue(
+      Number.isInteger(index) &&
+        terms &&
+        !result.has(account) &&
+        entry.programId === TOKEN_PROGRAM_ID &&
+        entry.owner === terms.owner &&
+        entry.mint === terms.mint &&
+        decimals === terms.decimals &&
+        typeof amount === "string" &&
+        /^(0|[1-9][0-9]{0,19})$/.test(amount) &&
+        BigInt(amount) <= 0xffff_ffff_ffff_ffffn,
+      tokenError,
+    );
+    result.set(account, BigInt(amount));
+  }
+  return result;
+}
+
+// A direct, classic-token CPMM swap must record exactly two TransferChecked
+// CPIs under the reviewed instruction. Do not infer their authorities from
+// the net account changes or accept additional token operations.
+function checkSwapCpis(groups, keys, trade, amountOut) {
+  const error = "Unexpected Raydium token movements.";
+  requireValue(
+    Array.isArray(groups) &&
+      groups.length === 1 &&
+      groups[0]?.index === 0 &&
+      Array.isArray(groups[0].instructions) &&
+      groups[0].instructions.length === 2,
+    error,
+  );
+  function check(ix, accounts, amount, decimals) {
+    const data = new Uint8Array(10);
+    data[0] = 12; // classic SPL TransferChecked
+    new DataView(data.buffer).setBigUint64(1, BigInt(amount), true);
+    data[9] = decimals;
+    requireValue(
+      ix?.programIdIndex === keys.indexOf(TOKEN_PROGRAM_ID) &&
+        ix.stackHeight === 2 &&
+        Array.isArray(ix.accounts) &&
+        ix.accounts.length === accounts.length &&
+        accounts.every(
+          (address, i) => ix.accounts[i] === keys.indexOf(address),
+        ) &&
+        ix.data === bs58.encode(data),
+      error,
+    );
+  }
+  const [input, output] = groups[0].instructions;
+  check(
+    input,
+    [trade.source, trade.inputMint, trade.inputVault, trade.sender],
+    trade.amountIn,
+    trade.inputDecimals,
+  );
+  check(
+    output,
+    [trade.outputVault, trade.outputMint, trade.destination, trade.authority],
+    amountOut,
+    trade.outputDecimals,
+  );
+}
+
+function tokenChanges(meta, keys, before, lamports, rows) {
+  const expected = new Map(
+    rows.map(([key, owner, mint, decimals]) => [
+      key,
+      { owner, mint, decimals },
+    ]),
+  );
+  const pre = tokenBalances(meta.preTokenBalances, keys, expected);
+  const post = tokenBalances(meta.postTokenBalances, keys, expected);
+  const delta = (address) => post.get(address) - pre.get(address);
+  // These instructions only use existing token accounts. Ordinary token
+  // accounts keep their lamports. Wrapped SOL moves the same number of
+  // lamports as tokens and must preserve a positive rent reserve.
+  for (const [account, terms] of expected) {
+    const index = keys.indexOf(account);
+    requireValue(before[index] > 0n, tokenError);
+    if (terms.mint !== wrappedSol) continue;
+    requireValue(before[index] > pre.get(account), tokenError);
+    lamports[index] = delta(account);
+  }
+  return delta;
+}
+
+function checkMovements(meta, transfer, keys, before, lamports) {
+  const { sender, recipient, kind, source, destination } = transfer;
+  if (kind !== "raydium-swap") {
+    requireValue(
+      meta.innerInstructions == null ||
+        (Array.isArray(meta.innerInstructions) &&
+          meta.innerInstructions.length === 0),
+    );
+  }
+  if (kind === undefined) {
+    // System transfer policy requires payer, recipient, System Program in order.
+    const amount = BigInt(transfer.lamports);
+    lamports[0] -= amount;
+    lamports[1] = amount;
+    return {
+      kind: "sol-transfer",
+      sender,
+      recipient,
+      lamports: transfer.lamports,
+    };
+  }
+  if (kind === "spl-transfer") {
+    const { mint, decimals, amount } = transfer;
+    const delta = tokenChanges(meta, keys, before, lamports, [
+      [source, sender, mint, decimals],
+      [destination, recipient, mint, decimals],
+    ]);
+    requireValue(
+      delta(source) === -BigInt(amount) &&
+        delta(destination) === BigInt(amount),
+      "Devnet token balances disagree with the reviewed transfer.",
+    );
+    return {
+      kind,
+      sender,
+      recipient,
+      mint,
+      decimals,
+      source,
+      destination,
+      amount,
+    };
+  }
+  requireValue(kind === "raydium-swap");
+  const {
+    inputMint,
+    outputMint,
+    inputDecimals,
+    outputDecimals,
+    inputVault,
+    outputVault,
+    authority,
+    amountIn,
+    minimumAmountOut,
+    pool,
+  } = transfer;
+  const delta = tokenChanges(meta, keys, before, lamports, [
+    [source, sender, inputMint, inputDecimals],
+    [destination, sender, outputMint, outputDecimals],
+    [inputVault, authority, inputMint, inputDecimals],
+    [outputVault, authority, outputMint, outputDecimals],
+  ]);
+  const out = delta(destination);
+  requireValue(
+    delta(source) === -BigInt(amountIn) &&
+      delta(inputVault) === BigInt(amountIn) &&
+      out >= BigInt(minimumAmountOut) &&
+      delta(outputVault) === -out,
+    "Devnet swap balances disagree with the reviewed input, output floor or vaults.",
+  );
+  checkSwapCpis(meta.innerInstructions, keys, transfer, out);
+  return {
+    kind,
+    sender,
+    pool,
+    inputMint,
+    outputMint,
+    inputDecimals,
+    outputDecimals,
+    source,
+    destination,
+    inputVault,
+    outputVault,
+    amountIn,
+    minimumAmountOut,
+    amountOut: out.toString(),
+  };
+}
+
+function checkAmounts(meta, transfer, keys) {
   const { fee, preBalances, postBalances } = meta;
   requireValue(Number.isSafeInteger(fee) && fee > 0);
-  const before = balances(preBalances);
-  const after = balances(postBalances);
-  const amount = BigInt(lamports);
+  const before = balances(preBalances, keys.length);
+  const after = balances(postBalances, keys.length);
+  const lamports = keys.map(() => 0n);
+  lamports[0] = -BigInt(fee);
+  const details = checkMovements(meta, transfer, keys, before, lamports);
   requireValue(
-    before[0] - after[0] === amount + BigInt(fee) &&
-      after[1] - before[1] === amount &&
-      before[2] === after[2],
+    lamports.every((change, i) => after[i] - before[i] === change),
     "Devnet balance changes disagree with the transfer or fee.",
   );
-  return fee;
+  return details;
 }
 
 // This is a read-only check. The RPC is trusted for finality and balances.
@@ -71,8 +272,8 @@ export async function verifyDevnetSettlement({
 }) {
   const saved = structuredClone(review);
   requireValue(
-    normalizePolicy(saved?.policy).genesisHash === genesis,
-    "Expected a native SOL review for Solana devnet.",
+    saved?.policy?.genesisHash === genesis,
+    "Expected a Solana devnet review.",
   );
   const candidate = signedCandidate(signature, saved.message);
   const checked = await verifySolanaReview({
@@ -119,10 +320,23 @@ export async function verifyDevnetSettlement({
         (meta.status?.Ok === null && Object.keys(meta.status).length === 1)),
     "Successful devnet execution could not be confirmed.",
   );
-  const fee = checkAmounts(meta, checked.transfer.lamports);
+  // Both supported wire formats use only the signed static account list.
+  if (Object.hasOwn(meta, "loadedAddresses")) {
+    const loaded = meta.loadedAddresses;
+    requireValue(
+      Array.isArray(loaded?.writable) &&
+        loaded.writable.length === 0 &&
+        Array.isArray(loaded.readonly) &&
+        loaded.readonly.length === 0,
+      "Unexpected devnet lookup addresses.",
+    );
+  }
+  const keys = staticKeys(candidate.subarray(65), checked.transfer.format);
+  const details = checkAmounts(meta, checked.transfer, keys);
   return Object.freeze({
+    ...details,
     slot,
-    fee,
+    fee: meta.fee,
     signature,
     hardwareVerified: checked.verified.hardwareVerified,
   });

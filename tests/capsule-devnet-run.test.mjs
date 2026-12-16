@@ -221,6 +221,10 @@ test("devnet review requires approval, signs once, reserves before one submissio
     events.indexOf("simulateTransaction") < events.indexOf("sendTransaction"),
   );
   assert.deepEqual(await verify(), {
+    kind: "sol-transfer",
+    sender: args.policy.sender,
+    recipient: args.policy.recipient,
+    lamports: "1000000",
     slot: 100,
     fee: 5000,
     signature,

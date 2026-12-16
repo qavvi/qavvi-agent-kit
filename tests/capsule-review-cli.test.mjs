@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -21,7 +29,10 @@ const cli = fileURLToPath(
 const hex = () => randomBytes(32).toString("hex");
 const address = () => bs58.encode(randomBytes(32));
 
-async function setup(t, { expired = false, hardware = false } = {}) {
+async function setup(
+  t,
+  { expired = false, hardware = false, devnet = false } = {},
+) {
   if (expired) {
     const past = Date.now() - 1_000_000;
     t.mock.method(Date, "now", () => past);
@@ -32,7 +43,9 @@ async function setup(t, { expired = false, hardware = false } = {}) {
     writeFile(join(dir, name), data, { mode: 0o600 });
   const secret = randomBytes(32);
   const policy = {
-    genesisHash: address(),
+    genesisHash: devnet
+      ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+      : address(),
     sender: bs58.encode(ed25519.getPublicKey(secret)),
     recipient: address(),
     maxLamports: "900000000",
@@ -78,6 +91,7 @@ async function setup(t, { expired = false, hardware = false } = {}) {
   const check = (...args) => run("review.json", "--pin", workerPin, ...args);
   return {
     policy,
+    dir,
     transfer,
     message,
     review,
@@ -224,4 +238,115 @@ test("a hardware review cannot downgrade to software or pass with a fake quote",
     check("--tdx", "measurements.json", "--message", "message.bin"),
     /failed/,
   );
+});
+
+test("CLI locks without overwriting, compares in memory and refuses ambiguous modes or insecure key files", async (t) => {
+  const { dir, save, run, check, workerPin, review } = await setup(t);
+  const phrase = hex();
+  await save("pw", phrase + "\n");
+  const encrypt = (...args) =>
+    check("--encrypt-to", "sealed.json", "--passphrase-file", "pw", ...args);
+  rejected(encrypt("--message", "message.bin"), /Usage/);
+  rejected(encrypt("--devnet-settlement", "x"), /Usage/);
+  rejected(
+    check("--devnet-settlement", "x", "--message", "message.bin"),
+    /Usage/,
+  );
+  await chmod(join(dir, "pw"), 0o644);
+  rejected(encrypt(), /0600/);
+  await chmod(join(dir, "pw"), 0o700);
+  rejected(encrypt(), /0600/);
+  await chmod(join(dir, "pw"), 0o600);
+  await symlink("pw", join(dir, "link"));
+  rejected(
+    check("--encrypt-to", "sealed.json", "--passphrase-file", "link"),
+    /0600/,
+  );
+  const result = encrypt();
+  assert.equal(result.status, 0, result.stderr);
+  const stored = await readFile(join(dir, "sealed.json"), "utf8");
+  assert.equal((await stat(join(dir, "sealed.json"))).mode & 0o077, 0);
+  for (const secret of [phrase, workerPin, review.message])
+    assert.ok(!(stored + result.stdout).includes(secret));
+  rejected(encrypt(), /new, writable/);
+  assert.equal(await readFile(join(dir, "sealed.json"), "utf8"), stored);
+  const compare = (...args) =>
+    run("sealed.json", "--pin", workerPin, "--message", "message.bin", ...args);
+  rejected(compare(), /passphrase-file/);
+  assert.equal(
+    JSON.parse(compare("--passphrase-file", "pw").stdout).matches,
+    true,
+  );
+  await save("pw", hex());
+  rejected(compare("--passphrase-file", "pw"), /Cannot open/);
+  rejected(
+    check("--message", "message.bin", "--passphrase-file", "pw"),
+    /only for/,
+  );
+});
+
+test("explicit devnet lookup authenticates first, redacts output and separates unfinalized records", async (t) => {
+  const { dir, message, wire, save, workerPin, policy } = await setup(t, {
+    devnet: true,
+  });
+  const signed = wire(message);
+  const id = bs58.encode(signed.subarray(1, 65));
+  const record = {
+    slot: 44,
+    version: 0,
+    transaction: [signed.toString("base64"), "base64"],
+    meta: {
+      err: null,
+      fee: 5000,
+      preBalances: [1000000000, 0, 1],
+      postBalances: [184262351, 815732649, 1],
+      preTokenBalances: [],
+      postTokenBalances: [],
+    },
+  };
+  const lookup = async (value, signature = id) => {
+    await save(
+      "rpc.mjs",
+      `globalThis.fetch = async (url, options)=>{
+   const {id,method,params}=JSON.parse(options.body);
+   if(url!=="https://api.devnet.solana.com" || !["getGenesisHash","getTransaction"].includes(method)) process.exit(91);
+   if(method==="getTransaction" && params[0]!==${JSON.stringify(id)}) process.exit(92);
+   return Response.json({jsonrpc:"2.0", id, result:method==="getGenesisHash"?${JSON.stringify(policy.genesisHash)}:${JSON.stringify(value)}});
+  }`,
+    );
+    return spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "./rpc.mjs",
+        cli,
+        "review.json",
+        "--pin",
+        workerPin,
+        "--devnet-settlement",
+        signature,
+      ],
+      { cwd: dir, encoding: "utf8" },
+    );
+  };
+  const pass = await lookup(record);
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.deepEqual(JSON.parse(pass.stdout), {
+    verified: true,
+    scope: "devnet-settlement",
+    kind: "sol-transfer",
+    slot: 44,
+    feeLamports: 5000,
+    hardwareVerified: false,
+    authorizesSigning: false,
+  });
+  const pending = await lookup(null);
+  assert.equal(pending.status, 2);
+  assert.match(pending.stderr, /QAVVI_NOT_FINALIZED/);
+  rejected(
+    await lookup(record, bs58.encode(randomBytes(64))),
+    /settlement verification failed/,
+  );
+  record.meta.postBalances[1]--;
+  rejected(await lookup(record), /settlement verification failed/);
 });

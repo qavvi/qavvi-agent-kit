@@ -6,7 +6,7 @@ Check that the transaction reaching a wallet matches the message your worker rev
 
 For an end-to-end test, [run a measured worker](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx-worker.md) and [verify a devnet transfer](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-devnet.md). You can check hardware before funding a test wallet.
 
-## Supported messages in 0.9.1
+## Supported messages in 0.10.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -23,8 +23,13 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.9.1.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.10.0.tgz
+npx --no-install qavvi-capsule-example my-swap
 ```
+
+The example creates a fresh local worker and writes two test messages to a new folder. Run the two commands it prints. The original keeps a 25 USDC minimum. The second drops it to 20 USDC and fails verification. No RPC, wallet, hardware or funds required.
+
+[Encrypt a review](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md#encrypt-a-review) · [Set a fee cap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md) · [Verify devnet settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-settlement.md)
 
 Commit the resulting lockfile. The source is also in the [Agent Kit](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules). If you already use that checkout, substitute `qavvi-agent-kit/solana`, `qavvi-agent-kit/solana/http` and `qavvi-agent-kit/solana/store` for the three imports below. Run `npm run capsules:pack` in the kit to rebuild the standalone archive.
 

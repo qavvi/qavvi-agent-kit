@@ -26,6 +26,7 @@ const sdk = {
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
   bin: {
+    "qavvi-capsule-example": "cli/capsule-example.mjs",
     "qavvi-verify-capsule": "cli/verify-solana-capsule.mjs",
     "qavvi-capsule-devnet": "cli/capsule-devnet.mjs",
     "qavvi-capsule-worker": "cli/capsule-tdx-worker.mjs",
@@ -34,6 +35,7 @@ const sdk = {
     ".": kit.exports["./solana"],
     "./http": kit.exports["./solana/http"],
     "./wallet": kit.exports["./solana/wallet"],
+    "./archive": kit.exports["./solana/archive"],
     "./review": kit.exports["./solana/review"],
     "./tdx": kit.exports["./solana/tdx"],
     "./settlement": kit.exports["./solana/settlement"],
@@ -55,6 +57,8 @@ try {
     "LICENSE",
     "src/capsules/solana.js",
     "src/capsules/solana.d.ts",
+    "src/capsules/archive.js",
+    "src/capsules/archive.d.ts",
     "src/capsules/review.js",
     "src/capsules/review.d.ts",
     "src/capsules/compare.js",
@@ -87,6 +91,8 @@ try {
     "docs/capsule-tdx.md",
     "docs/capsule-wallet.md",
     "docs/capsule-check.md",
+    "docs/capsule-settlement.md",
+    "cli/capsule-example.mjs",
     "cli/verify-solana-capsule.mjs",
   ]) {
     await mkdir(join(dir, dirname(name)), { recursive: true });

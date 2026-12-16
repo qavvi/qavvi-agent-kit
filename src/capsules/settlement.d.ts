@@ -1,24 +1,73 @@
-import type { HardwareVerifier, TransferPolicy } from "./solana.js";
+import type {
+  HardwareVerifier,
+  SwapPolicy,
+  TokenPolicy,
+  TransactionPolicy,
+} from "./solana.js";
 import type { PrivateSolanaReview } from "./review.js";
 
-export interface DevnetSettlement {
+interface SettlementRecord {
   readonly slot: number;
   /** Transaction fee in lamports. */
   readonly fee: number;
   readonly signature: string;
   /** True only when a supplied hardware verifier accepted the worker evidence. */
   readonly hardwareVerified: boolean;
+  readonly sender: string;
 }
 
+export interface SettledSolTransfer extends SettlementRecord {
+  readonly kind: "sol-transfer";
+  readonly recipient: string;
+  readonly lamports: string;
+}
+
+export interface SettledTokenTransfer extends SettlementRecord {
+  readonly kind: "spl-transfer";
+  readonly recipient: string;
+  readonly mint: string;
+  readonly decimals: number;
+  readonly source: string;
+  readonly destination: string;
+  /** Amount transferred in raw token units. */
+  readonly amount: string;
+}
+
+export interface SettledRaydiumSwap extends SettlementRecord {
+  readonly kind: "raydium-swap";
+  readonly pool: string;
+  readonly inputMint: string;
+  readonly outputMint: string;
+  readonly inputDecimals: number;
+  readonly outputDecimals: number;
+  readonly source: string;
+  readonly destination: string;
+  readonly inputVault: string;
+  readonly outputVault: string;
+  /** Exact input in raw input token units. */
+  readonly amountIn: string;
+  /** Minimum encoded in the signed instruction, in raw output units. */
+  readonly minimumAmountOut: string;
+  /** Actual destination credit, in raw output units. */
+  readonly amountOut: string;
+}
+
+export type DevnetSettlement<P extends TransactionPolicy = TransactionPolicy> =
+  P extends SwapPolicy
+    ? SettledRaydiumSwap
+    : P extends TokenPolicy
+      ? SettledTokenTransfer
+      : SettledSolTransfer;
+
 /**
- * Check a native SOL transfer against the finalized devnet RPC record.
+ * Verify a SOL or classic SPL transfer or direct Raydium CPMM swap on devnet.
  * RPC sees the transaction ID and supplies the slot, finality and balances.
  * A missing record throws with code QAVVI_NOT_FINALIZED. Never broadcasts.
  */
-export function verifyDevnetSettlement(options: {
-  readonly review: PrivateSolanaReview<TransferPolicy>;
+export function verifyDevnetSettlement<P extends TransactionPolicy>(options: {
+  readonly review: PrivateSolanaReview<P>;
   readonly workerPin: string;
   readonly verifyHardware?: HardwareVerifier;
   readonly signature: string;
   readonly fetch?: typeof globalThis.fetch;
-}): Promise<DevnetSettlement>;
+}): Promise<DevnetSettlement<P>>;
