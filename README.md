@@ -29,6 +29,8 @@
 
 A Vector account authorized a Raydium devnet swap with **ML-DSA-44**. An Ed25519 wallet paid the network fee. Run `npm run capsules:verify-pq` offline from the installed checkout to verify both signatures and test a changed minimum. Append `-- --settlement` to check finalized balances on devnet. No wallet is needed for verification.
 
+**Did the wallet sign the swap the hardware reviewed?** [Match a private Capsule to a signed swap](docs/match-swap.md) using your app's saved record. For a fresh hardware check of the historical transaction, run `npm run capsules:match -- --recheck-published --settlement`. The result includes the worker fingerprint, Intel TDX measurements and finalized slot.
+
 [View the swap](https://explorer.solana.com/tx/5LsZ8yMzYQd2ATvfKGVyVejU62CWp8YCAcYhHKLeiZcbh2Wy2hMy5ja1UkBjA4jgC8y7U878nAUpuLKDgXUmtkQf?cluster=devnet) · [Integrate the SDK](docs/pq-swaps.md) · [Run Capsule benchmarks](https://qavvi.xyz/developers?mode=benchmarks) · [Test SIMD-0759 offline](docs/typed-signers.md)
 
 ## Qavvi Capsules for Solana

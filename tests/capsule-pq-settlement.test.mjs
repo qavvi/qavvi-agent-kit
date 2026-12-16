@@ -19,6 +19,7 @@ import {
   reviewSolanaTransaction,
 } from "../src/capsules/solana.js";
 import { createSolanaReview } from "../src/capsules/review.js";
+import { matchSwap, parseMatch, readSwap } from "../cli/match-swap.mjs";
 
 const genesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 const vector = "74mXFW7BSAAwc6zQC2uYKuDcWnz17HHXMWqLnEeg9BJv";
@@ -609,7 +610,113 @@ test("the optional hardware verifier must accept this exact inner swap and chall
   });
   await assert.rejects(check({ review: await reviewFor(different) }));
   assert.deepEqual(calls, []);
+  await t.test(
+    "match a saved swap only against the independent application record",
+    async () => {
+      const swap = readSwap({
+        proof,
+        signedTransaction: Buffer.from(signedTransaction).toString("base64"),
+      });
+      const record = {
+        signature: options.signature,
+        challenge,
+        reviewId: review.capsule.evidence.receipt.id,
+      };
+      const trust = { workerPin, verifyHardware };
+      const bundle = { swap, review, record };
+      const local = await matchSwap(bundle, trust, false, fetch);
+      assert.equal(local.innerSwapMatches, true);
+      assert.equal(local.settlementChecked, false);
+      assert.equal(local.preSigningOrderProven, false);
+      assert.equal(local.authorizesSigning, false);
+      for (const field of ["signature", "reviewId", "challenge"]) {
+        await assert.rejects(
+          matchSwap(
+            { ...bundle, record: { ...record, [field]: "0".repeat(64) } },
+            trust,
+            true,
+            fetch,
+          ),
+        );
+      }
+      const other = await reviewFor(different);
+      const wrong = {
+        ...bundle,
+        review: other,
+        record: { ...record, reviewId: other.capsule.evidence.receipt.id },
+      };
+      for (const settlement of [false, true]) {
+        await assert.rejects(matchSwap(wrong, trust, settlement, fetch));
+        await assert.rejects(
+          matchSwap(
+            bundle,
+            { ...trust, verifyHardware: () => false },
+            settlement,
+            fetch,
+          ),
+        );
+        await assert.rejects(
+          matchSwap(
+            { ...bundle, review: { ...review, opening: "a".repeat(64) } },
+            trust,
+            settlement,
+            fetch,
+          ),
+        );
+        await assert.rejects(
+          matchSwap(
+            {
+              ...bundle,
+              review: {
+                ...review,
+                policy: { ...review.policy, minAmountOut: "1" },
+              },
+            },
+            trust,
+            settlement,
+            fetch,
+          ),
+        );
+      }
+      assert.deepEqual(calls, []);
+      const finalized = await matchSwap(bundle, trust, true, fetch);
+      assert.equal(finalized.settlementChecked, true);
+      assert.equal(finalized.innerSwapMatches, true);
+      assert.deepEqual(calls, ["getGenesisHash", "getTransaction"]);
+    },
+  );
   const settled = await check({});
   assert.equal(settled.hardwareVerified, true);
   assert.equal(settled.amountOut, "13000");
+});
+
+test("swap match separates fresh rechecks from saved evidence and rejects noncanonical files", () => {
+  const saved = ["swap", "review", "record"];
+  assert.deepEqual(parseMatch(["--recheck-published"]), {
+    recheck: true,
+    settlement: false,
+  });
+  assert.equal(parseMatch(saved).settlement, false);
+  assert.equal(
+    parseMatch([...saved, "--passphrase-file", "pass", "--settlement"])
+      .settlement,
+    true,
+  );
+  for (const args of [
+    [],
+    ["--settlement"],
+    ["--recheck-published", ...saved],
+    [...saved, "--settlement", "--settlement"],
+    [...saved, "--passphrase-file"],
+    [...saved, "--tdx", "other"],
+  ]) {
+    assert.throws(() => parseMatch(args));
+  }
+  const encoded = Buffer.alloc(3112).toString("base64");
+  assert.throws(() =>
+    readSwap({ proof: {}, signedTransaction: encoded, review: {} }),
+  );
+  assert.throws(() =>
+    readSwap({ proof: {}, signedTransaction: encoded.slice(0, -3) + "B==" }),
+  );
 });

@@ -94,6 +94,7 @@
     "capsules:verify": "node cli/verify-solana-capsule.mjs",
     "capsules:typed-signers": "node examples/solana/typed-signers.mjs",
     "capsules:verify-pq": "node examples/solana/verify-pq-swap.mjs",
+    "capsules:match": "node cli/match-swap.mjs",
     "capsules:pack": "node scripts/pack-capsules.mjs",
     "capsules:tokens": "node examples/solana/tokens.mjs"
   },
