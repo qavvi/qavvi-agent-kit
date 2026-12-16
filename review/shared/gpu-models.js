@@ -8,7 +8,7 @@ export const gpuModels = Object.freeze([
     short: "GLM 5.3",
     vision: true,
     directAnswer: false,
-    workerCount: 1,
+    workerCount: 2,
     contextLength: 1_048_576,
     maxOutputLength: 1_048_576,
     inputRate: 80,

@@ -36,12 +36,14 @@ The verifier uses the exact, case-sensitive model ID in the signed text. Both mo
 
 | Signed model ID | Reports | Required deployments |
 | --- | ---: | --- |
-| `z-ai/glm-5.3-flash` | 1 | `e4b83d92` with pinned Ed25519 key |
+| `z-ai/glm-5.3-flash` | 2 | `e4b83d92` and `d7871cce` with pinned Ed25519 key |
 | `Qwen/Qwen3.6-35B-A3B-FP8` | 1 | `e4b83d92` |
 | `Qwen/Qwen3-VL-30B-A3B-Instruct` | 1 | `e4b83d92` |
 | `Qwen/Qwen3.8-27B` | 2 | `e4b83d92` and `32e60a84` |
 
-The current GLM route requires one specific signing key and one specific worker. Earlier GLM receipts require both `e4b83d92` and `d7871cce` with their archived measurements and the same key. Archived deployments cannot authorize new requests. Qwen 3.8 requires both listed deployments with a matching key. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
+GLM and Qwen 3.8 each require both listed deployments with the same signing key. The current GLM key is pinned. Historical two-worker receipts can verify against one complete archived deployment set. New requests always require the current set. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
+
+**GLM receipts from the worker restart on December 16, 2026 UTC.** NEAR briefly reported one GLM worker. A receipt saved during this interval with only one worker report cannot be verified by this release, even in offline mode. There is no way to distinguish it from a receipt with its second report removed. The verifier rejects both.
 
 Full verification checks each worker’s Intel TDX report, the claimed signing key, NVIDIA GPU evidence, measured launcher and deployment manager actions. It requires current accepted security status and the [pinned deployment measurements](../review/src/confidential/pins.js). These pins came from previously observed deployments. They provide continuity and do not establish independent source provenance. A changed policy, stale evidence or unavailable verification service can prevent verification. The verifier never treats an inconclusive hardware check as success.
 
@@ -49,9 +51,11 @@ The report includes the worker key, an attestation nonce, measurement logs, depl
 
 ### Deployment review, December 16, 2026 UTC
 
-Fresh public challenges verified Intel TDX and NVIDIA evidence for all four models. Repeated GLM checks returned only `e4b83d92` with public key `5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff`. The gateway Compose measurement changed to `c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab`. The OS measurements stayed the same. If a fresh challenge returns different software, an unexpected GLM key or a different worker set, the client stops before sending the prompt.
+Fresh public challenges verified Intel TDX and NVIDIA evidence for all four models. After the worker restart, both GLM reports returned the public key `5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff`. The gateway Compose measurement changed to `c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab`. The OS measurements stayed the same. If a fresh challenge returns different software, an unexpected GLM key or a different worker set, the client stops before sending the prompt.
 
 The [observed action logs](../tests/fixtures/near-dec16-actions.json) matched the published [Sage image pull](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/util-pull-sage.yaml), [shared deployment](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/pack-small-models.yaml) and [Qwen 3.8 configuration](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/qwen3.8-27b-sglang-tp1.yaml) file digests. The shared manager retains the latest startup and deployment records. The Qwen 3.8 manager can prune events 2 through 8 in order seven days after each event. [Regression tests](../tests/gpu-receipt.test.mjs) check every permitted digest and its earliest acceptance time. A changed or shortened sequence outside this list fails verification.
+
+The returning `d7871cce` worker supplied 101 actions. All 54 distinct file digests matched the corresponding upstream manifests, including the [updated GLM service](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/glm-5.3-flash-vllm-pd2x2.yaml). Its complete log has SHA-256 digest `334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c`. Five time-gated digests cover scheduled pruning of events 96 through 100 after seven days. The latest deployment record stays pinned.
 
 The NEAR SDK verified these image digests against Sigstore build attestations. This review did not establish the provenance of every image or audit the source code.
 
@@ -60,7 +64,9 @@ The NEAR SDK verified these image digests against Sigstore build attestations. T
 | Gateway API | `008c1a34` | [nearai/cloud-api](https://github.com/nearai/cloud-api/commit/6065bcc48f1c8b07097642146f06ef05396c2d73) |
 | Gateway ingress | `9e9aacb7` | [nearai/cvm-ingress](https://github.com/nearai/cvm-ingress/commit/5654d298a2d1f8a9e7f42325ac7dfbe8c8824bc9) |
 | Compose manager launcher | `91fdff3c` | [nearai/compose-manager](https://github.com/nearai/compose-manager/commit/8e07c3583909c9ab9da94d883e87add1ae90832d) |
-| Qwen 3.8 proxy | `b1b4ae8e` | [nearai/inference-proxy](https://github.com/nearai/inference-proxy/commit/23ab1909f5dc45f4149a71e9ebf9d5d08316a05b) |
+| GLM and Qwen 3.8 proxy | `b1b4ae8e` | [nearai/inference-proxy](https://github.com/nearai/inference-proxy/commit/23ab1909f5dc45f4149a71e9ebf9d5d08316a05b) |
+
+If NEAR returns HTTP 503 without a `Retry-After` header, Qavvi’s relay waits one second and retries the public attestation GET once, with the same challenge and deadline. It never retries invalid evidence, inference or payments.
 
 When the local clock precedes NVIDIA’s token validity window, the client requests one fresh verdict for the same public hardware evidence in the next second. The SDK still checks the token’s time, signature and nonce. This check never sends a prompt or retries inference.
 

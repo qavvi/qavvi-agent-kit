@@ -1,5 +1,6 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { checkReceiptPins, checkReceiptWorkerSet, validReceiptCount, verifyGpuEvidence } from "./pins.js";
+import { getGpuModel } from "../../shared/gpu-models.js";
+import { archivedReceipt, checkReceiptPins, checkReceiptWorkerSet, verifyGpuEvidence } from "./pins.js";
 
 export const gpuReceiptFormat = "qavvi.gpu-receipt.v1";
 export const gpuReceiptMaxBytes = 3_500_000;
@@ -145,7 +146,7 @@ function validateReceipt(value) {
   requireField(match && hex64.test(sig));
   requireField(
     Array.isArray(attestations) &&
-      validReceiptCount(match[1], signer, attestations.length),
+      getGpuModel(match[1])?.workerCount === attestations.length,
   );
   for (const report of attestations) validateReport(report, signer);
   requireField(
@@ -213,6 +214,7 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
   if (hardware === false) return { ...summary, hardware: false };
   try {
     const { verifyModelAttestation, createGpuEvidenceVerifier } = await import("@nearai/inference-sdk");
+    const archived = archivedReceipt(receipt.attestations);
     const workers = await Promise.all(
       receipt.attestations.map((attestation) =>
         verifyModelAttestation({
@@ -225,13 +227,13 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
           verifiers: {
             gpuEvidence: verifyGpuEvidence(createGpuEvidenceVerifier()),
             deployment: (d) =>
-              checkReceiptPins(d, summary.model, receipt.attestations.length),
+              checkReceiptPins(d, summary.model, archived),
           },
         }),
       ),
     );
     for (const worker of workers) checkVerifiedIdentity(worker, summary.signer);
-    checkReceiptWorkerSet(workers, summary.model);
+    checkReceiptWorkerSet(workers, summary.model, archived);
   } catch {
     throw Error(
       "The signature matches the included key. The hardware evidence could not be verified.",

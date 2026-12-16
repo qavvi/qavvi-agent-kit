@@ -1,6 +1,6 @@
 import { imageRequest } from "../../shared/gpu-image.js";
 import type { MeasuredDeployment } from "@nearai/inference-sdk";
-import { checkPins, checkWorkerSet, DeploymentChangedError, verifyGpuEvidence } from "./pins.js";
+import { checkPins, checkWorkerSet, DeploymentChangedError, EvidenceUnavailableError, verifyGpuEvidence } from "./pins.js";
 import { createGpuReceipt, type GpuReceipt } from "./receipt.js";
 import {
   gpuId as managedModel,
@@ -53,8 +53,8 @@ export async function managedAvailable(
 async function verified(signal: AbortSignal | undefined, model: string) {
   if (!isGpuModel(model)) throw Error("Unsupported confidential model.");
   signal?.throwIfAborted();
+  const { InferenceClient, createGpuEvidenceVerifier, getSdkError } = await import("@nearai/inference-sdk");
   try {
-    const { InferenceClient, createGpuEvidenceVerifier } = await import("@nearai/inference-sdk");
     // One private session for this attempt. No credential is present in client code.
     const client = new InferenceClient({
       baseUrl: new URL(path + "/", location.origin).href,
@@ -103,6 +103,10 @@ async function verified(signal: AbortSignal | undefined, model: string) {
     };
   } catch (error) {
     signal?.throwIfAborted();
+    const failure = getSdkError(error)?.failure;
+    if (failure?.code === "api.http_status" && failure.details.status === 503 &&
+        ["gateway_attestation", "model_attestation"].includes(failure.details.resource))
+      throw new EvidenceUnavailableError();
     if (error instanceof DeploymentChangedError ||
         (error instanceof Error && error.cause instanceof DeploymentChangedError))
       throw new DeploymentChangedError();

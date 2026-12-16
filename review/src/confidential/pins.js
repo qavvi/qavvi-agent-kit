@@ -20,20 +20,47 @@ const qwen38OS =
 
 // Only accept deployments explicitly reviewed for the exact route.
 const deployments = new Map([
-  [gpuId, [qwenDeployment]],
+  [gpuId, [qwenDeployment, glmDeployment]],
   ["Qwen/Qwen3.6-35B-A3B-FP8", [qwenDeployment]],
   ["Qwen/Qwen3-VL-30B-A3B-Instruct", [qwenDeployment]],
   ["Qwen/Qwen3.8-27B", [qwenDeployment, qwen38Deployment]],
 ]);
-// The current GLM route reports exactly one measured worker. Bind this
-// topology to its reviewed Ed25519 public key, including before encryption.
+// Bind both GLM workers to the same reviewed key before encryption.
 const glmKey =
   "5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff";
-const archivedGlm = [qwenDeployment, glmDeployment];
 
-// See tests/fixtures/near-dec16-actions.json. Each later Qwen 3.8 state
+// See tests/fixtures/near-dec16-actions.json. Each later GLM or Qwen state
 // expires exactly one superseded event under the measured manager's rules.
 const workers = new Map([
+  [
+    glmDeployment,
+    new Map([
+      [
+        "334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c",
+        Date.parse("2026-12-16T06:04:02Z"),
+      ],
+      [
+        "400dbeddb6c8d9119b3db5885e52084a670307ba8353fc00ede25277617410c4",
+        Date.parse("2026-12-23T05:17:40Z"),
+      ],
+      [
+        "0773d468038ad42388bd7c12403ae4babd2730f7b9dc603eaf029da30d9c1585",
+        Date.parse("2026-12-23T05:22:13Z"),
+      ],
+      [
+        "a8db99bc966b8e5f8a93a05cb82556e64dcd08e797957856e2cdac3ec71a780b",
+        Date.parse("2026-12-23T06:02:57Z"),
+      ],
+      [
+        "8663025f37137f984e5f17023ba6183ab8c66e2780bcaa598ab0072640f556eb",
+        Date.parse("2026-12-23T06:02:58Z"),
+      ],
+      [
+        "5d68d94339dba22f15f34c13ea363dd41da33a792a48a866781a0db796cf74f6",
+        Date.parse("2026-12-23T06:03:46Z"),
+      ],
+    ]),
+  ],
   [
     qwenDeployment,
     new Map([
@@ -138,6 +165,12 @@ const archivedWorkers = new Map([
   ],
 ]);
 
+export class EvidenceUnavailableError extends Error {
+  constructor() {
+    super("The hardware report is unavailable. No prompt was sent. Try again or choose another confidential model.");
+  }
+}
+
 export class DeploymentChangedError extends Error {
   constructor() {
     super("NEAR AI’s deployment does not match the approved version. No prompt was sent.");
@@ -197,19 +230,20 @@ function requireWorkers(models, expected) {
   }
 }
 
-// A saved two-worker GLM receipt must still carry both original reports.
-// Never infer a new worker count from a response on the live path.
-export function validReceiptCount(id, signer, count) {
-  if (id === gpuId && count === archivedGlm.length) return true;
-  return (
-    count === getGpuModel(id)?.workerCount &&
-    (id !== gpuId || signer === glmKey)
-  );
+// Imported reports select one generation of measurements for the
+// entire receipt. The SDK validates the quoted action digest and we
+// recompute it from the full log before any report can be trusted.
+export function archivedReceipt(attestations) {
+  return attestations.every((report) => {
+    const hash = report.composeManagerAttestation.actionsHash
+      .replace(/^0x/i, "").toLowerCase();
+    return Array.from(archivedWorkers.values()).some((logs) => logs.has(hash));
+  });
 }
 
-export function checkReceiptWorkerSet(models, id) {
-  if (id === gpuId && models.length === archivedGlm.length)
-    return requireWorkers(models, new Set(archivedGlm));
+export function checkReceiptWorkerSet(models, id, archived) {
+  if (archived && id === gpuId)
+    return requireWorkers(models, new Set(deployments.get(id)));
   checkWorkerSet(models, id);
 }
 
@@ -253,16 +287,11 @@ export async function checkPins(d, kind, id = gpuId) {
   throw new DeploymentChangedError();
 }
 
-export function checkReceiptPins(d, id, count) {
-  if (id === gpuId) {
-    if (count === archivedGlm.length)
-      return checkModelPins(d, archivedGlm, archivedWorkers);
-    return checkPins(d, "model", id);
-  }
-  return checkModelPins(d, deployments.get(id), workers, archivedWorkers);
+export function checkReceiptPins(d, id, archived) {
+  return checkModelPins(d, deployments.get(id), archived ? archivedWorkers : workers);
 }
 
-async function checkModelPins(d, allowed, pins, archive = undefined) {
+async function checkModelPins(d, allowed, pins) {
   const { osImageHash, composeHash } = d.runtimeMeasurements;
   const manager = d.composeManager;
   const os = composeHash === qwen38Deployment ? qwen38OS : workerOS;
@@ -279,7 +308,7 @@ async function checkModelPins(d, allowed, pins, archive = undefined) {
     const hex = Array.from(digest, (v) => v.toString(16).padStart(2, "0")).join(
       "",
     );
-    const validFrom = pins.get(composeHash)?.get(hex) ?? archive?.get(composeHash)?.get(hex);
+    const validFrom = pins.get(composeHash)?.get(hex);
     if (validFrom !== undefined && Date.now() >= validFrom) return;
   }
   throw new DeploymentChangedError();

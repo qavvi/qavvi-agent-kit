@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { checkPins, checkReceiptPins, checkReceiptWorkerSet, checkWorkerSet, validReceiptCount, verifyGpuEvidence } from "../review/src/confidential/pins.js";
+import { checkPins, checkReceiptPins, checkReceiptWorkerSet, checkWorkerSet, archivedReceipt, verifyGpuEvidence } from "../review/src/confidential/pins.js";
 import {
   createGpuReceipt,
   gpuReceiptFormat,
@@ -35,7 +35,7 @@ test("historical receipts only accept the reviewed worker log and its exact sche
   const verify = (actions) => checkReceiptPins({
     ...d,
     composeManager: { ...d.composeManager, actions },
-  }, model, 2);
+  }, model, true);
   const seven = log.filter((_, i) => i !== 5);
   const six = seven.filter((event) => event.action !== "compose_stage");
   const clock = t.mock.method(Date, "now", () => Date.parse("2026-12-15T18:40:53Z"));
@@ -66,19 +66,19 @@ test("the archived second Qwen 3.8 worker has model-specific launcher, OS and or
     },
   };
   await assert.rejects(checkPins(worker, "model", qwen38));
-  await checkReceiptPins(worker, qwen38, 2);
+  await checkReceiptPins(worker, qwen38, true);
   for (const id of [undefined, model, ...qwenModels, qwen38.toLowerCase()]) {
-    await assert.rejects(checkReceiptPins(worker, id, 2));
+    await assert.rejects(checkReceiptPins(worker, id, true));
   }
   const changed = { ...qwen38Measurements, osImageHash: "f".repeat(64) };
-  await assert.rejects(checkReceiptPins({ ...worker, runtimeMeasurements: changed }, qwen38, 2));
+  await assert.rejects(checkReceiptPins({ ...worker, runtimeMeasurements: changed }, qwen38, true));
   await assert.rejects(checkReceiptPins({
     ...worker,
     composeManager: { ...worker.composeManager, runtimeMeasurements: changed },
-  }, qwen38, 2));
+  }, qwen38, true));
   const verify = (actions) => checkReceiptPins({
     ...worker, composeManager: { ...worker.composeManager, actions },
-  }, qwen38, 2);
+  }, qwen38, true);
   const removed = new Set();
   let now = 0;
   t.mock.method(Date, "now", () => now);
@@ -145,13 +145,25 @@ test("current gateway rejects the previous image and altered measurements", asyn
   await assert.rejects(checkPins({ runtimeMeasurements, composeManager: {} }, "gateway"));
 });
 
+test("receipt verification cannot mix historical and current reports", () => {
+  const record = (actionsHash) => ({ composeManagerAttestation: { actionsHash } });
+  const oldShared = record("f5ca1cd5fc973583a22bec4afb39f79d7d6a25dde5955b8df295c13f4008c577");
+  const oldGlm = record("4af2129aa12dfe08881df5f9f4ddf13d7932261ba33782f87b2b2d247a0ef49e");
+  const live = record("334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c");
+  assert.equal(archivedReceipt([oldShared, oldGlm]), true);
+  assert.equal(archivedReceipt([oldShared, live]), false);
+  assert.equal(archivedReceipt([live]), false);
+});
+
 test("current workers require the complete measured log, exact OS and current manager", async (t) => {
   const actions = JSON.parse(await readFile(new URL("./fixtures/near-dec16-actions.json", import.meta.url), "utf8"));
   const { runtimeMeasurements: shared } = JSON.parse(await readFile(new URL("./fixtures/near-actions.json", import.meta.url), "utf8"));
-  let now = Date.parse("2026-12-16T02:07:01Z");
+  const glm = { ...shared, composeHash: "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b" };
+  let now = Date.parse("2026-12-16T06:04:02Z");
   t.mock.method(Date, "now", () => now);
   for (const [measurements, log, id, expire] of [
     [shared, actions.shared, model, []],
+    [glm, actions.glm, model, [95, 96, 97, 98, 99]],
     [shared, actions.shared, qwen38, []],
     [shared, actions.shared, qwenModels[0], []],
     [shared, actions.shared, qwenModels[1], []],
@@ -163,8 +175,8 @@ test("current workers require the complete measured log, exact OS and current ma
     });
     const verify = (actions, manager) => checkPins(report(actions, manager), "model", id);
     await verify(log);
-    await checkReceiptPins(report(log), id, id === qwen38 ? 2 : 1);
-    if (id === model) await assert.rejects(checkReceiptPins(report(log), id, 2));
+    await checkReceiptPins(report(log), id, false);
+    await assert.rejects(checkReceiptPins(report(log), id, true));
     await assert.rejects(verify(log, { tcbStatus: "OutOfDate" }));
     await assert.rejects(verify(log, { runtimeMeasurements: { ...measurements, osImageHash: "f".repeat(64) } }));
     const removed = new Set();
@@ -303,16 +315,18 @@ test("every route requires its exact deployment set even when workers share a ke
     [shared, qwenOnly, glmOnly], [shared, { ...qwenOnly, signingPublicKey: "b".repeat(64) }],
   ]) assert.throws(() => checkWorkerSet(workers, qwen38));
   assert.throws(() => checkWorkerSet([shared, qwenOnly], model));
-  checkReceiptWorkerSet([shared, glmOnly], model);
-  assert.throws(() => checkReceiptWorkerSet([glmOnly, glmOnly], model));
+  checkReceiptWorkerSet([shared, glmOnly], model, true);
+  assert.throws(() => checkReceiptWorkerSet([glmOnly, glmOnly], model, true));
   assert.throws(() => checkWorkerSet([shared, glmOnly], model));
   const current = { ...shared, signingPublicKey: "5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff" };
-  checkWorkerSet([current], model);
-  checkReceiptWorkerSet([current], model);
-  assert.equal(validReceiptCount(model, current.signingPublicKey, 1), true);
-  assert.equal(validReceiptCount(model, shared.signingPublicKey, 1), false);
-  assert.throws(() => checkWorkerSet([current, current], model));
-  assert.throws(() => checkWorkerSet([{ ...glmOnly, signingPublicKey: current.signingPublicKey }], model));
+  const activeGlm = { ...glmOnly, signingPublicKey: current.signingPublicKey };
+  checkWorkerSet([current, activeGlm], model);
+  checkReceiptWorkerSet([activeGlm, current], model, false);
+  for (const subset of [[current], [activeGlm], [current, current], [activeGlm, activeGlm], [current, glmOnly]]) {
+    assert.throws(() => checkWorkerSet(subset, model));
+    assert.throws(() => checkReceiptWorkerSet(subset, model, false));
+    assert.throws(() => checkReceiptWorkerSet(subset, model, true));
+  }
   assert.throws(() => checkWorkerSet([shared], model));
   for (const id of qwenModels) {
     checkWorkerSet([shared], id);
