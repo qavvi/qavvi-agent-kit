@@ -3,16 +3,21 @@ import { verifySolanaReview } from "./review.js";
 import { TOKEN_PROGRAM_ID } from "./token.js";
 import { amount } from "./wire.js";
 
-import { devnetRpc as readRpc, genesis } from "./devnet-rpc.js";
+import {
+  devnetRpc,
+  genesis,
+  mainnetGenesis,
+  mainnetSettlementRpc,
+} from "./devnet-rpc.js";
 
-const rpcError = "Could not verify the finalized devnet RPC record.";
+const rpcError = "Could not verify the finalized Solana RPC record.";
 
 function requireValue(ok, reason = rpcError) {
   if (!ok) throw Error(reason);
 }
 
 function signedCandidate(signature, message) {
-  const error = "Expected one devnet transaction signature.";
+  const error = "Expected one Solana transaction signature.";
   requireValue(
     typeof signature === "string" &&
       signature.length >= 64 &&
@@ -57,7 +62,7 @@ function balances(values, count) {
 
 const wrappedSol = "So11111111111111111111111111111111111111112";
 const tokenError =
-  "Unexpected devnet token account, authority, mint or amount.";
+  "Unexpected Solana token account, authority, mint or amount.";
 
 // Only raw token units enter the accounting. RPC UI amounts are floats and
 // may be rounded. Unlike instruction amounts a balance may be zero.
@@ -188,7 +193,7 @@ function checkMovements(meta, transfer, keys, before, lamports) {
     requireValue(
       delta(source) === -BigInt(amount) &&
         delta(destination) === BigInt(amount),
-      "Devnet token balances disagree with the reviewed transfer.",
+      "Token balances disagree with the reviewed transfer.",
     );
     return {
       kind,
@@ -226,7 +231,7 @@ function checkMovements(meta, transfer, keys, before, lamports) {
       delta(inputVault) === BigInt(amountIn) &&
       out >= BigInt(minimumAmountOut) &&
       delta(outputVault) === -out,
-    "Devnet swap balances disagree with the reviewed input, output floor or vaults.",
+    "Swap balances disagree with the reviewed input, output floor or vaults.",
   );
   checkSwapCpis(meta.innerInstructions, keys, transfer, out);
   return {
@@ -257,7 +262,7 @@ function checkAmounts(meta, transfer, keys) {
   const details = checkMovements(meta, transfer, keys, before, lamports);
   requireValue(
     lamports.every((change, i) => after[i] - before[i] === change),
-    "Devnet balance changes disagree with the transfer or fee.",
+    "Balance changes disagree with the transfer or fee.",
   );
   return details;
 }
@@ -278,6 +283,38 @@ export async function verifyDevnetSettlement({
     workerPin,
     verifyHardware,
     fetcher,
+  });
+}
+
+// Historical, read-only mainnet verification is opt-in. Never select a
+// network from an imported file, RPC response or wallet-provided settings.
+export async function verifyMainnetSettlement({
+  review,
+  workerPin,
+  verifyHardware,
+  expectedSignature,
+  expectedChallenge,
+  maxFeeLamports,
+  ...unsupported
+}) {
+  requireValue(
+    typeof verifyHardware === "function" &&
+      Reflect.ownKeys(unsupported).length === 0,
+    "Mainnet verification requires trusted hardware checks and fixed RPC settings.",
+  );
+  const saved = structuredClone(review);
+  if (expectedChallenge !== undefined)
+    requireValue(
+      saved?.challenge === expectedChallenge,
+      "Review does not match this wallet session.",
+    );
+  return verifyFinalized({
+    saved,
+    candidate: signedCandidate(expectedSignature, saved?.message),
+    workerPin,
+    verifyHardware,
+    mainnet: true,
+    feeCap: maxFeeLamports === undefined ? undefined : amount(maxFeeLamports),
   });
 }
 
@@ -329,12 +366,15 @@ async function verifyFinalized({
   workerPin,
   verifyHardware,
   fetcher,
+  mainnet = false,
   requireHardwareSwap = false,
   feeCap,
 }) {
+  const network = mainnet ? "mainnet-beta" : "devnet";
+  const expectedGenesis = mainnet ? mainnetGenesis : genesis;
   requireValue(
-    saved?.policy?.genesisHash === genesis,
-    "Expected a Solana devnet review.",
+    saved?.policy?.genesisHash === expectedGenesis,
+    "Expected a Solana " + network + " review.",
   );
   const checked = await verifySolanaReview({
     review: saved,
@@ -347,18 +387,21 @@ async function verifyFinalized({
     checked.matches && checked.signature === "verified",
     "The wallet signature does not match the reviewed transaction.",
   );
-  if (requireHardwareSwap)
+  if (mainnet || requireHardwareSwap)
     requireValue(
-      checked.transfer.kind === "raydium-swap" &&
-        checked.verified.hardwareVerified === true,
-      "Expected a hardware-verified Raydium swap review.",
+      checked.verified.hardwareVerified === true &&
+        (!requireHardwareSwap || checked.transfer.kind === "raydium-swap"),
+      "Expected a hardware-verified review.",
     );
   const signature = bs58.encode(candidate.subarray(1, 65));
+  const readRpc = mainnet
+    ? mainnetSettlementRpc
+    : (method, params) => devnetRpc(fetcher, method, params);
   requireValue(
-    (await readRpc(fetcher, "getGenesisHash", [])) === genesis,
+    (await readRpc("getGenesisHash", [])) === expectedGenesis,
     "Wrong Solana network.",
   );
-  const confirmed = await readRpc(fetcher, "getTransaction", [
+  const confirmed = await readRpc("getTransaction", [
     signature,
     {
       commitment: "finalized",
@@ -367,7 +410,7 @@ async function verifyFinalized({
     },
   ]);
   if (confirmed === null) {
-    const pending = Error("No finalized devnet transaction found.");
+    const pending = Error("No finalized " + network + " transaction found.");
     pending.code = "QAVVI_NOT_FINALIZED";
     throw pending;
   }
@@ -385,7 +428,7 @@ async function verifyFinalized({
     meta?.err === null &&
       (!Object.hasOwn(meta, "status") ||
         (meta.status?.Ok === null && Object.keys(meta.status).length === 1)),
-    "Successful devnet execution could not be confirmed.",
+    "Successful Solana execution could not be confirmed.",
   );
   // Both supported wire formats use only the signed static account list.
   if (Object.hasOwn(meta, "loadedAddresses")) {
@@ -395,7 +438,7 @@ async function verifyFinalized({
         loaded.writable.length === 0 &&
         Array.isArray(loaded.readonly) &&
         loaded.readonly.length === 0,
-      "Unexpected devnet lookup addresses.",
+      "Unexpected Solana lookup addresses.",
     );
   }
   const keys = staticKeys(candidate.subarray(65), checked.transfer.format);
@@ -407,6 +450,7 @@ async function verifyFinalized({
     );
   return Object.freeze({
     ...details,
+    ...(mainnet ? { network } : {}),
     slot,
     fee: meta.fee,
     signature,

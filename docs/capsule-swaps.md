@@ -2,7 +2,15 @@
 
 The wallet reviews one direct Raydium CPMM exact-input swap, signs the exact message and checks what settled. Use test tokens only. Anyone can see a submitted transaction. The hardware protection covers the private review.
 
-Use `@qavvi/capsules` version 0.13.0 or the matching checkout of the Agent Kit. For the full kit replace the package prefix with `qavvi-agent-kit/solana`.
+Use `@qavvi/capsules` version 0.14.0 or the matching checkout of the Agent Kit. For the full kit replace the package prefix with `qavvi-agent-kit/solana`.
+
+## Test it in Moss
+
+[Open the devnet swap](https://chat.qavvi.xyz/#swap) or type `/swap 0.0005 WSOL for USDC` in Moss. Preview a price without a wallet. The SDK uses `getDevnetPoolQuote` for this step. The MCP tool `quote_devnet_swap` requires explicit consent to read the public devnet pool. Neither creates a transaction.
+
+With a devnet wallet connected, save the encrypted Capsule review before signing. To check a completed swap later, open **Verify a saved swap** with the wallet disconnected. Select the encrypted review and enter its passphrase and the public transaction signature. The browser verifies the proof and compares it with finalized devnet records.
+
+In [this devnet test](https://explorer.solana.com/tx/3r3HREzv9iA62ZWag5XnfCcktYLXQZWjt5F5H97xrKjVXXsd76FuNUkLGbgxsGdhuJjpS23sVVS936z75RcCGsmR?cluster=devnet), the wallet sent 0.0005 WSOL and received 0.001905 test USDC against a 0.001886 minimum. Explorer shows the public swap. Checking the signed review also requires the private archive.
 
 ## Prepare the accounts
 

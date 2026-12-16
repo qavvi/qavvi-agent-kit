@@ -35,7 +35,7 @@ const checked = await checkBeforeSigning({
 
 The relay receives a nonce and a padded encrypted request. The measured guest checks the decrypted message and limits. A changed measurement, changed signing identity or missing proof stops the request. The worker does not sign or publish the transaction. RPC simulation exposes it to the RPC operator. Broadcasting makes it public. The separate hosted software example below allows its worker to read the message.
 
-## Supported messages in 0.13.0
+## Supported messages in 0.14.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -52,7 +52,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.13.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.14.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

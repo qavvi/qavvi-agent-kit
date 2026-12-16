@@ -30,7 +30,7 @@ test('required MCP mode executes only through the protected client and never fal
 
 test('MCP exposes only the reviewed execution path',async()=>{
  let invoked=0;const server=createServer({call:async()=>{invoked++;}});const client=new Client({name:'test',version:'1'});const[a,b]=InMemoryTransport.createLinkedPair();
- try{await server.connect(a);await client.connect(b);const{tools}=await client.listTools();assert.equal(tools.length,6);assert.equal(tools.some(t=>t.name==='call_service'),false);assert.equal(tools.find(t=>t.name==='execute_service_call').annotations.readOnlyHint,false);const old=await client.callTool({name:'call_service',arguments:{serviceId:'scope',input:{}}});assert.equal(old.isError,true);assert.equal(invoked,0);}
+ try{await server.connect(a);await client.connect(b);const{tools}=await client.listTools();assert.equal(tools.length,7);assert.equal(tools.some(t=>t.name==='call_service'),false);assert.equal(tools.find(t=>t.name==='execute_service_call').annotations.readOnlyHint,false);const old=await client.callTool({name:'call_service',arguments:{serviceId:'scope',input:{}}});assert.equal(old.isError,true);assert.equal(invoked,0);}
  finally{await client.close();await server.close();}
 });
 
@@ -60,4 +60,50 @@ test('MCP reviewed call validates, requires approval, and executes only once', a
     assert.equal(repeated.isError, true);
     assert.equal(invoked, 1);
   } finally { await client.close(); await server.close(); }
+});
+
+test('public swap estimates require an explicit RPC flag and reject private inputs before access', async t => {
+  const name = 'quote_devnet_swap';
+  const args = {direction: 'WSOL-USDC', amountIn: '100000', slippageBps: 50};
+  const allowed = {...args, allowPublicRpc: true};
+  const server = createServer({});
+  const client = new Client({name: 'swap-test',version: '1'});
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const fetcher = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const { id } = JSON.parse(options.body);
+    return Response.json({jsonrpc:'2.0', id, result:'wrong-network'});
+  });
+  try {
+    await server.connect(a);
+    await client.connect(b);
+    const tool = (await client.listTools()).tools.find(x => x.name === name);
+    assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.annotations.openWorldHint, true);
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    for (const request of [
+      args, {...args, allowPublicRpc:false}, {...args, allowPublicRpc:'true'},
+      {...allowed, amountIn:1}, {...allowed, amountIn:'1e8'}, {...allowed, amountIn:'1000000001'},
+      {...allowed, direction:'USDC-WSOL', amountIn:'1000001'}, {...allowed, direction:'other'},
+      {...allowed, slippageBps:1.2}, {...allowed, slippageBps:501},
+      {...allowed, pool:'invalid'}, {...allowed, rpc:'https://example.com'},
+      {...allowed, sender:'sample-private-input'}, {...allowed, transaction:'sample-private-input'},
+    ]) {
+      const result = await client.callTool({name, arguments:request});
+      assert.equal(result.isError, true);
+      assert.doesNotMatch(result.content[0].text, /sample-private-input/);
+    }
+    assert.equal(fetcher.mock.callCount(), 0);
+    const mismatch = await client.callTool({name, arguments:allowed});
+    assert.equal(mismatch.isError, true);
+    assert.equal(fetcher.mock.callCount(), 1);
+    assert.equal(JSON.parse(fetcher.mock.calls[0].arguments[1].body).method, 'getGenesisHash');
+    fetcher.mock.mockImplementation(async () => { throw Error('untrusted RPC error'); });
+    const failed = await client.callTool({name, arguments:allowed});
+    assert.equal(failed.isError, true);
+    assert.doesNotMatch(failed.content[0].text, /untrusted RPC/);
+    assert.equal(fetcher.mock.callCount(), 2);
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });

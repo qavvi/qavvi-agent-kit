@@ -38,12 +38,8 @@ export interface DevnetQuoteOptions
   readonly expectedFeeRatePpm?: number;
 }
 
-export interface DevnetSwapQuote {
-  readonly policy: SwapPolicy;
-  readonly message: Uint8Array;
-  readonly swap: SolanaSwap;
+interface PoolEstimate {
   readonly slot: number;
-  readonly blockSlot: number;
   readonly amountIn: string;
   readonly expectedAmountOut: string;
   readonly minimumAmountOut: string;
@@ -51,12 +47,43 @@ export interface DevnetSwapQuote {
   readonly feeAmount: string;
   readonly feeRatePpm: number;
   readonly slippageBps: number;
-  readonly lastValidBlockHeight: number;
-  /** Local freshness limit in Unix milliseconds. The blockhash may expire sooner. */
+  /** Local freshness limit in Unix milliseconds. */
   readonly expiresAt: number;
 }
 
-/** Read the confirmed pool without requesting the trader's accounts. */
+export type DevnetPair = "WSOL-USDC" | "USDC-WSOL";
+
+export interface DevnetPoolQuote extends PoolEstimate {
+  readonly direction: DevnetPair;
+  readonly pool: string;
+  readonly ammConfig: string;
+  readonly inputMint: string;
+  readonly outputMint: string;
+  readonly inputDecimals: number;
+  readonly outputDecimals: number;
+}
+
+/** Read the fixed WSOL/USDC pool. No trader information or transaction. */
+export function getDevnetPoolQuote(options: {
+  connection: Pick<
+    DevnetQuoteConnection,
+    "getGenesisHash" | "getMultipleAccountsInfoAndContext"
+  >;
+  direction: DevnetPair;
+  amountIn: string;
+  slippageBps: number;
+}): Promise<DevnetPoolQuote>;
+
+export interface DevnetSwapQuote extends PoolEstimate {
+  readonly policy: SwapPolicy;
+  readonly message: Uint8Array;
+  readonly swap: SolanaSwap;
+  readonly blockSlot: number;
+  /** The blockhash can expire sooner than the local quote. */
+  readonly lastValidBlockHeight: number;
+}
+
+/** Read the confirmed pool and build an unsigned transaction for this trader. */
 export function quoteDevnetSwap(
   options: DevnetQuoteOptions,
 ): Promise<DevnetSwapQuote>;

@@ -9,14 +9,18 @@ import {
   reviewSolanaTransaction,
 } from "qavvi-agent-kit/solana";
 import { createSolanaReview } from "qavvi-agent-kit/solana/review";
-import { verifyDevnetSettlement } from "../src/capsules/settlement.js";
+import {
+  verifyDevnetSettlement,
+  verifyMainnetSettlement,
+} from "qavvi-agent-kit/solana/settlement";
 
 const devnet = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+const mainnet = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 
-async function setup(format = "v0", hardware = false) {
+async function setup(format = "v0", hardware = false, network = devnet) {
   const signer = randomBytes(32);
   const policy = {
-    genesisHash: devnet,
+    genesisHash: network,
     sender: bs58.encode(ed25519.getPublicKey(signer)),
     recipient: bs58.encode(randomBytes(32)),
     maxLamports: "1000000",
@@ -69,12 +73,18 @@ async function setup(format = "v0", hardware = false) {
       },
     };
     const calls = [];
-    function rpc(record = receipt, genesis = devnet) {
+    function rpc(record = receipt, genesis = network) {
       return async (url, init) => {
-        assert.equal(url, "https://api.devnet.solana.com");
+        assert.equal(
+          url,
+          network === mainnet
+            ? "https://api.mainnet.solana.com"
+            : "https://api.devnet.solana.com",
+        );
         assert.equal(init.redirect, "error");
         assert.equal(init.credentials, "omit");
         assert.equal(init.referrerPolicy, "no-referrer");
+        assert.equal(init.cache, "no-store");
         assert.equal(init.method, "POST");
         const { jsonrpc, id, method, params, ...extra } = JSON.parse(init.body);
         assert.equal(jsonrpc, "2.0");
@@ -97,6 +107,146 @@ async function setup(format = "v0", hardware = false) {
     worker.close();
   }
 }
+
+// No public RPC or user keys. All records are synthetic with a random
+// blockhash and a local quote double for the separate TDX verification layer.
+function mainnetOptions({ args }) {
+  return {
+    review: args.review,
+    verifyHardware: args.verifyHardware,
+    workerPin: args.workerPin,
+    expectedSignature: args.signature,
+    expectedChallenge: args.review.challenge,
+    maxFeeLamports: "5000",
+  };
+}
+
+for (const format of ["legacy", "v0"]) {
+  test(
+    format +
+      " mainnet verification is read-only and sends only the public ID and settings",
+    async (t) => {
+      const f = await setup(format, true, mainnet);
+      t.mock.method(globalThis, "fetch", f.rpc());
+      const options = mainnetOptions(f);
+      options.review = structuredClone(options.review);
+      const pending = verifyMainnetSettlement(options);
+      options.review.policy.recipient = "changed";
+      const result = await pending;
+      assert.ok(Object.isFrozen(result));
+      assert.deepEqual(result, {
+        kind: "sol-transfer",
+        network: "mainnet-beta",
+        sender: f.args.review.policy.sender,
+        recipient: f.args.review.policy.recipient,
+        lamports: "1000000",
+        signature: f.args.signature,
+        slot: 1234567,
+        fee: 5000,
+        hardwareVerified: true,
+      });
+      assert.deepEqual(f.calls, [
+        { method: "getGenesisHash", params: [] },
+        {
+          method: "getTransaction",
+          params: [
+            f.args.signature,
+            {
+              commitment: "finalized",
+              encoding: "base64",
+              maxSupportedTransactionVersion: 0,
+            },
+          ],
+        },
+      ]);
+    },
+  );
+}
+
+test("wrong chain, endpoint overrides, software reviews and tampering fail before mainnet lookup", async (t) => {
+  const net = t.mock.method(globalThis, "fetch", () =>
+    assert.fail("Unexpected RPC"),
+  );
+  const f = await setup("v0", true, mainnet);
+  const d = await setup("v0", true);
+  const options = mainnetOptions(f);
+  const software = mainnetOptions(await setup("legacy", false, mainnet));
+  for (const patch of [
+    { expectedSignature: undefined },
+    { expectedSignature: "1".repeat(64) },
+    { expectedSignature: d.args.signature },
+    { expectedChallenge: d.args.review.challenge },
+    { verifyHardware: undefined },
+    { verifyHardware: () => false },
+    { workerPin: "0".repeat(64) },
+    { review: { ...options.review, opening: "0".repeat(64) } },
+    { maxFeeLamports: 5000 },
+    { endpoint: "https://example.invalid" },
+    { fetch: net },
+    { ...software, verifyHardware: () => true },
+    mainnetOptions(d),
+    {
+      ...mainnetOptions(d),
+      review: {
+        ...d.args.review,
+        policy: { ...d.args.review.policy, genesisHash: mainnet },
+      },
+    },
+  ])
+    await assert.rejects(verifyMainnetSettlement({ ...options, ...patch }));
+  await assert.rejects(verifyDevnetSettlement(f.args), /devnet review/);
+  assert.equal(net.mock.callCount(), 0);
+  assert.deepEqual(f.calls, []);
+});
+
+test("unexpected genesis, redirects and malformed RPC responses do not disclose the mainnet signature", async (t) => {
+  const f = await setup("v0", true, mainnet);
+  const net = t.mock.method(globalThis, "fetch", f.rpc(undefined, devnet));
+  const options = mainnetOptions(f);
+  await assert.rejects(
+    verifyMainnetSettlement(options),
+    /Wrong Solana network/,
+  );
+  assert.deepEqual(f.calls, [{ method: "getGenesisHash", params: [] }]);
+  for (const response of [
+    Response.redirect("https://example.invalid"),
+    new Response("x".repeat(33000)),
+    new Response("<html>"),
+    Response.json({ jsonrpc: "2.0", id: "wrong", result: mainnet }),
+  ]) {
+    net.mock.mockImplementation(async () => response);
+    await assert.rejects(verifyMainnetSettlement(options), /RPC record/);
+  }
+  assert.equal(net.mock.callCount(), 5);
+});
+
+test("mainnet requires exact signed bytes, successful execution and the approved fee", async (t) => {
+  const f = await setup("legacy", true, mainnet);
+  const options = mainnetOptions(f);
+  const net = t.mock.method(globalThis, "fetch", f.rpc(null));
+  await assert.rejects(verifyMainnetSettlement(options), {
+    code: "QAVVI_NOT_FINALIZED",
+  });
+  net.mock.mockImplementation(f.rpc());
+  await assert.rejects(
+    verifyMainnetSettlement({ ...options, maxFeeLamports: "4999" }),
+    /fee exceeds/,
+  );
+  for (const edit of [
+    (x) => (x.transaction[0] = x.transaction[0].slice(4)),
+    (x) => (x.version = 0),
+    (x) => (x.meta.loadedAddresses = { writable: ["extra"], readonly: [] }),
+    (x) => (x.meta.err = "failed"),
+    (x) => (x.meta.status = { Err: "failed" }),
+    (x) => x.meta.postBalances[1]++,
+    (x) => (x.meta = null),
+  ]) {
+    const record = structuredClone(f.receipt);
+    edit(record);
+    net.mock.mockImplementation(f.rpc(record));
+    await assert.rejects(verifyMainnetSettlement(options));
+  }
+});
 
 for (const format of ["legacy", "v0"]) {
   test(

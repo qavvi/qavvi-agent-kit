@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+
+- Preview a direct devnet swap from public pool reserves without a wallet, using the SDK or the local MCP bridge.
+- Verify existing mainnet settlement in read-only mode with a pinned hardware review and a wallet signature. No mainnet signing or submission is included.
+
 ## 0.13.0
 
 - Quote direct Raydium CPMM swaps from devnet reserves and recheck the minimum before signing.

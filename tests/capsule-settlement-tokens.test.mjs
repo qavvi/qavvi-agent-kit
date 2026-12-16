@@ -15,9 +15,11 @@ import { createSolanaReview } from "qavvi-agent-kit/solana/review";
 import {
   verifyDevnetSettlement,
   verifyDevnetSwapSettlement,
+  verifyMainnetSettlement,
 } from "qavvi-agent-kit/solana/settlement";
 
 const genesisHash = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+const mainnetGenesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 const tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const wrapped = "So11111111111111111111111111111111111111112";
 const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -55,6 +57,7 @@ async function fixture({
   hardware = false,
   walletPolicy = false,
   plainMints = false,
+  mainnet = false,
   out = 15000n,
 } = {}) {
   const seed = randomBytes(32);
@@ -88,6 +91,13 @@ async function fixture({
         decimals: reverse ? 9 : 6,
         maxAmount: "18446744073709551615",
       };
+  if (mainnet) {
+    policy.genesisHash = mainnetGenesis;
+    if (swap) {
+      policy.ammConfig = "BgxH5ifebqHDuiADWKhLjXGP5hWZeZLoCdmeWJLkRqLP";
+      policy.pool = "47hq28mcL7q5GhBg7epyGF2dnuJd4MKFt8QhT7CzYUp4";
+    }
+  }
   const base = { ...policy, format, recentBlockhash: randomKey() };
   const message = swap
     ? createSwapMessage({
@@ -302,7 +312,116 @@ async function fixture({
       ...options,
     });
   const verifySwap = (response, options) => verify(response, options, true);
-  return { verify, verifySwap, record, calls, tx, signature, policy, review };
+  const verifyMainnet = () =>
+    verifyMainnetSettlement({
+      review,
+      workerPin,
+      verifyHardware,
+      expectedSignature: signature,
+      expectedChallenge: input.challenge,
+      maxFeeLamports: "5000",
+    });
+  return {
+    verify,
+    verifySwap,
+    verifyMainnet,
+    record,
+    calls,
+    tx,
+    signature,
+    policy,
+    review,
+  };
+}
+
+for (const swap of [false, true]) {
+  test(
+    (swap ? "Raydium swap" : "SPL transfer") +
+      " verifies mainnet token balances and transfer authorities offline",
+    async (t) => {
+      let fixtureData;
+      let record;
+      const net = t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(url, "https://api.mainnet.solana.com");
+        const { method, id, params } = JSON.parse(init.body);
+        assert.ok(method === "getGenesisHash" || method === "getTransaction");
+        assert.deepEqual(
+          params,
+          method === "getGenesisHash"
+            ? []
+            : [
+                fixtureData.signature,
+                {
+                  commitment: "finalized",
+                  encoding: "base64",
+                  maxSupportedTransactionVersion: 0,
+                },
+              ],
+        );
+        return Response.json({
+          id,
+          jsonrpc: "2.0",
+          result: method === "getGenesisHash" ? mainnetGenesis : record,
+        });
+      });
+      for (const format of ["v0", "legacy"]) {
+        fixtureData = await fixture({
+          mainnet: true,
+          swap,
+          format,
+          hardware: true,
+          walletPolicy: true,
+          reorder: true,
+          reverse: format === "legacy",
+        });
+        record = fixtureData.record;
+        const verified = await fixtureData.verifyMainnet();
+        assert.equal(verified.network, "mainnet-beta");
+        assert.equal(verified.hardwareVerified, true);
+        assert.equal(verified.kind, fixtureData.tx.kind);
+        assert.equal(verified.signature, fixtureData.signature);
+        assert.equal(verified.source, fixtureData.tx.source);
+        assert.equal(verified.destination, fixtureData.tx.destination);
+        if (swap) {
+          assert.equal(verified.amountIn, fixtureData.tx.amountIn);
+          assert.equal(verified.amountOut, "15000");
+          assert.equal(verified.minimumAmountOut, "12000");
+        } else assert.equal(verified.amount, fixtureData.tx.amount);
+        const before = net.mock.callCount();
+        await assert.rejects(fixtureData.verify(), /devnet review/);
+        assert.equal(net.mock.callCount(), before);
+        assert.deepEqual(fixtureData.calls, []);
+        const changes = [
+          (m) => (m.postTokenBalances[0].uiTokenAmount.amount = "1"),
+          (m) => (m.preTokenBalances[1].owner = randomKey()),
+          (m) => (m.postTokenBalances[0].mint = randomKey()),
+          (m) => m.preTokenBalances.pop(),
+          (m) => m.fee++,
+        ];
+        if (swap)
+          changes.push(
+            (m) => m.innerInstructions[0].instructions.pop(),
+            (m) => (m.innerInstructions[0].instructions[0].accounts[0] = 0),
+            (m) => (m.postTokenBalances[1].uiTokenAmount.amount = "0"),
+          );
+        for (const edit of changes) {
+          record = structuredClone(fixtureData.record);
+          edit(record.meta);
+          await assert.rejects(fixtureData.verifyMainnet());
+        }
+      }
+      if (swap) {
+        fixtureData = await fixture({
+          mainnet: true,
+          swap,
+          hardware: true,
+          out: 11999n,
+        });
+        record = fixtureData.record;
+        await assert.rejects(fixtureData.verifyMainnet(), /output floor/);
+      }
+    },
+  );
 }
 
 const walletSwap = {

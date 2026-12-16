@@ -52,12 +52,34 @@ export interface SettledRaydiumSwap extends SettlementRecord {
   readonly amountOut: string;
 }
 
+type Settlement<P extends TransactionPolicy> = P extends SwapPolicy
+  ? SettledRaydiumSwap
+  : P extends TokenPolicy
+    ? SettledTokenTransfer
+    : SettledSolTransfer;
+
 export type DevnetSettlement<P extends TransactionPolicy = TransactionPolicy> =
-  P extends SwapPolicy
-    ? SettledRaydiumSwap
-    : P extends TokenPolicy
-      ? SettledTokenTransfer
-      : SettledSolTransfer;
+  Settlement<P>;
+
+export type MainnetSettlement<P extends TransactionPolicy = TransactionPolicy> =
+  Settlement<P> & {
+    readonly network: "mainnet-beta";
+    readonly hardwareVerified: true;
+  };
+
+/**
+ * Read-only mainnet verification using the fixed Solana public RPC.
+ * Requires a trusted TDX verifier and the wallet's independent signature.
+ * Never requests a signature or broadcasts a transaction.
+ */
+export function verifyMainnetSettlement<P extends TransactionPolicy>(options: {
+  readonly review: PrivateSolanaReview<P>;
+  readonly workerPin: string;
+  readonly verifyHardware: HardwareVerifier;
+  readonly expectedSignature: string;
+  readonly expectedChallenge?: string;
+  readonly maxFeeLamports?: string;
+}): Promise<MainnetSettlement<P>>;
 
 /**
  * Verify a SOL or classic SPL transfer or direct Raydium CPMM swap on devnet.

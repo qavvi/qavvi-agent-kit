@@ -7,7 +7,7 @@ import {
   readAccounts,
   TOKEN_PROGRAM_ID,
 } from "./token.js";
-import { address, amount, findPda } from "./wire.js";
+import { address, amount, findPda, pda } from "./wire.js";
 
 const ppm = 1_000_000n;
 const maxAgeMs = 50_000;
@@ -158,6 +158,83 @@ async function price(connection, swap, rate, includeTrader) {
   return { slot, fee, output };
 }
 
+// Shared unsigned price calculation. Only these seven public pool accounts
+// are read. No trader account, blockhash or unsigned transaction is needed.
+async function poolPrice(connection, terms, amountIn, slippageBps, feeRatePpm) {
+  const expiresAt = Date.now() + maxAgeMs;
+  check(
+    Number.isInteger(slippageBps) && slippageBps >= 0 && slippageBps <= 500,
+    "Use 0 to 500 basis points of slippage.",
+  );
+  check(
+    Number.isInteger(feeRatePpm) && feeRatePpm >= 0 && feeRatePpm < 1_000_000,
+    "Invalid Raydium fee rate.",
+  );
+  amount(amountIn);
+  const program = "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb";
+  const derive = (name, ...keys) =>
+    pda([seed(name), ...keys.map((key) => bs58.decode(address(key)))], program);
+  const { pool, inputMint, outputMint } = terms;
+  const route = {
+    ...terms,
+    amountIn,
+    program,
+    authority: derive("vault_and_lp_mint_auth_seed"),
+    observation: derive("observation", pool),
+    inputVault: derive("pool_vault", pool, inputMint),
+    outputVault: derive("pool_vault", pool, outputMint),
+  };
+  await devnet(connection);
+  const { slot, fee, output } = await price(
+    connection,
+    route,
+    feeRatePpm,
+    false,
+  );
+  check(Date.now() < expiresAt, "Pool quote expired. Request a new quote.");
+  // Round the minimum up so a small trade never exceeds the chosen slippage.
+  return {
+    slot,
+    amountIn,
+    slippageBps,
+    expiresAt,
+    expectedAmountOut: output.toString(),
+    minimumAmountOut: (
+      output -
+      (output * BigInt(slippageBps)) / 10_000n
+    ).toString(),
+    feeAmount: fee.toString(),
+    feeRatePpm,
+  };
+}
+
+// Fixed devnet market shared by the wallet-free preview and the MCP tool.
+// Never take mints, fees, program IDs or a pool from an assistant.
+export async function getDevnetPoolQuote({
+  connection,
+  direction,
+  amountIn,
+  slippageBps,
+}) {
+  check(
+    direction === "WSOL-USDC" || direction === "USDC-WSOL",
+    "Select a supported devnet pair.",
+  );
+  const wsol = "So11111111111111111111111111111111111111112";
+  const usdc = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+  const forward = direction === "WSOL-USDC";
+  const terms = {
+    pool: "GoZmddUBTdiyRoGZSfxwX8p5ZNoVhDo42YN996JdDwoi",
+    ammConfig: "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy",
+    inputMint: forward ? wsol : usdc,
+    outputMint: forward ? usdc : wsol,
+    inputDecimals: forward ? 9 : 6,
+    outputDecimals: forward ? 6 : 9,
+  };
+  const quote = await poolPrice(connection, terms, amountIn, slippageBps, 2500);
+  return Object.freeze({ direction, ...terms, ...quote });
+}
+
 export async function quoteDevnetSwap({
   connection,
   sender,
@@ -171,20 +248,7 @@ export async function quoteDevnetSwap({
   slippageBps,
   expectedFeeRatePpm = 2500,
 }) {
-  const expiresAt = Date.now() + maxAgeMs;
-  check(
-    Number.isInteger(slippageBps) && slippageBps >= 0 && slippageBps <= 500,
-    "Use 0 to 500 basis points of slippage.",
-  );
-  check(
-    Number.isInteger(expectedFeeRatePpm) &&
-      expectedFeeRatePpm >= 0 &&
-      expectedFeeRatePpm < 1_000_000,
-    "Invalid Raydium fee rate.",
-  );
-  // Derive the canonical program, vaults, oracle and ATAs through the same
-  // parser used by the measured worker. This local template uses no live
-  // blockhash and never goes to a wallet, RPC or reviewer.
+  // Validate the trader and canonical pool before contacting the RPC.
   const template = normalizeSwapPolicy({
     kind: "raydium-swap",
     genesisHash: genesis,
@@ -198,22 +262,14 @@ export async function quoteDevnetSwap({
     maxAmountIn: amountIn,
     minAmountOut: "1",
   });
-  const route = reviewSwap(
-    createSwapMessage({
-      ...template,
-      amountIn,
-      minimumAmountOut: "1",
-      recentBlockhash: genesis,
-    }),
-    template,
-  );
-  await devnet(connection);
-  const { slot, fee, output } = await price(
+  const estimate = await poolPrice(
     connection,
-    route,
+    template,
+    amountIn,
+    slippageBps,
     expectedFeeRatePpm,
-    false,
   );
+  const { slot, minimumAmountOut, expiresAt } = estimate;
   const result = await connection.getLatestBlockhashAndContext({
     commitment: "confirmed",
     minContextSlot: slot,
@@ -231,11 +287,6 @@ export async function quoteDevnetSwap({
   );
   const recentBlockhash = address(result.value.blockhash);
   check(recentBlockhash !== genesis, "Invalid swap blockhash.");
-  // Round the minimum up so a small trade never exceeds the chosen slippage.
-  const minimumAmountOut = (
-    output -
-    (output * BigInt(slippageBps)) / 10_000n
-  ).toString();
   const policy = normalizeSwapPolicy({
     ...template,
     minAmountOut: minimumAmountOut,
@@ -247,19 +298,12 @@ export async function quoteDevnetSwap({
     recentBlockhash,
   });
   const quote = Object.freeze({
+    ...estimate,
     policy,
     message,
     swap: reviewSwap(message, policy),
-    slot,
     blockSlot,
-    expectedAmountOut: output.toString(),
-    amountIn,
-    minimumAmountOut,
-    feeAmount: fee.toString(),
-    feeRatePpm: expectedFeeRatePpm,
-    slippageBps,
     lastValidBlockHeight: height,
-    expiresAt,
   });
   issued.add(quote);
   return quote;

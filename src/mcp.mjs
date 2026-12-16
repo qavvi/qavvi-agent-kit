@@ -6,10 +6,11 @@ import { createWorkflow } from './workflow.mjs';
 import { readFile } from 'node:fs/promises';
 import { createProtectedClient } from './protected-client.mjs';
 import { createTrustStore } from './trust-store.mjs';
+import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 
 export function createServer(client = createClient(), { protectedClient } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
-  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.13.0' });
+  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.14.0' });
   const wrap = fn => async args => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }; }
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
@@ -27,6 +28,10 @@ export function createServer(client = createClient(), { protectedClient } = {}) 
     description: 'Review price, network and recipient before calling a service. A quote is not payment authorization.',
     inputSchema: { serviceId: z.string().min(1) }, annotations: readOnly,
   }, wrap(({ serviceId }) => client.quote(serviceId)));
+  server.registerTool('quote_devnet_swap', {
+    description: 'Estimate a WSOL or USDC swap using the public Raydium test pool on Solana devnet. Ask before reading from api.devnet.solana.com, which sees the IP and public pool accounts. Amounts stay local to this tool. Test prices only. The estimate includes the pool fee and excludes network fees and rent. No wallet, transaction or settlement.',
+    inputSchema: devnetQuoteInput, annotations: readOnly,
+  }, wrap(devnetSwapQuote));
   server.registerTool('prepare_service_call', {
     description: 'Validate input and create a server-bound execution plan valid for up to five minutes. Show the user the input and quote for approval. This does not call the provider or authorize payment.',
     inputSchema: { serviceId: z.string().min(1), input: z.record(z.string(), z.unknown()), method: z.enum(['GET', 'POST']).optional() }, annotations: readOnly,

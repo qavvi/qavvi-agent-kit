@@ -1,6 +1,7 @@
 const endpoint = "https://api.devnet.solana.com";
 export const genesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
-const rpcError = "Could not verify the devnet RPC record.";
+export const mainnetGenesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const rpcError = "Could not verify the Solana RPC record.";
 
 function requireValue(ok, reason = rpcError) {
   if (!ok) throw Error(reason);
@@ -9,6 +10,22 @@ function requireValue(ok, reason = rpcError) {
 // Fixed devnet endpoint shared by the verifier and explicit devnet test command.
 // Do not relay RPC bodies, redirect to another service or retry a request.
 export async function devnetRpc(fetcher, method, params) {
+  return request(endpoint, fetcher, method, params);
+}
+
+// The mainnet reader is deliberately separate from the devnet command.
+// Only two fixed reads are available. No URL or method comes from the review.
+export async function mainnetSettlementRpc(method, params) {
+  requireValue(method === "getGenesisHash" || method === "getTransaction");
+  return request(
+    "https://api.mainnet.solana.com",
+    globalThis.fetch,
+    method,
+    params,
+  );
+}
+
+async function request(endpoint, fetcher, method, params) {
   const id = crypto.randomUUID();
   const signal = AbortSignal.timeout(10_000);
   const response = await fetcher(endpoint, {

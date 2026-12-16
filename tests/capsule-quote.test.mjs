@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { devnetSwapQuote } from "../src/devnet-swap-quote.mjs";
 import bs58 from "bs58";
 import {
+  getDevnetPoolQuote,
   quoteDevnetSwap,
   assertFreshDevnetQuote,
 } from "../src/capsules/quote.js";
@@ -277,4 +279,134 @@ test("expired, replaced or mutated quotes cannot be used at approval", async (t)
   quote.message[5] ^= 1;
   t.mock.method(Date, "now", () => quote.expiresAt);
   await assert.rejects(assertFreshDevnetQuote(quote, connection), /expired/);
+});
+
+test("public preview matches the trader quote in both directions without requesting a transaction", async () => {
+  for (const direction of ["WSOL-USDC", "USDC-WSOL"]) {
+    const { connection, calls } = rpc();
+    const preview = await getDevnetPoolQuote({
+      connection: {
+        getGenesisHash: connection.getGenesisHash,
+        getMultipleAccountsInfoAndContext:
+          connection.getMultipleAccountsInfoAndContext,
+      },
+      direction,
+      amountIn: params.amountIn,
+      slippageBps: params.slippageBps,
+    });
+    const trader = await quoteDevnetSwap({
+      ...params,
+      ...(direction === "USDC-WSOL"
+        ? {
+            inputMint: params.outputMint,
+            outputMint: params.inputMint,
+            inputDecimals: 6,
+            outputDecimals: 9,
+          }
+        : {}),
+      connection: rpc().connection,
+    });
+    for (const field of [
+      "expectedAmountOut",
+      "minimumAmountOut",
+      "amountIn",
+      "feeAmount",
+      "feeRatePpm",
+      "slippageBps",
+    ])
+      assert.equal(preview[field], trader[field]);
+    for (const field of [
+      "inputMint",
+      "outputMint",
+      "pool",
+      "ammConfig",
+      "inputDecimals",
+      "outputDecimals",
+    ])
+      assert.equal(preview[field], trader.policy[field]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].length, 7);
+    assert.equal(
+      calls[0].includes(source) || calls[0].includes(destination),
+      false,
+    );
+    assert.equal(
+      "message" in preview || "swap" in preview || "policy" in preview,
+      false,
+    );
+    await assert.rejects(
+      assertFreshDevnetQuote(preview, connection),
+      /Unknown/,
+    );
+  }
+});
+
+test("local MCP reads only the public pool, calculates integer quantities and labels test liquidity", async (t) => {
+  const { accounts } = rpc();
+  const reads = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const { method, params: args, id } = JSON.parse(options.body);
+    assert.equal(url, "https://api.devnet.solana.com");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    reads.push([method, args]);
+    const result =
+      method === "getGenesisHash"
+        ? genesis
+        : {
+            context: { slot: 100 },
+            value: args[0].map((key) => {
+              const row = accounts.get(key);
+              return { ...row, data: [row.data.toString("base64"), "base64"] };
+            }),
+          };
+    return Response.json({ jsonrpc: "2.0", id, result });
+  });
+  const quote = await devnetSwapQuote({
+    direction: "WSOL-USDC",
+    amountIn: "100000",
+    slippageBps: 50,
+    allowPublicRpc: true,
+  });
+  assert.deepEqual(reads, [
+    ["getGenesisHash", []],
+    [
+      "getMultipleAccounts",
+      [
+        [
+          params.pool,
+          params.ammConfig,
+          observation,
+          params.inputMint,
+          params.outputMint,
+          vault0,
+          vault1,
+        ],
+        { commitment: "confirmed", encoding: "base64" },
+      ],
+    ],
+  ]);
+  assert.equal(quote.testOnly, true);
+  assert.equal(quote.network, "solana:devnet");
+  assert.equal(quote.amountIn.display, "0.0001 WSOL");
+  assert.equal(quote.expectedAmountOut.raw, "199480");
+  assert.equal(quote.expectedAmountOut.display, "0.19948 USDC");
+  assert.equal(quote.minimumAmountOut.display, "0.198483 USDC");
+  assert.equal(quote.tradeFee.display, "0.00000025 WSOL");
+  assert.equal(quote.effectivePrice.display, "1994.8 USDC per WSOL");
+  assert.equal(quote.effectivePrice.truncated, false);
+  assert.match(quote.limits.join(" "), /Network fees/);
+  assert.match(quote.limits.join(" "), /settlement/);
+  const reverse = await devnetSwapQuote({
+    direction: "USDC-WSOL",
+    amountIn: "100001",
+    slippageBps: 50,
+    allowPublicRpc: true,
+  });
+  assert.equal(reverse.amountIn.display, "0.100001 USDC");
+  assert.equal(reverse.tradeFee.display, "0.000251 USDC");
+  assert.equal(reverse.minimumAmountOut.raw, "49623");
+  assert.equal(reverse.effectivePrice.truncated, true);
+  assert.equal(reverse.effectivePrice.numerator, "49872000000");
+  assert.equal(reverse.effectivePrice.denominator, "100001000000000");
 });

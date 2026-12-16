@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.13.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.13.0" />
+  <img src="https://img.shields.io/badge/version-0.14.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.14.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -46,7 +46,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 Install just the Solana SDK in your application. You can [check the archive checksum](docs/solana-capsules.sha256) against this release before installing.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.13.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.14.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 
@@ -208,10 +208,11 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 
 [Runnable discovery and quote examples](examples/README.md)
 
-## Six tools, one local bridge
+## Seven tools, one local bridge
 
 | Tool | What your agent can do |
 | --- | --- |
+| `quote_devnet_swap` | Preview a direct Raydium swap on Solana devnet without a wallet |
 | `search_services` | Find services in the Qavvi catalogue |
 | `inspect_service` | Review a service's details before using it |
 | `quote_service` | Request pricing and payment requirements |
@@ -219,7 +220,7 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | `execute_service_call` | Execute an approved plan once after rechecking its quote |
 | `cancel_service_call` | Revoke a pending approval at the gateway |
 
-The CLI also supports provider configuration publishing and updates, plus local **ML-DSA-65 manifest signing and verification**. These are separate from the six MCP tools.
+The CLI also supports provider configuration publishing and updates, plus local **ML-DSA-65 manifest signing and verification**. These are separate from the seven MCP tools.
 
 Use the [reviewed-call workflow](docs/reviewed-calls.md) to validate and approve requests before execution. It is available through MCP and the JavaScript API.
 
