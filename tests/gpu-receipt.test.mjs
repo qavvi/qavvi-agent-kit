@@ -160,6 +160,7 @@ test("receipt verification cannot mix historical and current reports", () => {
   const shared = record("2a32dbac2c707575156e8e50859d71f963c9e3acea8665769efdea957a620fbc");
   const glm = record("d96c4dcc75d050108654bea9204b985a442e948aabd50d6aee0c9b496556f983");
   const updatedShared = record("62847e518b4282f3618da889416ecf395bbf5cd6f66c31803707b6d61a5ee2b5");
+  const latestShared = record("7e78fb94e485787e456f1213c12ef99e090a5d7996032677e9a57a76294e8217");
   const updatedGlm = record("a6b45d97b4c003b40a592d01dc992685ca7ea44b4ec0181aeb076e9e4c820be4");
   const unchanged = record("93debb066dc1aac3cc48187a9cff25a31662cc0f8c58b2485b969c20b2aa340a");
   assert.equal(receiptGeneration([oldShared, oldGlm]), "legacy");
@@ -167,8 +168,11 @@ test("receipt verification cannot mix historical and current reports", () => {
   assert.equal(receiptGeneration([earlyShared, unchanged]), "before-restart");
   assert.equal(receiptGeneration([shared, glm]), "morning");
   assert.equal(receiptGeneration([shared, unchanged]), "morning");
-  assert.equal(receiptGeneration([updatedShared, updatedGlm]), "current");
-  assert.equal(receiptGeneration([updatedShared, unchanged]), "current");
+  assert.equal(receiptGeneration([updatedShared, updatedGlm]), "before-qwen-restart");
+  assert.equal(receiptGeneration([updatedShared, unchanged]), "before-qwen-restart");
+  assert.equal(receiptGeneration([latestShared, updatedGlm]), "current");
+  assert.equal(receiptGeneration([latestShared, unchanged]), "current");
+  assert.throws(() => receiptGeneration([latestShared, glm]));
   assert.throws(() => receiptGeneration([updatedShared, glm]));
   assert.throws(() => receiptGeneration([shared, updatedGlm]));
   for (const set of [[], [oldShared, glm], [earlyShared, glm], [shared, earlyGlm], [oldShared, earlyGlm]]) {
@@ -180,14 +184,14 @@ test("current workers require the complete measured log, exact OS and current ma
   const morning = JSON.parse(await readFile(new URL("./fixtures/near-dec16-actions.json", import.meta.url), "utf8"));
   const update = JSON.parse(await readFile(new URL("./fixtures/near-dec16-update.json", import.meta.url), "utf8"));
   const actions = {
-    shared: [...morning.shared, ...update.shared],
+    shared: [...morning.shared, ...update.shared, ...update.qwenRestart],
     glm: [...morning.glm, ...update.glm],
     qwen38: morning.qwen38,
   };
   const { runtimeMeasurements: shared } = JSON.parse(await readFile(new URL("./fixtures/near-actions.json", import.meta.url), "utf8"));
   const glm = { ...shared, composeHash: "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b" };
   let now = Date.parse("2026-12-16T07:35:00Z");
-  const sharedExpiry = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+  const sharedExpiry = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
   t.mock.method(Date, "now", () => now);
   for (const [measurements, log, id, expire] of [
     [shared, actions.shared, model, sharedExpiry],
@@ -206,6 +210,14 @@ test("current workers require the complete measured log, exact OS and current ma
     });
     const verify = (actions, manager) => checkPins(report(actions, manager), "model", id);
     now = Date.parse("2026-12-16T07:35:00Z");
+    if (log === actions.shared) {
+      now = Date.parse("2026-12-16T22:16:00Z");
+      const previous = [...morning.shared, ...update.shared];
+      await checkReceiptPins(report(previous), id, "before-qwen-restart");
+      await assert.rejects(checkReceiptPins(report(log), id, "before-qwen-restart"));
+      await assert.rejects(verify(previous));
+      await assert.rejects(verify([...previous, update.qwenRestart[0]]));
+    }
     if (log === actions.shared || log === actions.glm) {
       const previous = log === actions.shared ? morning.shared : morning.glm;
       await checkReceiptPins(report(previous), id, "morning");

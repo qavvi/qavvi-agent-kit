@@ -832,5 +832,29 @@
       "action": "docker_restart",
       "container": "proxy-dsv41-abliterated"
     }
+  ],
+  "qwenRestart": [
+    {
+      "timestamp": "2026-12-16T22:09:41.686518479+00:00",
+      "action": "compose_stage",
+      "tag": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "commit": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "9bfdebbea22bd3536b0a4998174a872957f69166501f0b0d2623b877c6506af6",
+      "services": [
+        "model-vllm-qwen3vl-30b-a3b-fp8-tp1"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T22:12:22.498352362+00:00",
+      "action": "compose_up",
+      "tag": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "commit": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "9bfdebbea22bd3536b0a4998174a872957f69166501f0b0d2623b877c6506af6",
+      "services": [
+        "model-vllm-qwen3vl-30b-a3b-fp8-tp1"
+      ]
+    }
   ]
 }

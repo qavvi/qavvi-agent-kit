@@ -166,7 +166,7 @@ const morningWorkers = new Map([
 // December 16 at 22:00 UTC. The manager changed two logs. The Qwen 3.8
 // worker did not change. Pin each exact log and each future seven-day
 // expiration of a superseded action. Never normalize the log at runtime.
-const workers = new Map([
+const beforeQwenRestart = new Map([
   [qwen38Deployment, morningWorkers.get(qwen38Deployment)],
   [qwenDeployment, new Map([
     ["62847e518b4282f3618da889416ecf395bbf5cd6f66c31803707b6d61a5ee2b5", Date.parse("2026-12-16T20:08:23Z")],
@@ -223,6 +223,29 @@ const workers = new Map([
     ["a65a238666c47ffb242a0f550a0af1195d5e8deed904bbdee36555819a9cc9d3", Date.parse("2026-12-23T02:37:22Z")],
     ["ce3fc2271465e52f126f841c0be1b97eb76e1a19741ac2e0aa00bac354b3594f", Date.parse("2026-12-23T03:26:34Z")],
     ["665518d5c458aebdfa4c3a741d40beacf04c1b7f9931e3ae3c852df5b1bd97ad", Date.parse("2026-12-23T03:32:48Z")],
+  ])],
+]);
+
+// NEAR restarted Qwen3 VL on the shared worker at 22:12 UTC. Keep the
+// earlier log for saved receipts only. The other workers did not change.
+const workers = new Map([
+  ...beforeQwenRestart,
+  [qwenDeployment, new Map([
+    ["7e78fb94e485787e456f1213c12ef99e090a5d7996032677e9a57a76294e8217", Date.parse("2026-12-16T22:12:23Z")],
+    ["45d06805f98543656748a5f57c9523f78efe8a4b1506ad8a7258275a54eee585", Date.parse("2026-12-22T17:31:52Z")],
+    ["705bc8ccde0782eaa87c9d3b2c86420a2464242d48601543a2df4fbe1f6fea70", Date.parse("2026-12-23T06:22:12Z")],
+    ["a2db87db17515605f24e1a7fb55e472970ecaa4637c57ea16067161584a86cee", Date.parse("2026-12-23T06:29:33Z")],
+    ["d2dd8046452c9d641308ecc9fa0529dc8649b0e8b1db589217af386fa11c504a", Date.parse("2026-12-23T06:31:21Z")],
+    ["d6800dab642dbba89dd9e310f85d1f321bc66d85bb985fe01393a92815a5e159", Date.parse("2026-12-23T06:40:31Z")],
+    ["2e1cd03cf7d2f05c0bfe43be2fea161efe1d6ea25730d0379865350f2a676368", Date.parse("2026-12-23T06:42:24Z")],
+    ["2a48a7cfb60e5c40cd552a6223adfe9fb397e0c8efadb5334de3c558bc9265d5", Date.parse("2026-12-23T06:44:06Z")],
+    ["b20de7f7faf68e28ba0a7e9ca9effc546eb457b65d52bd97fcf41009b47e716d", Date.parse("2026-12-23T07:04:26Z")],
+    ["1a75cb917de266c2de244fbc5a1ce6885dc14bb71e98778e7a0367942f5a402e", Date.parse("2026-12-23T07:10:31Z")],
+    ["cd8bc3a5cd5183c4a6cc2ee5e79ab5ef8d7bf89aaaad4d4ad9194dccb97e1131", Date.parse("2026-12-23T07:18:02Z")],
+    ["fd4ff3a75f0fdd4077db84a8811a58a8db48c59e9843a6ab6e758aa7c09b4907", Date.parse("2026-12-23T07:21:17Z")],
+    ["2de92310061c59f7609a9763cafed67cd6d216caa0941cc84e18d2aa103f4f67", Date.parse("2026-12-23T20:08:07Z")],
+    ["f6c1ee681c318e227b398102a4c1def4bf76fc53e2ccb1868b51558911c46bf3", Date.parse("2026-12-23T20:08:23Z")],
+    ["a192eee7ddb0555e8a96234456c5f1b0cf449f3194c6a518969fa7973a2aed4d", Date.parse("2026-12-23T22:09:42Z")],
   ])],
 ]);
 
@@ -368,6 +391,7 @@ function requireWorkers(models, expected) {
 // recompute it from the full log before any report can be trusted.
 const receiptPolicies = new Map([
   ["current", workers],
+  ["before-qwen-restart", beforeQwenRestart],
   ["morning", morningWorkers],
   ["before-restart", beforeRestart],
   ["legacy", archivedWorkers],

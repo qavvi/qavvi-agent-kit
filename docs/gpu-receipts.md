@@ -50,6 +50,12 @@ Full verification checks each worker’s Intel TDX report, the claimed signing k
 
 The report includes the worker key, an attestation nonce, measurement logs, deployment configuration and action history. Sharing the file can reveal which model was used and link repeated copies of the receipt or evidence. The original browser provided a fresh challenge. Rechecking a stored challenge proves consistency with the saved evidence and cannot establish current worker liveness or when the exchange occurred. No receipt independently establishes the model weights, response accuracy, data deletion, or post-quantum protection.
 
+### Shared worker update, December 16, 2026 at 22:16 UTC
+
+The shared worker staged and started the Qwen3 VL service at 22:09 and 22:12 UTC. The [two additional events](../tests/fixtures/near-dec16-update.json) reference the [same reviewed manifest](https://github.com/nearai/cvm-compose-files/blob/955b371a192d46352909002d64f8c75ea3be28c5/prod/pack-small-models.yaml) with SHA-256 `9bfdebbea22bd3536b0a4998174a872957f69166501f0b0d2623b877c6506af6`. Public challenges for GLM, Qwen 3.6 and Qwen 3.8 verified the new 20-event log with digest `7e78fb94e485787e456f1213c12ef99e090a5d7996032677e9a57a76294e8217`. Each model still requires its own fresh hardware check before use.
+
+The [manager’s retention rules](https://github.com/nearai/compose-manager/blob/77abaec8bd6822462714855e1a39c33bf0ff542d/src/main.rs#L1175-L1248) allow events 6 through 19 to expire in order after seven days. The earlier 18-event log is accepted only for stored receipts. Other workers retain their existing pins.
+
 ### Deployment review, December 16, 2026 at 22:03 UTC
 
 Fresh public challenges verified Intel TDX and NVIDIA evidence for all five models. All three DeepSeek workers presented the Ed25519 public key `236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c`. A research variant uses the same deployments with a different key. The client rejects that key. A hardware challenge runs without a prompt and makes no inference request.
