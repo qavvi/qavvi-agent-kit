@@ -1,14 +1,17 @@
 import { gpuId, isGpuModel } from "../../shared/gpu-models.js";
+import { isLocal } from "../assistant/local-models.js";
 export { gpuId };
 export const confidentialQuery = "?route=confidential";
 
 export function confidentialChoice(search) {
   const query = new URLSearchParams(search);
+  const model = query.get("model") ?? "";
   // Only an explicit, recognized alternative can move a new chat off the GPU.
   const alternative =
     !query.has("route") &&
+    !query.has("gpu") &&
     query.getAll("model").length === 1 &&
-    ["general", "coder", "nemotron", "flint"].includes(query.get("model"));
+    (isLocal(model) || ["nemotron", "flint"].includes(model));
   if (
     query.getAll("route").length === 1 &&
     query.get("route") === "confidential" &&

@@ -32,11 +32,18 @@ async function setup(t) {
   const app = Buffer.from("<!doctype html><script>throw Error()</script>\r\n");
   const general = Buffer.alloc(2 * 256 * 1024 + 71, 0x9a);
   const coder = Buffer.alloc(general.length, 0x24);
-  const pins = { app: pin(app), general: pin(general), coder: pin(coder) };
+  const extra = Buffer.alloc(general.length, 0x76);
+  const pins = {
+    app: pin(app),
+    general: pin(general),
+    coder: pin(coder),
+    small135: pin(extra),
+  };
   await writeFile(join(dir, "src", "offline-pins.json"), JSON.stringify(pins));
   await writeFile(join(downloads, "app.html"), app);
   await writeFile(join(downloads, "general.gguf"), general);
   await writeFile(join(downloads, "coder.gguf"), coder);
+  await writeFile(join(downloads, "renamed.gguf"), extra);
   const run = (...args) =>
     spawnSync(process.execPath, [cli, ...args], {
       cwd: downloads,
@@ -53,12 +60,81 @@ test("The kit ships explicit app and model pins, without requiring package insta
       "utf8",
     ),
   );
-  assert.deepEqual(Object.keys(pins).sort(), ["app", "coder", "general"]);
+  for (const required of ["app", "coder", "general"])
+    assert.ok(Object.hasOwn(pins, required));
+  for (const id of Object.keys(pins))
+    assert.match(id, /^[a-z][a-z0-9-]{0,63}$/);
   for (const { bytes, sha256 } of Object.values(pins)) {
     assert.ok(Number.isSafeInteger(bytes) && bytes > 0);
     assert.match(sha256, /^[0-9a-f]{64}$/);
   }
-  assert.equal(new Set(Object.values(pins).map((p) => p.sha256)).size, 3);
+  assert.equal(
+    new Set(Object.values(pins).map((p) => p.sha256)).size,
+    Object.keys(pins).length,
+  );
+});
+
+test("Every pinned GGUF matches the published offline model registry", async () => {
+  const { localModels } = await import(
+    "../review/src/assistant/local-models.js"
+  );
+  const { app, ...pins } = JSON.parse(
+    await readFile(
+      new URL("../src/offline-pins.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.ok(app);
+  const expected = Object.fromEntries(
+    Object.entries(localModels).map(([id, { bytes, digest }]) => [
+      id,
+      { bytes, sha256: digest },
+    ]),
+  );
+  assert.deepEqual(pins, expected);
+});
+
+test("Select a pinned model by ID without trusting a filename or adjacent manifest", async (t) => {
+  const { run, pins, downloads } = await setup(t);
+  for (const args of [
+    ["--model", "small135", "renamed.gguf", "app.html"],
+    ["app.html", "--model", "small135", "renamed.gguf"],
+  ]) {
+    const checked = run(...args);
+    assert.equal(checked.status, 0);
+    assert.ok(
+      checked.stdout.includes("small135 SHA-256 " + pins.small135.sha256),
+    );
+    assert.ok(checked.stdout.includes(pins.app.sha256));
+    assert.equal(checked.stderr, "");
+  }
+  assert.equal(run("--model", "general", "general.gguf", "app.html").status, 0);
+  await writeFile(
+    join(downloads, "offline-pins.json"),
+    JSON.stringify({ small135: pins.general, unknown: pins.general }),
+  );
+  const swapped = run("--model", "small135", "general.gguf", "app.html");
+  assert.equal(swapped.status, 1);
+  assert.equal(swapped.stdout, "");
+  for (const id of [
+    "app",
+    "unknown",
+    "__proto__",
+    "constructor",
+    "toString",
+    "../general",
+  ]) {
+    const invalid = run("--model", id, "app.html", "app.html");
+    assert.equal(invalid.status, 2);
+    assert.equal(invalid.stdout, "");
+  }
+  if (process.platform !== "win32") {
+    await symlink("renamed.gguf", join(downloads, "alias.gguf"));
+    assert.equal(
+      run("--model", "small135", "alias.gguf", "app.html").status,
+      1,
+    );
+  }
 });
 
 test("A renamed exact app and each selected binary pass, without interpreting the files", async (t) => {
@@ -111,6 +187,17 @@ test("Invalid options, duplicate inputs, missing files, directories and links ca
     ["app.html", "--sha256", "00".repeat(32)],
     ["app.html", "--general", "general.gguf", "--general", "general.gguf"],
     ["app.html", "--coder", "coder.gguf", "--general", "general.gguf"],
+    ["app.html", "--model", "small135"],
+    ["app.html", "renamed.gguf", "--model", "small135"],
+    [
+      "app.html",
+      "--model",
+      "small135",
+      "renamed.gguf",
+      "--coder",
+      "coder.gguf",
+    ],
+    ["app.html", "--model", "small135", "renamed.gguf", "--model", "general"],
   ])
     assert.equal(run(...args).status, 2);
   const missing = run("private-filename.html");

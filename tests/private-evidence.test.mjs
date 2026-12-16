@@ -31,6 +31,7 @@ test("published SHA-256 digests match all reference sources", async () => {
     "src/sealed/client.js", "src/relay/chat.mjs", "src/relay/confidential.mjs", "src/relay/wire.mjs", "src/confidential.mjs",
     "review/src/confidential/managed.ts", "review/src/confidential/pins.js",
     "review/src/confidential/receipt.js", "review/src/confidential/route.js",
+    "review/src/assistant/local-models.js", "review/src/assistant/device-extras.js",
     "review/shared/gpu-models.js", "review/shared/gpu-image.js", "cli/verify-gpu-receipt.mjs",
   ];
   const expected = await Promise.all(files.map(async (file) =>

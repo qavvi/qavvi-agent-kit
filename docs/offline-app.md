@@ -21,7 +21,15 @@ The [verifier](../cli/verify-offline.mjs) uses only Node built-ins. It checks th
 
 ## Include a model
 
-Choose the command for the model you downloaded. Rename the path if needed. The expected digest comes from the kit regardless of filename.
+Use `--model ID MODEL.gguf` with the model ID from the [pinned catalog](../src/offline-pins.json). The [local model list](../review/src/assistant/local-models.js) and [additional downloads](../review/src/assistant/device-extras.js) map those IDs to names and filenames. The `app` entry always identifies the offline HTML. It cannot be selected as a model.
+
+For example, to check the SmolLM2 135M file and the app together, run
+
+```sh
+node cli/verify-offline.mjs --model smol135 ~/Downloads/SmolLM2-135M-Instruct-Q4_K_M.gguf ~/Downloads/Qavvi-Offline.html
+```
+
+The original `--general` and `--coder` shortcuts still work. Use one model per check. Rename the path if needed. The expected digest comes from the kit regardless of filename.
 
 ```sh
 node cli/verify-offline.mjs --general ~/Downloads/Qwen3-0.6B-Q4_K_M.gguf ~/Downloads/Qavvi-Offline.html
