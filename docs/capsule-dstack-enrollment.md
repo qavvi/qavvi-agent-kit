@@ -36,7 +36,7 @@ ports = [{port = 8787}]
 TOML
 (
 cd "$release/launcher" || exit 1
-phala deploy --name qavvi-capsules --compose "$release/compose.yml" \
+phala deploy --name qavvi-capsules --runner docker-compose --gateway --compose "$release/compose.yml" \
   --confirm-close 8090 --platform dstack-tdx \
   --instance-type tdx.small --disk-size 20G --fs zfs --image dstack-0.6.7 \
   --kms phala --secure-time --no-dev-os --no-pre-launch-script \
@@ -46,7 +46,12 @@ phala deploy --name qavvi-capsules --compose "$release/compose.yml" \
 
 The [port policy](https://docs.phala.com/phala-cloud/networking/gateway-port-policy) keeps SSH and the guest agent off the gateway. This also disables dashboard access to guest logs and guest attestation. Use the authenticated enrollment endpoint for evidence.
 
-Create `$release/launch.json` from the authenticated **deployment record**, independent of the guest. Check the TLS origin against the operator's project before sending the bearer. Use the gateway for this instance on port 8787, with no path or trailing slash. The app and instance IDs are distinct. Strip any ID prefix. Use the SHA-256 of the exact raw [app compose](https://docs.phala.com/api-reference/cvms/get-raw-compose-file), which wraps Docker Compose and launch settings. The local YAML has its own digest. The example assumes app epoch 0. Confirm that number for your deployment.
+Create `$release/launch.json` from the authenticated [deployment record](https://docs.phala.com/api-reference/cvms/get-cvm-details), independent of the guest. Wait for the instance to finish starting. Keep the full response private because it can include credentials for logs.
+
+* Select the instance-specific HTTPS origin for port 8787 from `endpoints[].instance`. Verify the hostname against the workspace and gateway domain before sending the bearer. Omit the path and trailing slash.
+* Copy `app_id` and `instance_id` into their respective fields and strip any ID prefix. Keep the VM UUID separate for administrative commands.
+* Use `compose_hash` for the SHA-256 of the exact raw [app compose](https://docs.phala.com/api-reference/cvms/get-raw-compose-file), which wraps Docker Compose and launch settings. The local YAML has its own digest. Reformatting the JSON or adding a terminal newline also changes the digest.
+* Confirm the app epoch independently. The example assumes epoch 0 for a fresh app. The KMS root epoch is a separate value.
 
 ```json
 {
@@ -74,7 +79,7 @@ The [Dstack WASM verifier](https://github.com/Dstack-TEE/dstack/tree/next/sdk/ve
 
 ## 4. Boot review mode and pin the signing identity
 
-Replace the encrypted values on the **same** instance. Keep the exact original Docker Compose, app ID, instance ID, environment names, order and all launch settings unchanged. A new measurement requires a new enrollment. Set `CVM_ID` to the original authenticated deployment ID before the update.
+Replace the encrypted values on the **same** instance. Keep the exact original Docker Compose, app ID, instance ID, environment names, order and all launch settings unchanged. A new measurement requires a new enrollment. Set `CVM_ID` to the original authenticated deployment ID before the update. Use `phala envs update` for this step. A second `phala deploy` can pick up a different Compose file from the working directory.
 
 ```sh
 node --input-type=module - "$release" <<'JS'
@@ -87,11 +92,11 @@ writeFileSync(file("review.env"), env, {flag: "wx", mode: 0o600})
 JS
 (
 cd "$release/launcher" || exit 1
-phala deploy --cvm-id "${CVM_ID:?Require the approved CVM ID}" --env "$release/review.env" --wait
+phala envs update "${CVM_ID:?Require the approved CVM ID}" --env "$release/review.env"
 )
 ```
 
-Separately confirm the app compose hash stayed the same. If the guest fails to start, investigate the measured release. Never disable the hardware check to restore availability.
+Wait for the update to complete in the Phala console. The CLI can return before the new guest is running. Check the authenticated deployment record again. Stop if the app ID, instance ID or raw app compose hash differs from `launch.json`. If the guest fails to start, investigate the measured release. Never disable the hardware check to restore availability.
 
 Follow the [devnet wallet guide](capsule-devnet.md) to create a fresh wallet session. For an operator testing the worker directly, set `QAVVI_DEVNET_DIR` to that private wallet directory and prepare the authenticated endpoint and pin file.
 
