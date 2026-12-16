@@ -18,3 +18,6 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm pack --dry-run
+      - name: Check the pinned Capsule guest and reject a damaged release
+        if: matrix.node == '24.22.1'
+        run: node deploy/capsule-tdx/check-release.mjs

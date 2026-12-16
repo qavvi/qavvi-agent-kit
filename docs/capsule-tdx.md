@@ -39,7 +39,7 @@ const measurements = JSON.parse(readFileSync("trusted-release.json", "utf8"))
 const verifyHardware = createTdxVerifier({ measurements })
 ```
 
-The supplied verifier runs in Node.js, including on machines without TDX. Use it inside each trusted verification boundary. A browser application needs an equivalent trusted verification implementation or a separately trusted service. A flag sent back by the review worker cannot substitute for verification.
+The supplied verifier runs in Node.js, including on machines without TDX. Use it inside each trusted verification boundary. For the browser, import `createTdxVerifier` from `@qavvi/capsules/tdx/verify` and supply a `loadCollateral` function returning the Intel-signed collateral. The verifier uses the certificate chain from the quote and checks the collateral locally. Bundle the browser implementation of `buffer`. A flag sent back by the review worker cannot substitute for verification.
 
 ## 3. Require the proof throughout the call
 

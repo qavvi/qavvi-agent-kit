@@ -33,6 +33,15 @@ const version = "qavvi-solana-capsule-v1";
 const legacy = "qavvi/solana-transfer-v1";
 const transaction = "qavvi/solana-transaction-v2";
 const tdx = "qavvi/solana-tdx-v2";
+const walletTdx = "qavvi/solana-tdx-wallet-v1";
+const hardwareModel = (model) => model === tdx || model === walletTdx;
+const sendsPolicy = (model) => model === hostedModel || model === walletTdx;
+// Do not expose the asset type, message length or number of digits in the
+// wallet's limits through the size of a relay-visible encrypted request.
+const walletFrame = 6144;
+function frameSize(value) {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
 const v2 = "qavvi-solana-capsule-v2";
 const mode = "private-worker";
 const hex = (bytes) =>
@@ -101,7 +110,15 @@ async function checkAccounts(transfer, connection) {
   return 0;
 }
 
-function profile(policy, hardware) {
+function profile(policy, hardware, walletPolicy = false) {
+  check(typeof walletPolicy === "boolean", "Invalid wallet policy option.");
+  if (walletPolicy) {
+    check(
+      typeof hardware === "function",
+      "Wallet policy requires hardware attestation.",
+    );
+    return walletTdx;
+  }
   if (hardware !== undefined) {
     check(
       typeof hardware === "function",
@@ -189,22 +206,31 @@ async function checkHardware(manifest, attestation, verifyHardware) {
   );
 }
 
-export async function createSolanaWorker({ seed, policy, attest }) {
-  const trusted = normalize(policy);
-  const model = profile(trusted, attest);
+export async function createSolanaWorker({
+  seed,
+  policy,
+  attest,
+  walletPolicy,
+}) {
+  check(
+    !walletPolicy || policy === undefined,
+    "Select exactly one policy source.",
+  );
+  const trusted = walletPolicy ? undefined : normalize(policy);
+  const model = profile(trusted, attest, walletPolicy);
   const worker = await createOneTimeWorker(seed);
   return Object.freeze({
     ...reviewWorker(worker, model, trusted),
     async manifest() {
       check(
-        model !== tdx,
+        !hardwareModel(model),
         "This worker requires a fresh attestation challenge.",
       );
       return makeManifest(worker, { mode, model });
     },
     async attestedManifest(nonce) {
       check(
-        model === tdx,
+        hardwareModel(model),
         "This worker does not provide hardware attestation.",
       );
       checkHash(nonce);
@@ -249,13 +275,22 @@ function reviewWorker(worker, model, workerPolicy) {
         (id, expiresAt) => id === request.id && expiresAt > Date.now(),
       );
       const names = ["message", "opening", "challenge"];
-      if (model === hostedModel) names.push("policy");
+      if (sendsPolicy(model)) names.push("policy");
+      if (model === walletTdx) {
+        names.push("padding");
+        check(
+          frameSize(payload) === walletFrame &&
+            typeof payload.padding === "string" &&
+            /^ *$/.test(payload.padding),
+        );
+      }
       const { message, opening, challenge } = exact(payload, names);
       // A hosted review enforces the exact caller-supplied limits. It makes
       // no independent claim about who authorized them. The wallet must
       // supply its own matching policy again before signing.
-      const trusted =
-        model === hostedModel ? normalize(payload.policy) : workerPolicy;
+      const trusted = sendsPolicy(model)
+        ? normalize(payload.policy)
+        : workerPolicy;
       const bytes = decodeMessage(message);
       decode(bytes, trusted);
       const commitment = await commit(
@@ -278,14 +313,37 @@ export async function reviewSolanaTransaction({
   workerPin,
   transport,
   verifyHardware,
+  walletPolicy,
 }) {
   const trusted = normalize(policy);
   return requestReview(
     { message, challenge, workerPin, transport },
     trusted,
-    profile(trusted, verifyHardware),
+    profile(trusted, verifyHardware, walletPolicy),
     verifyHardware,
   );
+}
+
+// Explicit enrollment only. The independent hardware verifier authenticates
+// the release and its fresh, guest-generated key before it becomes a pin.
+// Neither a failed review nor an unexpected key change triggers enrollment.
+export async function enrollTdxWalletWorker({ transport, verifyHardware }) {
+  check(
+    typeof verifyHardware === "function",
+    "A trusted hardware verifier is required.",
+  );
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const { manifest, attestation } = exact(
+    structuredClone(await transport.attestedManifest(nonce)),
+    ["manifest", "attestation"],
+  );
+  checkManifest(manifest, walletTdx);
+  check(attestation?.nonce === nonce, "Attestation challenge mismatch.");
+  checkHash(manifest.fingerprint);
+  await verifyManifest(manifest, manifest.fingerprint);
+  await checkHardware(manifest, attestation, verifyHardware);
+  await verifyManifest(manifest, manifest.fingerprint);
+  return manifest.fingerprint;
 }
 
 export async function reviewHostedTransaction({
@@ -326,7 +384,7 @@ async function requestReview(
   checkHash(challenge);
   const opening = hex(crypto.getRandomValues(new Uint8Array(32)));
   let manifest, attestation;
-  if (model === tdx) {
+  if (hardwareModel(model)) {
     const nonce = await quoteNonce(challenge, opening);
     check(
       typeof transport.attestedManifest === "function",
@@ -344,12 +402,23 @@ async function requestReview(
     manifest = structuredClone(await transport.manifest());
     checkManifest(manifest, model);
   }
-  const { request, session } = await sealRequest(manifest, workerPin, {
+  const payloadToSeal = {
     message: encode(bytes),
     opening,
     challenge,
-    ...(model === hostedModel ? { policy: trusted } : {}),
-  });
+    ...(sendsPolicy(model) ? { policy: trusted } : {}),
+  };
+  if (model === walletTdx) {
+    payloadToSeal.padding = "";
+    const space = walletFrame - frameSize(payloadToSeal);
+    check(space >= 0, "Message and policy exceed the hardware review limit.");
+    payloadToSeal.padding = " ".repeat(space);
+  }
+  const { request, session } = await sealRequest(
+    manifest,
+    workerPin,
+    payloadToSeal,
+  );
   const { reply, binding } = exact(
     structuredClone(await transport.review({ manifest, request })),
     ["reply", "binding"],
@@ -383,21 +452,21 @@ async function authenticate(proof, workerPin, verifyHardware) {
   const { evidence, binding } = proof;
   const model = evidence?.manifest?.model;
   check(
-    [legacy, transaction, tdx, hostedModel].includes(model) &&
+    [legacy, transaction, tdx, walletTdx, hostedModel].includes(model) &&
       proof.version === (model === legacy ? version : v2),
   );
   exact(
     proof,
-    model === tdx
+    hardwareModel(model)
       ? ["version", "evidence", "binding", "attestation"]
       : ["version", "evidence", "binding"],
   );
   check(
-    model === tdx || verifyHardware === undefined,
+    hardwareModel(model) || verifyHardware === undefined,
     "Required hardware evidence is missing.",
   );
   await verifyTransferBinding(evidence, binding, workerPin);
-  if (model === tdx)
+  if (hardwareModel(model))
     await checkHardware(evidence.manifest, proof.attestation, verifyHardware);
   const { issuedAt, expiresAt, id } = evidence.receipt;
   check(issuedAt < expiresAt, "Invalid review window.");
@@ -406,7 +475,7 @@ async function authenticate(proof, workerPin, verifyHardware) {
     issuedAt,
     expiresAt,
     commitment: binding.commitment,
-    hardwareVerified: model === tdx,
+    hardwareVerified: hardwareModel(model),
   });
 }
 
@@ -435,9 +504,9 @@ export async function inspectSolanaTransaction({
   const model =
     verifyHardware === undefined && manifest?.model === hostedModel
       ? hostedModel
-      : profile(trusted, verifyHardware);
+      : profile(trusted, verifyHardware, manifest?.model === walletTdx);
   checkManifest(manifest, model);
-  if (model === tdx)
+  if (hardwareModel(model))
     check(
       proof.attestation?.nonce === (await quoteNonce(challenge, opening)),
       "Attestation challenge mismatch.",

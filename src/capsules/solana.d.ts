@@ -75,6 +75,7 @@ interface SealedHeader {
     | "qavvi/solana-transfer-v1"
     | "qavvi/solana-transaction-v2"
     | "qavvi/solana-tdx-v2"
+    | "qavvi/solana-tdx-wallet-v1"
     | "qavvi/solana-hosted-v1";
   /** Unix milliseconds. */
   readonly issuedAt: number;
@@ -153,12 +154,29 @@ export interface SolanaWorker extends SolanaTransport {
   close(): void;
 }
 
-export function createSolanaWorker(options: {
-  /** 32 secret bytes held only by the worker. */
-  seed: Uint8Array;
-  policy: TransactionPolicy;
-  attest?: (reportData: Uint8Array) => Awaitable<Uint8Array>;
-}): Promise<SolanaWorker>;
+export function createSolanaWorker(
+  options: {
+    /** 32 secret bytes held only by the worker. */
+    seed: Uint8Array;
+  } & (
+    | {
+        policy: TransactionPolicy;
+        walletPolicy?: false;
+        attest?: (reportData: Uint8Array) => Awaitable<Uint8Array>;
+      }
+    | {
+        policy?: never;
+        walletPolicy: true;
+        attest: (reportData: Uint8Array) => Awaitable<Uint8Array>;
+      }
+  ),
+): Promise<SolanaWorker>;
+
+/** Enroll a fresh key only after verifying an independently approved guest release. */
+export function enrollTdxWalletWorker(options: {
+  transport: SolanaTransport;
+  verifyHardware: HardwareVerifier;
+}): Promise<string>;
 
 interface TransferContext<P extends TransactionPolicy = TransferPolicy> {
   /** Require hardware evidence at both the app and the wallet. */
@@ -174,6 +192,7 @@ interface TransferContext<P extends TransactionPolicy = TransferPolicy> {
 
 export interface ReviewSolanaTransferOptions extends TransferContext {
   readonly transport: SolanaTransport;
+  readonly walletPolicy?: boolean;
 }
 
 export interface CapsuleDisclosure {
@@ -189,6 +208,8 @@ export function reviewSolanaTransfer(
 export interface ReviewSolanaTransactionOptions
   extends TransferContext<TransactionPolicy> {
   readonly transport: SolanaTransport;
+  /** Encrypt the policy to the attested worker. Requires verifyHardware. */
+  readonly walletPolicy?: boolean;
 }
 
 export function reviewSolanaTransaction(

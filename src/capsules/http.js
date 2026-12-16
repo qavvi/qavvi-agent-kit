@@ -1,6 +1,7 @@
 // Transport only. The caller chooses the endpoint, pins the worker independently,
 // and authenticates and rate-limits requests before calling handleCapsuleRequest.
 const limit = 16 * 1024;
+const walletLimit = 24 * 1024;
 const quoteLimit = 32 * 1024;
 const timeout = 10_000;
 const invalid = "Invalid Capsule request.";
@@ -101,7 +102,7 @@ export function capsuleHttpTransport(options) {
 
 // The hosted profile carries the wallet policy inside its encrypted payload.
 export function hostedTransport(options) {
-  return transport(options, 24 * 1024);
+  return transport(options, walletLimit);
 }
 
 function transport({ url, fetch: fetcher = globalThis.fetch }, envelopeLimit) {
@@ -120,7 +121,14 @@ function transport({ url, fetch: fetcher = globalThis.fetch }, envelopeLimit) {
       if (route === "review" && !envelope(data)) throw Error(invalid);
       const pending = fetcher(base + "/" + route, {
         method: "POST",
-        body: encode(data, route === "review" ? envelopeLimit : limit),
+        body: encode(
+          data,
+          route !== "review"
+            ? limit
+            : data.manifest.model === "qavvi/solana-tdx-wallet-v1"
+              ? walletLimit
+              : envelopeLimit,
+        ),
         headers: {
           "content-type": "application/json",
           accept: "application/json",
@@ -190,13 +198,15 @@ export async function handleCapsuleRequest(worker, request) {
     }
     const payload = await readJSON(
       request,
-      route === "manifest" ? 64 : limit,
+      route === "manifest" ? 64 : walletLimit,
       signal,
     );
     if (
       route === "manifest"
         ? Object.keys(payload).length !== 0
-        : !envelope(payload)
+        : !envelope(payload) ||
+          (payload.manifest.model !== "qavvi/solana-tdx-wallet-v1" &&
+            new TextEncoder().encode(JSON.stringify(payload)).length > limit)
     )
       return reject(400);
     const result =

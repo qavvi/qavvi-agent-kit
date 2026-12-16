@@ -319,7 +319,8 @@ export async function sealResponse(session, payload) {
 // A separate, domain-specific signature preserves the original receipt format.
 // Only the worker that opened this one-use request can produce the binding.
 const transferModels = new Set([
-  "qavvi/solana-transfer-v1", "qavvi/solana-transaction-v2", "qavvi/solana-tdx-v2", hostedModel,
+  "qavvi/solana-transfer-v1", "qavvi/solana-transaction-v2", "qavvi/solana-tdx-v2",
+  "qavvi/solana-tdx-wallet-v1", hostedModel,
 ]);
 const transferDomain = (model) => model === "qavvi/solana-transfer-v1" ?
   "solana-transfer-v1" : model === hostedModel ? "solana-hosted-v1" : "solana-transaction-v2";

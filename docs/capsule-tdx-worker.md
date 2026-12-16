@@ -2,6 +2,8 @@
 
 This service handles encrypted Solana reviews for one pinned policy per process. The wallet keeps its own keys, verifies the evidence separately and decides whether to sign. The worker has no Solana wallet, broadcast route or RPC credential.
 
+For the Dstack service that accepts an encrypted wallet-selected policy on each call, see [the guest build and enrollment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/deploy/capsule-tdx/README.md).
+
 ## Prepare the measured guest
 
 1. Follow the [TDX release guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx.md). Measure the guest, Node runtime, worker, dependencies and immutable configuration. Approve the release measurements from a separate trusted build process. Never copy them from the endpoint being checked.

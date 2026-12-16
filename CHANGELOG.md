@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- Add a reproducible Dstack guest for encrypted, wallet-selected SOL, SPL and Raydium reviews. Separate measurement enrollment from request handling.
+- Require a fresh proof before a padded, wallet-policy request leaves the client. Verify the signed worker identity, Intel endorsements and all four runtime measurements.
+- Add local TDX verification for browsers, explicit key enrollment, and devnet checks for changed amounts, replay and finalized settlement.
+- Keep the software service and fixed-policy TDX worker as separate profiles.
+
 ## 0.11.0
 
 - Call confidential models from Node.js with `qavvi-agent-kit/confidential`. Pin a model, bound chat attempts and get verified GPU receipts without running a local HTTP server.

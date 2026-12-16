@@ -24,6 +24,7 @@ export async function runDevnet({
   store,
   confirm,
   reserve,
+  walletPolicy = false,
   probeOnly = false,
   fetch: fetcher = globalThis.fetch,
 }) {
@@ -33,6 +34,7 @@ export async function runDevnet({
     "Expected the dedicated 0.001 SOL devnet policy.",
   );
   check(typeof verifyHardware === "function", "TDX verification is required.");
+  check(typeof walletPolicy === "boolean", "Invalid TDX policy mode.");
   const rpc = (method, params = []) => devnetRpc(fetcher, method, params);
   const connection = {
     getGenesisHash: () => rpc("getGenesisHash"),
@@ -72,15 +74,42 @@ export async function runDevnet({
   });
   const challenge = store.issue();
   const context = { policy, message, workerPin, challenge, verifyHardware };
-  const disclosure = await reviewSolanaTransaction({ ...context, transport });
+  const disclosure = await reviewSolanaTransaction({
+    ...context,
+    transport,
+    walletPolicy,
+  });
   const review = await createSolanaReview({ ...context, ...disclosure });
   if (probeOnly) {
+    // Change the amount *within* the ceiling so that the exact-byte check,
+    // rather than the spending limit, must distinguish the two messages.
+    const changed = await verifySolanaReview({
+      review,
+      workerPin,
+      verifyHardware,
+      candidate: createTransferMessage({
+        sender: policy.sender,
+        recipient: policy.recipient,
+        lamports: String(amount - 1),
+        recentBlockhash: block.blockhash,
+        format: "v0",
+      }),
+    });
     check(
-      store.consume(
-        challenge,
-        disclosure.capsule.evidence.receipt.expiresAt,
-      ) === true,
-      "The probe challenge expired.",
+      changed.verified.hardwareVerified &&
+        !changed.matches &&
+        changed.changes.length === 1 &&
+        changed.changes[0].field === "Amount (lamports)" &&
+        changed.changes[0].before === String(amount) &&
+        changed.changes[0].after === String(amount - 1),
+      "The reviewed amount change went undetected.",
+    );
+    const { expiresAt } = changed.verified;
+    check(
+      store.consume(challenge, expiresAt) === true &&
+        store.consume(challenge, expiresAt) === false &&
+        Date.now() < expiresAt,
+      "The probe challenge expired or failed its replay check.",
     );
     return;
   }

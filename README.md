@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.11.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.11.0" />
+  <img src="https://img.shields.io/badge/version-0.12.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.12.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -31,7 +31,9 @@ A wallet can block a payment to a different recipient or a swap with a lower min
 
 Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. For a self-hosted Intel TDX worker, [require hardware evidence](docs/capsule-tdx.md) before sending the request and again at the wallet.
 
-[Try a hosted review](docs/solana-capsules.md#hosted-review) with the SDK. Your wallet supplies the limits. A pinned software worker reads the encrypted request and returns signed evidence. The wallet rechecks the final message. No wallet connection or funds are needed for the example.
+[Deploy a wallet-policy TDX worker](docs/capsule-dstack-enrollment.md) to check different policies without sharing transaction details with the relay. The app verifies a fresh Intel quote against the approved release and pinned worker key before sending the encrypted message and limits. A failed check stops the review. Broadcast transactions remain public.
+
+[Try a hosted software review](docs/solana-capsules.md#hosted-review) with the SDK. Your wallet supplies the limits. A pinned software worker reads the encrypted request and returns signed evidence. The wallet rechecks the final message. No wallet connection or funds are needed for the example.
 
 [Check a proposed payment from an agent](docs/agent-guard.md) · [Run a hardware-backed devnet test](docs/capsule-devnet.md) · [Deploy a review worker](docs/capsule-tdx-worker.md)
 
@@ -40,7 +42,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 Install just the Solana SDK in your application. You can [check the archive checksum](docs/solana-capsules.sha256) against this release before installing.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.11.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.12.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

@@ -23,6 +23,7 @@ import bs58 from "bs58";
 import { devnetRpc, genesis } from "../src/capsules/devnet-rpc.js";
 import { runDevnet } from "../src/capsules/devnet-run.js";
 import { capsuleHttpTransport } from "../src/capsules/http.js";
+import { enrollTdxWalletWorker } from "../src/capsules/solana.js";
 import { createTdxVerifier } from "../src/capsules/tdx.js";
 import { verifyDevnetSettlement } from "../src/capsules/settlement.js";
 import { openCapsuleStore } from "../src/capsules/store.js";
@@ -70,6 +71,31 @@ function generate(role) {
   } finally {
     seed.fill(0);
   }
+}
+
+// A bearer belongs only to the operator's private endpoint. Never attach it
+// to the public relay, even if this session also has a token file.
+function connect(endpoint, walletPolicy) {
+  const relay = "https://qavvi.xyz/api/solana/v1/tdx";
+  const host = new URL(endpoint).hostname.replace(/\.+$/, "");
+  if (
+    host === "qavvi.xyz" ||
+    host === "www.qavvi.xyz" ||
+    host === "chat.qavvi.xyz"
+  ) {
+    check(walletPolicy && endpoint === relay);
+    return capsuleHttpTransport({ url: relay });
+  }
+  const token = read("token.txt", 66);
+  check(/^[0-9a-f]{64}$/.test(token));
+  return capsuleHttpTransport({
+    url: endpoint,
+    fetch: (url, init) =>
+      fetch(url, {
+        ...init,
+        headers: { ...init.headers, authorization: "Bearer " + token },
+      }),
+  });
 }
 
 // Local, devnet-only Solana file wallet. No file path or private key is
@@ -157,9 +183,11 @@ async function confirm({ transfer }, fee) {
 let stage = "Check the command and private directory.";
 async function run() {
   const command = process.argv[2];
+  const walletPolicy = process.argv[3] === "--wallet-policy";
   check(
-    process.argv.length === 3 &&
-      ["init", "probe", "submit", "verify"].includes(command),
+    process.argv.length === (walletPolicy ? 4 : 3) &&
+      (["probe", "submit", "verify"].includes(command) ||
+        command === (walletPolicy ? "enroll" : "init")),
   );
   check(typeof process.getuid === "function" && isAbsolute(base));
   if (command === "init") {
@@ -182,7 +210,24 @@ async function run() {
     };
     save("policy.json", policy);
     console.log("Dedicated devnet test wallet", policy.sender);
-    console.log("Use test SOL only. Give the operator only policy.json.");
+    console.log("Use test SOL only. Keep this directory private.");
+    return;
+  }
+  if (command === "enroll") {
+    stage =
+      "Check your independently approved release.json, the TDX endpoint and Intel access. Existing pins cannot be overwritten.";
+    check(!lstatSync(local("worker.json"), { throwIfNoEntry: false }));
+    const release = JSON.parse(read("release.json"));
+    const { endpoint, measurements } = release;
+    check(Object.keys(release).length === 2 && typeof endpoint === "string");
+    const verifyHardware = createTdxVerifier({ measurements });
+    const workerPin = await enrollTdxWalletWorker({
+      transport: connect(endpoint, walletPolicy),
+      verifyHardware,
+    });
+    check(typeof workerPin === "string" && /^[0-9a-f]{64}$/.test(workerPin));
+    save("worker.json", { endpoint, measurements, workerPin });
+    console.log("Enrolled Intel TDX wallet-policy worker", workerPin);
     return;
   }
   stage = "Check your independently approved worker.json and measurements.";
@@ -198,16 +243,7 @@ async function run() {
       check(process.stdin.isTTY && process.stdout.isTTY);
       check(!lstatSync(local("submission.json"), { throwIfNoEntry: false }));
     }
-    const token = read("token.txt", 66);
-    check(/^[0-9a-f]{64}$/.test(token));
-    const transport = capsuleHttpTransport({
-      url: endpoint,
-      fetch: (url, init) =>
-        fetch(url, {
-          ...init,
-          headers: { ...init.headers, authorization: "Bearer " + token },
-        }),
-    });
+    const transport = connect(endpoint, walletPolicy);
     const store = openCapsuleStore(local("challenges.sqlite"));
     try {
       if (command === "probe") {
@@ -215,6 +251,7 @@ async function run() {
           "Could not verify the devnet review. Check the TDX host, release pins, policy, devnet and Intel access.";
         await runDevnet({
           policy,
+          walletPolicy,
           workerPin,
           verifyHardware,
           transport,
@@ -222,7 +259,7 @@ async function run() {
           probeOnly: true,
         });
         console.log(
-          "TDX review verified against your release pins. No signature requested or transaction submitted.",
+          "TDX review verified. Detected a one-lamport change and rejected challenge reuse. No signature requested or transaction submitted.",
         );
         return;
       }
@@ -231,6 +268,7 @@ async function run() {
       const sent = await runDevnet({
         ...fileWallet(policy),
         policy,
+        walletPolicy,
         workerPin,
         verifyHardware,
         transport,
@@ -271,6 +309,10 @@ async function run() {
   } = JSON.parse(read("submission.json", 65536));
   check(workerPin === previous && review?.capsule?.attestation);
   check(
+    review.capsule.evidence.manifest.model ===
+      (walletPolicy ? "qavvi/solana-tdx-wallet-v1" : "qavvi/solana-tdx-v2"),
+  );
+  check(
     JSON.stringify(normalizePolicy(review.policy)) === JSON.stringify(policy),
   );
   const result = await verifyDevnetSettlement({
@@ -279,7 +321,12 @@ async function run() {
     workerPin,
     verifyHardware,
   });
-  check(result.hardwareVerified);
+  check(
+    result.hardwareVerified &&
+      result.kind === "sol-transfer" &&
+      result.lamports === policy.maxLamports &&
+      result.fee <= 10_000,
+  );
   console.log(JSON.stringify(result));
   console.log(
     "https://explorer.solana.com/tx/" + signature + "?cluster=devnet",

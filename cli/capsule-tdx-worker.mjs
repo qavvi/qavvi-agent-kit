@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { once } from "node:events";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { createSolanaWorker } from "../src/capsules/solana.js";
-import { createTdxVerifier, quoteTdx } from "../src/capsules/tdx.js";
+import { quoteTdx } from "../src/capsules/tdx.js";
+import { verifyTdxBoot } from "../src/capsules/tdx-boot.js";
 import { quoteDstack } from "../src/capsules/dstack.js";
 import { createWorkerServer } from "../src/capsules/worker-server.js";
 
@@ -62,13 +63,7 @@ async function start() {
 
   // Fail before creating or reading signing material on the wrong machine.
   // A boot check never replaces the independent verifier on each request.
-  const verify = createTdxVerifier({ measurements });
-  const reportData = createHash("sha512")
-    .update("qavvi/capsule-worker-boot-v1")
-    .update(randomBytes(32))
-    .digest();
-  const quote = await attest(reportData);
-  if ((await verify({ quote, reportData })) !== true) throw Error();
+  await verifyTdxBoot(attest, measurements);
 
   const init = mode === "init";
   if (init) {

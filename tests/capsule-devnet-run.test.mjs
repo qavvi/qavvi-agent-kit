@@ -25,7 +25,7 @@ async function session(t, opts = {}) {
   const workerSeed = randomBytes(32);
   const worker = await createSolanaWorker({
     seed: workerSeed,
-    policy,
+    ...(opts.walletPolicy ? { walletPolicy: true } : { policy }),
     attest: opts.software ? undefined : (data) => data,
   });
   workerSeed.fill(0);
@@ -145,6 +145,7 @@ async function session(t, opts = {}) {
   }
   const args = {
     policy,
+    walletPolicy: opts.walletPolicy ?? false,
     wallet,
     account,
     transport: worker,
@@ -162,6 +163,7 @@ async function session(t, opts = {}) {
       },
       consume(value, expiresAt) {
         events.push("consume");
+        if (!challenge) return opts.allowReplay === true;
         assert.equal(value, challenge);
         assert.ok(expiresAt > Date.now());
         challenge = null;
@@ -312,6 +314,8 @@ test("hardware probe needs neither funds nor a signer and consumes its challenge
     "getLatestBlockhash",
     "attest",
     "attest",
+    "attest",
+    "consume",
     "consume",
   ]);
   const bad = await session(t, { badQuote: true });
@@ -320,4 +324,38 @@ test("hardware probe needs neither funds nor a signer and consumes its challenge
     /attestation failed/,
   );
   assert.ok(!bad.events.includes("consume"));
+  const replay = await session(t, { allowReplay: true, walletPolicy: true });
+  await assert.rejects(
+    runDevnet({ ...replay.args, probeOnly: true }),
+    /replay check/,
+  );
+  assert.ok(!replay.events.includes("approve"));
+});
+
+test("devnet wallet-policy mode verifies settlement and refuses profile changes before disclosure", async (t) => {
+  const sample = await session(t, { walletPolicy: true });
+  const signature = await runDevnet(sample.args);
+  const result = await sample.verify();
+  assert.equal(result.signature, signature);
+  assert.equal(result.hardwareVerified, true);
+  assert.equal(sample.events.filter((event) => event === "sign").length, 1);
+  for (const workerMode of [true, false]) {
+    const { args, events } = await session(t, { walletPolicy: workerMode });
+    let disclosed = false;
+    await assert.rejects(
+      runDevnet({
+        ...args,
+        walletPolicy: !workerMode,
+        transport: {
+          ...args.transport,
+          review() {
+            disclosed = true;
+          },
+        },
+      }),
+      /Unexpected Capsule worker/,
+    );
+    assert.equal(disclosed, false);
+    assert.ok(!events.includes("sign"));
+  }
 });

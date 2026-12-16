@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   createSolanaWorker,
+  enrollTdxWalletWorker,
   createTokenTransferMessage,
   reviewSolanaTransaction,
   inspectSolanaTransaction,
@@ -38,7 +39,7 @@ const message = createTokenTransferMessage({
 const hash = () => randomBytes(32).toString("hex");
 
 // Test only the protocol hooks here. The separate DCAP tests use Intel evidence.
-async function setup(t) {
+async function setup(t, walletPolicy = false) {
   const key = randomBytes(32);
   function attest(bytes) {
     assert.equal(bytes.length, 64);
@@ -49,12 +50,17 @@ async function setup(t) {
   const verifyHardware = ({ reportData, quote }) =>
     attest(reportData).equals(quote);
   const seed = randomBytes(32);
-  const worker = await createSolanaWorker({ seed, policy, attest });
+  const worker = await createSolanaWorker({
+    seed,
+    ...(walletPolicy ? { walletPolicy } : { policy }),
+    attest,
+  });
   t.after(() => worker.close());
   return {
     worker,
     seed,
     input: {
+      walletPolicy,
       workerPin: worker.fingerprint,
       policy,
       message,
@@ -266,4 +272,107 @@ test("the CLI requires measurements for the hardware profile and rejects softwar
       extra.length ? /Malformed TDX|Expected an Intel/ : /verifier is required/,
     );
   }
+});
+
+test("a wallet-selected policy stays inside a fixed-size TDX request and binds the exact limits", async (t) => {
+  const { worker, input } = await setup(t, true);
+  const frames = [];
+  const transport = capsuleHttpTransport({
+    url: "https://test.invalid/capsules",
+    fetch: (url, init) => {
+      if (url.endsWith("/review")) frames.push(init.body);
+      return handleCapsuleRequest(worker, new Request(url, init));
+    },
+  });
+  assert.equal(
+    await enrollTdxWalletWorker({
+      transport,
+      verifyHardware: input.verifyHardware,
+    }),
+    worker.fingerprint,
+  );
+  const sealed = await reviewSolanaTransaction({ ...input, transport });
+  assert.equal(
+    sealed.capsule.evidence.manifest.model,
+    "qavvi/solana-tdx-wallet-v1",
+  );
+  const changed = { ...policy, maxAmount: "1100000000000" };
+  await reviewSolanaTransaction({ ...input, policy: changed, transport });
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].length, frames[1].length);
+  for (const field of [
+    policy.recipient,
+    policy.sender,
+    policy.mint,
+    input.challenge,
+    sealed.opening,
+    JSON.stringify(policy),
+    Buffer.from(input.message).toString("base64"),
+  ])
+    assert.ok(!frames.join("").includes(field));
+  assert.equal(
+    (await inspectSolanaTransaction({ ...input, ...sealed })).hardwareVerified,
+    true,
+  );
+  await assert.rejects(
+    inspectSolanaTransaction({ ...input, ...sealed, policy: changed }),
+    /differs/,
+  );
+  await assert.rejects(transport.review(JSON.parse(frames[0])));
+  await assert.rejects(
+    verifySolanaCapsule({ ...sealed, workerPin: input.workerPin }),
+    /verifier/,
+  );
+});
+
+test("wallet-policy reviews have no software path or automatic key change", async (t) => {
+  const { worker, input } = await setup(t, true);
+  await assert.rejects(
+    createSolanaWorker({ seed: randomBytes(32), walletPolicy: true }),
+  );
+  await assert.rejects(
+    createSolanaWorker({
+      seed: randomBytes(32),
+      policy,
+      walletPolicy: true,
+      attest: () => {},
+    }),
+  );
+  const transport = { ...worker };
+  let called = 0;
+  transport.review = () => {
+    called++;
+    throw Error();
+  };
+  for (const options of [
+    { walletPolicy: false },
+    { workerPin: hash() },
+    { verifyHardware: undefined },
+    { verifyHardware: () => false },
+  ])
+    await assert.rejects(
+      reviewSolanaTransaction({ ...input, transport, ...options }),
+    );
+  assert.equal(called, 0);
+  const old = await worker.attestedManifest(hash());
+  await assert.rejects(
+    enrollTdxWalletWorker({
+      transport: { attestedManifest: () => old },
+      verifyHardware: input.verifyHardware,
+    }),
+    /challenge mismatch/,
+  );
+  await assert.rejects(
+    enrollTdxWalletWorker({ transport, verifyHardware: () => false }),
+    /attestation failed/,
+  );
+  await assert.rejects(
+    enrollTdxWalletWorker({ transport, verifyHardware: undefined }),
+    /verifier/,
+  );
+  const pinned = await setup(t);
+  await assert.rejects(
+    enrollTdxWalletWorker(pinned.input),
+    /Unexpected Capsule worker/,
+  );
 });

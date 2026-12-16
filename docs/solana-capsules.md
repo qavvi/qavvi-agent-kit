@@ -6,7 +6,32 @@ Check that the transaction reaching a wallet matches the message your worker rev
 
 For an end-to-end test, [run a measured worker](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx-worker.md) and [verify a devnet transfer](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-devnet.md). You can check hardware before funding a test wallet.
 
-## Supported messages in 0.11.0
+## Private review with a wallet-selected policy
+
+Use the [Dstack enrollment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-dstack-enrollment.md) to approve the guest and pin its fresh key. The app and wallet each verify Intel evidence with independent release pins. The browser export `@qavvi/capsules/tdx/verify` also supports fetching signed Intel collateral through a cache. Keep the reviewed client and pins under your control if you do not want to trust website updates.
+
+```js
+import { reviewSolanaTransaction, checkBeforeSigning } from "@qavvi/capsules"
+import { capsuleHttpTransport } from "@qavvi/capsules/http"
+import { createTdxVerifier } from "@qavvi/capsules/tdx"
+
+const transport = capsuleHttpTransport({ url: relayEndpoint })
+const verifyHardware = createTdxVerifier({ measurements: approvedMeasurements })
+const result = await reviewSolanaTransaction({
+  message, policy, challenge, workerPin, transport,
+  walletPolicy: true, verifyHardware
+})
+// The wallet supplies the final message, challenge, policy and trust settings.
+const checked = await checkBeforeSigning({
+  ...result, message: finalMessage, policy: walletPolicy, challenge,
+  workerPin: walletPin, verifyHardware: walletVerifier,
+  connection, confirm, consume
+})
+```
+
+The relay receives a nonce and a padded encrypted request. The measured guest checks the decrypted message and limits. A changed measurement, changed signing identity or missing proof stops the request. The worker does not sign or publish the transaction. RPC simulation exposes it to the RPC operator. Broadcasting makes it public. The separate hosted software example below allows its worker to read the message.
+
+## Supported messages in 0.12.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -23,7 +48,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.11.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.12.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 
@@ -273,7 +298,7 @@ The [sealed protocol](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/se
 ["qavvi-solana-capsule-v1", opening, challenge, genesisHash, sender, recipient, maxLamports, messageBase64]
 ```
 
-SPL, swaps, hosted and hardware profiles use the same encoding with this array. `entries` lists every normalized policy field as a key and value pair sorted by ASCII field name. `model` is `qavvi/solana-transaction-v2`, `qavvi/solana-hosted-v1` or `qavvi/solana-tdx-v2`. The native-only review and inspection functions remain SOL-only.
+SPL, swaps, hosted and hardware profiles use the same encoding with this array. `entries` lists every normalized policy field as a key and value pair sorted by ASCII field name. `model` is `qavvi/solana-transaction-v2`, `qavvi/solana-hosted-v1`, `qavvi/solana-tdx-v2` or `qavvi/solana-tdx-wallet-v1`. The native-only review and inspection functions remain SOL-only.
 
 ```js
 ["qavvi-solana-capsule-v2", model, opening, challenge, entries, messageBase64]

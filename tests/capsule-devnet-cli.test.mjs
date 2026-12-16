@@ -54,6 +54,9 @@ test("devnet CLI protects new wallets and refuses a noninteractive submission or
   for (const args of [
     ["init"],
     ["init", "--mainnet"],
+    ["init", "--wallet-policy"],
+    ["enroll"],
+    ["enroll", "--wallet-policy", "--force"],
     ["submit"],
     ["verify"],
     ["probe"],
@@ -85,4 +88,84 @@ test("devnet CLI protects new wallets and refuses a noninteractive submission or
   assert.ok(!readdirSync(dir).includes("submission.json"));
   chmodSync(config, 0o644);
   assert.match(run("probe").stderr, /independently approved/);
+});
+
+test("wallet-policy enrollment sends only a nonce to the public relay and never replaces a pin", (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "qavvi-enroll-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = `
+    globalThis.fetch = async (url, init) => {
+      const payload = JSON.parse(init.body);
+      console.log(JSON.stringify({
+        url, redirect: init.redirect, credentials: init.credentials,
+        keys: Object.keys(payload), fresh: /^[0-9a-f]{64}$/.test(payload.nonce),
+        bearer: new Headers(init.headers).has("authorization")
+      }));
+      return Response.json({ error: "Missing quote" });
+    };
+  `;
+  const run = () =>
+    spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(script),
+        cli,
+        "enroll",
+        "--wallet-policy",
+      ],
+      {
+        encoding: "utf8",
+        timeout: 6000,
+        env: { QAVVI_DEVNET_DIR: dir },
+      },
+    );
+  const release = {
+    endpoint: "https://qavvi.xyz/api/solana/v1/tdx",
+    measurements: Object.fromEntries(
+      ["mrTd", "rtMr0", "rtMr1", "rtMr2", "rtMr3"].map((key) => [
+        key,
+        "a".repeat(96),
+      ]),
+    ),
+  };
+  const save = (name, value) =>
+    writeFileSync(join(dir, name), value, { mode: 0o600 });
+  save("release.json", JSON.stringify(release));
+  save("token.txt", "d".repeat(64));
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    url: release.endpoint + "/attest",
+    redirect: "error",
+    credentials: "omit",
+    keys: ["nonce"],
+    fresh: true,
+    bearer: false,
+  });
+  assert.ok(!readdirSync(dir).includes("worker.json"));
+  save(
+    "release.json",
+    JSON.stringify({
+      ...release,
+      endpoint: release.endpoint.replace("qavvi.xyz", "www.qavvi.xyz"),
+    }),
+  );
+  const alias = run();
+  assert.equal(alias.status, 1);
+  assert.equal(alias.stdout, "");
+  const privateEndpoint = "http://127.0.0.1:8787/capsules";
+  save(
+    "release.json",
+    JSON.stringify({ ...release, endpoint: privateEndpoint }),
+  );
+  const direct = run();
+  assert.equal(direct.status, 1);
+  assert.equal(JSON.parse(direct.stdout).bearer, true);
+  assert.ok(!readdirSync(dir).includes("worker.json"));
+  save("worker.json", "preserve");
+  const existing = run();
+  assert.equal(existing.status, 1);
+  assert.equal(existing.stdout, "");
+  assert.equal(readFileSync(join(dir, "worker.json"), "utf8"), "preserve");
 });

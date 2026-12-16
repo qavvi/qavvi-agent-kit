@@ -1,0 +1,49 @@
+services:
+  capsules:
+    image: node:24.24.0-bookworm-slim@sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96
+    platform: linux/amd64
+    user: "1000:1000"
+    restart: on-failure
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
+    volumes:
+      - /var/run/dstack.sock:/var/run/dstack.sock:ro
+    tmpfs:
+      - /run/qavvi:rw,noexec,nosuid,nodev,size=32m,mode=0700,uid=1000,gid=1000
+    ports:
+      - "8787:8787"
+    environment:
+      - QAVVI_TDX_MEASUREMENTS=${QAVVI_TDX_MEASUREMENTS}
+      - QAVVI_TDX_BEARER_HASH=${QAVVI_TDX_BEARER_HASH}
+    entrypoint: ["/usr/local/bin/node", "--input-type=module", "--eval"]
+    command:
+      - |
+        import { createHash } from "node:crypto";
+        import { gunzipSync } from "node:zlib";
+        import { execFileSync } from "node:child_process";
+        const sha = "@SHA256@";
+        const stop = () => { throw Error("Capsule release verification failed."); };
+        const url = "https://qavvi.xyz/sdk/qavvi-tdx-worker-" + sha + ".tgz";
+        const response = await fetch(url, {
+          redirect: "error", signal: AbortSignal.timeout(30000)
+        });
+        if (response.status !== 200) stop();
+        let size = 0;
+        const chunks = [];
+        for await (const bytes of response.body) {
+          size += bytes.length;
+          if (size > 4194304) stop();
+          chunks.push(bytes);
+        }
+        const archive = Buffer.concat(chunks);
+        if (createHash("sha256").update(archive).digest("hex") !== sha) stop();
+        execFileSync("/usr/bin/tar", [
+          "-xf", "-", "--no-same-owner", "--no-same-permissions", "-C", "/run/qavvi"
+        ], {
+          input: gunzipSync(archive, {maxOutputLength: 16777216}),
+          env: {}, stdio: ["pipe", "ignore", "ignore"]
+        });
+        await import("file:///run/qavvi/cli/capsule-dstack.mjs");
