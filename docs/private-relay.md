@@ -22,7 +22,7 @@ Configure a **trusted local client** with these settings.
 | --- | --- |
 | OpenAI base URL | `http://127.0.0.1:4107/v1` |
 | API key | The local secret from `~/.qavvi/relay.key`, excluding the final newline |
-| Model | `Qwen/Qwen3.8-27B`, `Qwen/Qwen3.6-35B-A3B-FP8`, `Qwen/Qwen3-VL-30B-A3B-Instruct` or `z-ai/glm-5.3-flash` |
+| Model | `Qwen/Qwen3.8-27B`, `Qwen/Qwen3.6-35B-A3B-FP8`, `Qwen/Qwen3-VL-30B-A3B-Instruct`, `z-ai/glm-5.3-flash` or `deepseek-ai/DeepSeek-V4.1-Flash-1017` |
 | Automatic retries | Off, for example `maxRetries: 0` in the OpenAI JavaScript client |
 | Client timeout | At least 110 seconds |
 

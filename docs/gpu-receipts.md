@@ -40,8 +40,9 @@ The verifier uses the exact, case-sensitive model ID in the signed text. Both mo
 | `Qwen/Qwen3.6-35B-A3B-FP8` | 1 | `e4b83d92` |
 | `Qwen/Qwen3-VL-30B-A3B-Instruct` | 1 | `e4b83d92` |
 | `Qwen/Qwen3.8-27B` | 2 | `e4b83d92` and `32e60a84` |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017` | 3 | `b18b8dbe`, `e3902667` and `edabf803` with pinned Ed25519 key |
 
-GLM and Qwen 3.8 each require both listed deployments with the same signing key. The current GLM key is pinned. Historical two-worker receipts can verify against one complete archived deployment set. New requests always require the current set. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
+All deployments for a model must report the same signing key. GLM and DeepSeek each have a pinned key. Historical two-worker receipts can verify against one complete archived deployment set. New requests always require the current set. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
 
 **GLM receipts from the worker restart on December 16, 2026 UTC.** NEAR briefly reported one GLM worker. A receipt saved during this interval with only one worker report cannot be verified by this release, even in offline mode. There is no way to distinguish it from a receipt with its second report removed. The verifier rejects both.
 
@@ -49,9 +50,25 @@ Full verification checks each worker’s Intel TDX report, the claimed signing k
 
 The report includes the worker key, an attestation nonce, measurement logs, deployment configuration and action history. Sharing the file can reveal which model was used and link repeated copies of the receipt or evidence. The original browser provided a fresh challenge. Rechecking a stored challenge proves consistency with the saved evidence and cannot establish current worker liveness or when the exchange occurred. No receipt independently establishes the model weights, response accuracy, data deletion, or post-quantum protection.
 
-### Deployment review, December 16, 2026 UTC
+### Deployment review, December 16, 2026 at 22:03 UTC
 
-Fresh public challenges verified Intel TDX and NVIDIA evidence for all four models. After the worker restart, both GLM reports returned the public key `5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff`. The gateway Compose measurement changed to `c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab`. The OS measurements stayed the same. If a fresh challenge returns different software, an unexpected GLM key or a different worker set, the client stops before sending the prompt.
+Fresh public challenges verified Intel TDX and NVIDIA evidence for all five models. All three DeepSeek workers presented the Ed25519 public key `236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c`. A research variant uses the same deployments with a different key. The client rejects that key. A hardware challenge runs without a prompt and makes no inference request.
+
+The [reviewed update](../tests/fixtures/near-dec16-update.json) includes complete DeepSeek logs and the changes to the [earlier shared and GLM logs](../tests/fixtures/near-dec16-actions.json). The measured file hashes matched NEAR’s [DeepSeek deployment](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml), [shared deployment](https://github.com/nearai/cvm-compose-files/blob/955b371a192d46352909002d64f8c75ea3be28c5/prod/pack-small-models.yaml) and [GLM deployment](https://github.com/nearai/cvm-compose-files/blob/955b371a192d46352909002d64f8c75ea3be28c5/prod/glm-5.3-flash-vllm-pd2x2.yaml).
+
+| Deployment | Events | Events eligible for removal in order after seven days |
+| --- | ---: | --- |
+| Shared | 18 | 6 through 17 |
+| GLM | 106 | 96 through 105 |
+| DeepSeek `b18b8dbe` | 7 | 1, 2, 3, 5, 6 |
+| DeepSeek `e3902667` | 49 | 44 through 48 |
+| DeepSeek `edabf803` | 13 | 4 through 10, 12, 13 |
+
+Each allowed log must match an exact SHA-256 digest in the [policy](../review/src/confidential/pins.js). The manager may remove superseded events in the listed order after each event reaches seven days. The policy checks the full log including event order, with an earliest acceptance time for each digest. The separate Qwen 3.8 worker stayed unchanged.
+
+### Earlier deployments, December 16, 2026 UTC
+
+Fresh public challenges verified Intel TDX and NVIDIA evidence for the original four models. After the worker restart, both GLM reports returned the public key `5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff`. The gateway Compose measurement changed to `c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab`. The OS measurements stayed the same. If a fresh challenge returns different software, an unexpected GLM key or a different worker set, the client stops before sending the prompt.
 
 The [observed action logs](../tests/fixtures/near-dec16-actions.json) matched the published [Sage image pull](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/util-pull-sage.yaml), [shared deployment](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/pack-small-models.yaml) and [Qwen 3.8 configuration](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/qwen3.8-27b-sglang-tp1.yaml) file digests. The shared manager retains the latest startup and deployment records. The Qwen 3.8 manager can prune events 2 through 8 in order seven days after each event. [Regression tests](../tests/gpu-receipt.test.mjs) check every permitted digest and its earliest acceptance time. A changed or shortened sequence outside this list fails verification.
 

@@ -43,7 +43,7 @@ Run `node cli/verify-gpu-receipt.mjs gpu.receipt.json` in the checkout to check 
 
 ## Allowed settings
 
-- Choose exactly one model from `Qwen/Qwen3.6-35B-A3B-FP8`, `Qwen/Qwen3.8-27B`, `Qwen/Qwen3-VL-30B-A3B-Instruct` or `z-ai/glm-5.3-flash`. Model selection is fixed per client.
+- Choose exactly one model from `Qwen/Qwen3.6-35B-A3B-FP8`, `Qwen/Qwen3.8-27B`, `Qwen/Qwen3-VL-30B-A3B-Instruct`, `z-ai/glm-5.3-flash` or `deepseek-ai/DeepSeek-V4.1-Flash-1017`. Model selection is fixed per client.
 - Set `maxCalls` to a whole number from 1 to 100. Every accepted chat consumes one attempt, including failures. Read `client.remaining` to check the local budget. The server enforces separate limits. Constructing a fresh instance starts a fresh local budget.
 - Send 1 to 17 plain text messages with roles `system`, `assistant` or `user` and at most 12,000 UTF-16 code units combined. The request limit is 96 KiB of JSON. The client allows either `max_tokens` or `max_completion_tokens` from 1 to 2,048. The default is 1,024. Optional settings include `temperature` from 0 to 2, `top_p` from 0 to 1, `n: 1` and `store: false`.
 - The client handles one check or chat at a time. Invalid settings and overlapping calls fail locally before consuming a chat attempt. A model check uses a 90-second deadline and chat uses 100 seconds. Failed calls never trigger another inference request or a model change. A failure after dispatch can still consume provider quota.

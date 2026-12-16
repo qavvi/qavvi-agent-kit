@@ -1,6 +1,7 @@
 // Public model policy shared by the browser, relay and receipt verifier.
 // Rates are ceilings in nano-USD per token. Studio accepts one inline JPEG only on reviewed vision routes.
 export const gpuId = "z-ai/glm-5.3-flash";
+export const deepseekId = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 export const gpuModels = Object.freeze([
   Object.freeze({
     id: gpuId,
@@ -49,6 +50,19 @@ export const gpuModels = Object.freeze([
     maxOutputLength: 65_536,
     inputRate: 40,
     outputRate: 1_350,
+  }),
+  Object.freeze({
+    id: deepseekId,
+    name: "DeepSeek V4.1 Flash",
+    short: "DeepSeek",
+    vision: false,
+    directAnswer: false,
+    workerCount: 3,
+    contextLength: 1_048_576,
+    maxOutputLength: 1_048_576,
+    inputRate: 300,
+    outputRate: 1_200,
+    reservationCount: 3,
   }),
 ]);
 
