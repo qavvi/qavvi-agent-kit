@@ -89,6 +89,7 @@
     "capsules:devnet": "node cli/capsule-devnet.mjs",
     "capsules:worker": "node cli/capsule-tdx-worker.mjs",
     "capsules:demo": "node examples/solana/demo.mjs",
+    "capsules:probe": "node examples/solana/hardware.mjs",
     "capsules:verify": "node cli/verify-solana-capsule.mjs",
     "capsules:pack": "node scripts/pack-capsules.mjs",
     "capsules:tokens": "node examples/solana/tokens.mjs"

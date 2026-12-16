@@ -15,8 +15,12 @@ import {
 // Pinned independently of the worker. See docs/capsule-dstack-enrollment.md.
 const image =
   "e6cd2f2dad00b90830f6e4b647d98056e580590adbf70b3449830c6e69de7ca5";
-const mrTd =
-  "83baf004a06c83f6371d4d9e19c8bb1ead734ba7696e56d6b52271011394a6f24efecc27af3b5c1da41594dbfa706e97";
+// Both load orders are in measurement.tdx.cbor (SHA-256 3abc78e7e3b19add4bcd7236785abac024e68039818b48d6be0c2ac5a8e99ad7)
+// under the pinned OS checksum file. Enroll only the verified boot's exact value.
+const firmware = new Set([
+  "83baf004a06c83f6371d4d9e19c8bb1ead734ba7696e56d6b52271011394a6f24efecc27af3b5c1da41594dbfa706e97",
+  "2a674327c50218dba880066b349b8d559d749ed68dce33fd651c184a877d084b07a9e583767a7ad5da13ed91deec2b70",
+]);
 const kms =
   "3059301306072a8648ce3d020106082a8648ce3d03010703420004e8e325a477b0bf22800dc927a46c68638938d283fe73d1f9028eeac7028193f3470122193875f598b7addc503e534712ab437b4120776bbac32ddf8897f844ee";
 const envNames = ["QAVVI_TDX_BEARER_HASH", "QAVVI_TDX_MEASUREMENTS"];
@@ -93,6 +97,21 @@ function checkCompose(raw, local, hash) {
       !ports[0].pp,
     "Require only the application port, without PROXY headers.",
   );
+  const v3 = ["3", 3].includes(app.manifest_version);
+  check(
+    v3
+      ? app.key_provider === "kms" &&
+          app.key_provider_id === kms &&
+          app.kms_enabled === true &&
+          app.gateway_enabled === true &&
+          app.tproxy_enabled === true &&
+          JSON.stringify(app.features) === '["kms","tproxy-net"]' &&
+          JSON.stringify(app.requirements) === '{"platforms":["dstack-tdx"]}' &&
+          JSON.stringify(app.init_script) === "[]"
+      : [2, "2"].includes(app.manifest_version) &&
+          (app.features === undefined || JSON.stringify(app.features) === "[]"),
+    "Unexpected Dstack manifest or feature set.",
+  );
   check(
     (app.kms_enabled === true || app.key_provider === "kms") &&
       (!app.key_provider || app.key_provider === "kms") &&
@@ -111,7 +130,6 @@ function checkCompose(raw, local, hash) {
       !app.pre_launch_script &&
       !app.prelaunch_script &&
       !app.requirements?.gpu_policy &&
-      !app.features?.length &&
       [1, 2].includes(app.event_log_version ?? 1),
     "Refusing an unapproved guest launch configuration.",
   );
@@ -169,7 +187,27 @@ export function runtimePin(launch, app) {
 // Older CPU launchers either leave MR_CONFIG_ID empty or encode the
 // operator-approved app compose hash in the v1 field. Other variants require
 // an exact independently approved value in the deployment record.
-export function approvedConfig(launch, actual) {
+export function approvedConfig(launch, actual, app) {
+  if (["3", 3].includes(app?.manifest_version)) {
+    // Dstack MrConfigV3 canonical JSON for our CPU-only profile. All values
+    // come from the operator's authenticated record and local policy.
+    const doc = JSON.stringify({
+      app_id: launch.appId,
+      compose_hash: launch.composeHash,
+      init_script_hashes: [],
+      instance_id: launch.instanceId,
+      key_provider: "kms",
+      key_provider_id: kms,
+      version: 3,
+    });
+    const hash = digest("sha256", "dstack-mr-config-v3:\0", doc);
+    check(
+      actual === "03" + hex(hash) + "0".repeat(30) &&
+        (launch.mrConfigId === undefined || actual === launch.mrConfigId),
+      "Unexpected v3 launch config ID.",
+    );
+    return actual;
+  }
   const allowed =
     launch.mrConfigId === undefined
       ? ["0".repeat(96), "01" + launch.composeHash + "0".repeat(30)]
@@ -192,11 +230,13 @@ export async function verifyEnrollment({ launch, compose, nonce, evidence }) {
       evidence.quote.length % 2 === 0,
     "Invalid or stale enrollment response.",
   );
-  const rtMr3 = expectedRuntime(launch, evidence.app_compose, compose);
+  const app = checkCompose(evidence.app_compose, compose, launch.composeHash);
+  const rtMr3 = runtimePin(launch, app);
   const quote = parseQuote(bytes(evidence.quote), reportData);
   const td = dcap.Quote.parse(quote).report.asTd10();
+  const mrTd = hex(td.mrTd);
   check(
-    hex(td.mrTd) === mrTd && hex(td.rtMr3) === rtMr3,
+    firmware.has(mrTd) && hex(td.rtMr3) === rtMr3,
     "Unexpected TDX firmware or runtime measurement.",
   );
 
@@ -208,7 +248,7 @@ export async function verifyEnrollment({ launch, compose, nonce, evidence }) {
     rtMr1: hex(td.rtMr1),
     rtMr2: hex(td.rtMr2),
     rtMr3,
-    mrConfigId: approvedConfig(launch, hex(td.mrConfigId)),
+    mrConfigId: approvedConfig(launch, hex(td.mrConfigId), app),
     mrOwner: "0".repeat(96),
     mrOwnerConfig: "0".repeat(96),
   };

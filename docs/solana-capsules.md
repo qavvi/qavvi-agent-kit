@@ -8,6 +8,8 @@ For an end-to-end test, [run a measured worker](https://github.com/qavvi/qavvi-a
 
 ## Private review with a wallet-selected policy
 
+Run `npm run capsules:probe` from the installed Agent Kit checkout for a live hardware check without a wallet. Use the [release fingerprint and measurements](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/tdx/README.md) from an independently trusted checkout with the relay endpoint `https://qavvi.xyz/api/solana/v1/tdx`.
+
 Use the [Dstack enrollment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-dstack-enrollment.md) to approve the guest and pin its fresh key. The app and wallet each verify Intel evidence with independent release pins. The browser export `@qavvi/capsules/tdx/verify` also supports fetching signed Intel collateral through a cache. Keep the reviewed client and pins under your control if you do not want to trust website updates.
 
 ```js

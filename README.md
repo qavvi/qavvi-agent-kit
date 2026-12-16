@@ -29,7 +29,9 @@
 
 A wallet can block a payment to a different recipient or a swap with a lower minimum return, even when both versions fit the spending limit. Capsules bind each encrypted review to the exact Solana message. The wallet checks the final bytes, current accounts and consent before signing. The wallet adapter returns signed bytes. Only the separate devnet test command can submit a Capsule transaction after explicit approval.
 
-Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. For a self-hosted Intel TDX worker, [require hardware evidence](docs/capsule-tdx.md) before sending the request and again at the wallet.
+Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap.
+
+**Try a hardware review.** [Open Moss](https://chat.qavvi.xyz/#transaction) or run `npm run capsules:probe` from an installed checkout. The [probe](examples/solana/hardware.mjs) verifies a fresh Intel quote against the key and measurements shipped here. It changes the amount by one lamport to test the signed review. No wallet or funds required. [Inspect the release and devnet test](docs/tdx/README.md).
 
 [Deploy a wallet-policy TDX worker](docs/capsule-dstack-enrollment.md) to check different policies without sharing transaction details with the relay. The app verifies a fresh Intel quote against the approved release and pinned worker key before sending the encrypted message and limits. A failed check stops the review. Broadcast transactions remain public.
 

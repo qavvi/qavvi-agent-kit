@@ -1,5 +1,7 @@
 # Check a Solana Capsule against a transaction
 
+For a Moss review, use the [worker fingerprint and measurements](tdx/README.md) for the release that issued it. Verify your trust source independently of the review file.
+
 Use [Capsule Check](https://qavvi.xyz/capsule-check) or the SDK to answer two questions. Did the trusted worker sign this review? Did the final transaction keep every byte of the reviewed message?
 
 ## Choose which file to keep

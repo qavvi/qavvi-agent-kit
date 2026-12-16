@@ -63,7 +63,7 @@ Create `$release/launch.json` from the authenticated [deployment record](https:/
 }
 ```
 
-An optional `mrConfigId` (96 lowercase hex characters) requires that exact launch value. Otherwise the verifier accepts an empty MR_CONFIG_ID or the v1 encoding of the approved app compose hash. It records which one matched. A different configuration requires the independently checked launcher value. Never enroll from a measurement list supplied by the worker.
+For manifest v3 the verifier reconstructs [MR_CONFIG_ID](https://github.com/Dstack-TEE/dstack/blob/v0.6.7/dstack/dstack-types/src/mr_config.rs) from the approved app and instance IDs, compose hash, KMS identity and empty list of initialization scripts. An optional `mrConfigId` (96 lowercase hex characters) must also match. The older v2 profile allows a zero or v1 configuration ID unless you supply an exact ID. Never enroll from a measurement list supplied by the worker.
 
 Keep guest swap disabled. Enrollment refuses nonzero swap so the worker’s temporary signing key stays in memory.
 
@@ -75,7 +75,7 @@ node deploy/capsule-tdx/enroll.mjs "$release/launch.json"
 
 The tool authenticates to the enrollment endpoint, challenges the guest with 64 random bytes and verifies a domain-separated SHA-512 digest in REPORTDATA. It checks the exact reviewed Docker Compose file and launch settings, regenerates RTMR3 with the approved IDs, app epoch, OS, KMS and storage events, then checks Intel DCAP signatures and revocation data at the workstation's current time. It rejects debug guests, stale evidence, unexpected release settings and any platform status other than `UpToDate`.
 
-The [Dstack WASM verifier](https://github.com/Dstack-TEE/dstack/tree/next/sdk/verifier-wasm) reconstructs MRTD and RTMR0 to RTMR2 from the measured release and VM shape. Any error stops enrollment. The only successful output file is `measurements.json`. An existing file will not be overwritten. No step relies on an attestation verdict from the remote host.
+The [Dstack WASM verifier](https://github.com/Dstack-TEE/dstack/tree/next/sdk/verifier-wasm) reconstructs MRTD and RTMR0 to RTMR2 from the measured release and VM shape. The published OS archive contains both single-pass and two-pass firmware measurements in `measurement.tdx.cbor`. Only the value verified for this boot enters `measurements.json`. Any error stops enrollment. An existing file will not be overwritten. No step relies on an attestation verdict from the remote host.
 
 ## 4. Boot review mode and pin the signing identity
 
