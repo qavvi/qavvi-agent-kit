@@ -2,7 +2,7 @@
 
 The wallet reviews one direct Raydium CPMM exact-input swap, signs the exact message and checks what settled. Use test tokens only. Anyone can see a submitted transaction. The hardware protection covers the private review.
 
-Use `@qavvi/capsules` version 0.14.0 or the matching checkout of the Agent Kit. For the full kit replace the package prefix with `qavvi-agent-kit/solana`.
+Use `@qavvi/capsules` version 0.15.0 or the matching checkout of the Agent Kit. For the full kit replace the package prefix with `qavvi-agent-kit/solana`.
 
 ## Test it in Moss
 

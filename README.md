@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.14.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.14.0" />
+  <img src="https://img.shields.io/badge/version-0.15.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.15.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -24,6 +24,12 @@
 </p>
 
 ---
+
+## Verify a post-quantum Solana swap
+
+A Vector account authorized a Raydium devnet swap with **ML-DSA-44**. An Ed25519 wallet paid the network fee. Run `npm run capsules:verify-pq` offline from the installed checkout to verify both signatures and test a changed minimum. Append `-- --settlement` to check finalized balances on devnet. No wallet is needed for verification.
+
+[View the swap](https://explorer.solana.com/tx/5LsZ8yMzYQd2ATvfKGVyVejU62CWp8YCAcYhHKLeiZcbh2Wy2hMy5ja1UkBjA4jgC8y7U878nAUpuLKDgXUmtkQf?cluster=devnet) · [Integrate the SDK](docs/pq-swaps.md) · [Run Capsule benchmarks](https://qavvi.xyz/developers?mode=benchmarks) · [Test SIMD-0759 offline](docs/typed-signers.md)
 
 ## Qavvi Capsules for Solana
 
@@ -46,7 +52,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 Install just the Solana SDK in your application. You can [check the archive checksum](docs/solana-capsules.sha256) against this release before installing.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.14.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.15.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

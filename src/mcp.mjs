@@ -10,7 +10,7 @@ import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 
 export function createServer(client = createClient(), { protectedClient } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
-  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.14.0' });
+  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.15.0' });
   const wrap = fn => async args => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }; }
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }

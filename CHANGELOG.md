@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- Authorize a direct devnet Raydium swap with ML-DSA-44 via Vector, with a hardware-reviewed inner instruction and a separate conventional fee payer.
+- Replay the public devnet proof offline and optionally verify finalized settlement through Solana RPC.
+- Inspect the draft SIMD-0759 typed signature format offline, including a local ML-DSA-44 example.
+
 ## 0.14.0
 
 - Preview a direct devnet swap from public pool reserves without a wallet, using the SDK or the local MCP bridge.

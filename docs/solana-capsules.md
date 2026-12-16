@@ -1,5 +1,7 @@
 # Qavvi Capsules for Solana
 
+**Post-quantum swap authorization on devnet.** [Verify the ML-DSA-44 swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/pq-swaps.md) with `npx --no-install qavvi-verify-pq-swap --settlement`. This separate SDK path uses a Vector account, a standard Ed25519 fee payer and a Solana v1 envelope. The direct wallet path below uses legacy or v0 messages.
+
 [Swap test tokens in Moss](https://chat.qavvi.xyz/#swap) or [integrate a verified devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md). The hardware review is encrypted. Simulation sends transaction details to the RPC, and settlement is public.
 
 Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The wallet adapter returns signed bytes to your app. The adapter does not broadcast. Moss can submit a reviewed devnet swap after explicit wallet approval.
@@ -35,7 +37,7 @@ const checked = await checkBeforeSigning({
 
 The relay receives a nonce and a padded encrypted request. The measured guest checks the decrypted message and limits. A changed measurement, changed signing identity or missing proof stops the request. The worker does not sign or publish the transaction. RPC simulation exposes it to the RPC operator. Broadcasting makes it public. The separate hosted software example below allows its worker to read the message.
 
-## Supported messages in 0.14.0
+## Supported messages in 0.15.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -52,7 +54,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.14.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.15.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 
