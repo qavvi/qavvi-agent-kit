@@ -36,28 +36,32 @@ const workers = new Map([
     glmDeployment,
     new Map([
       [
-        "334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c",
-        Date.parse("2026-12-16T06:04:02Z"),
+        "d96c4dcc75d050108654bea9204b985a442e948aabd50d6aee0c9b496556f983",
+        Date.parse("2026-12-16T07:35:00Z"),
       ],
       [
-        "400dbeddb6c8d9119b3db5885e52084a670307ba8353fc00ede25277617410c4",
+        "db267f9753de0cf288155faf3a368db98ccafb6f4402b66ee01d179505e2cd15",
         Date.parse("2026-12-23T05:17:40Z"),
       ],
       [
-        "0773d468038ad42388bd7c12403ae4babd2730f7b9dc603eaf029da30d9c1585",
+        "81325aaae6319834cca7913ee8178a9ab2848cb39c81f94731aa413441bd57b4",
         Date.parse("2026-12-23T05:22:13Z"),
       ],
       [
-        "a8db99bc966b8e5f8a93a05cb82556e64dcd08e797957856e2cdac3ec71a780b",
+        "a1294f03c176d1e3583f53cee8bd44097fed695ab11123641958944ba9ce0db1",
         Date.parse("2026-12-23T06:02:57Z"),
       ],
       [
-        "8663025f37137f984e5f17023ba6183ab8c66e2780bcaa598ab0072640f556eb",
+        "931d4d8c75691c1cf5c3d14db01970196bd39c3c28976f675e8eae62a08898d9",
         Date.parse("2026-12-23T06:02:58Z"),
       ],
       [
-        "5d68d94339dba22f15f34c13ea363dd41da33a792a48a866781a0db796cf74f6",
+        "67dec715a6ffc3703ab0cbd75ee9c06acdc5c18cac078906c2bb7bffa5ae3c73",
         Date.parse("2026-12-23T06:03:46Z"),
+      ],
+      [
+        "5d68d94339dba22f15f34c13ea363dd41da33a792a48a866781a0db796cf74f6",
+        Date.parse("2026-12-23T07:35:00Z"),
       ],
     ]),
   ],
@@ -65,8 +69,48 @@ const workers = new Map([
     qwenDeployment,
     new Map([
       [
-        "5ba2055f648f3952f84bb20cd11afc2a8dec47112db8da07044c7d605a1e1e50",
-        Date.parse("2026-12-15T17:31:52Z"),
+        "2a32dbac2c707575156e8e50859d71f963c9e3acea8665769efdea957a620fbc",
+        Date.parse("2026-12-16T07:21:17Z"),
+      ],
+      [
+        "8ef518f4a82f46569ccfc03b94efafe330cd949f13add55937b911a61fe205af",
+        Date.parse("2026-12-22T17:31:52Z"),
+      ],
+      [
+        "fb5183db274619d028d113a6c5c30b20a0df5cd3f91cd613a1e8478d0849b5eb",
+        Date.parse("2026-12-23T06:22:12Z"),
+      ],
+      [
+        "e0b3c5b26fa69b1b48b21b072e40a946c17b9b5e271f97816947b2694e68741d",
+        Date.parse("2026-12-23T06:29:33Z"),
+      ],
+      [
+        "3afbaf9052efea8b2654221187ec9d4d0d233dff2b156d59731681c7eca61b47",
+        Date.parse("2026-12-23T06:31:21Z"),
+      ],
+      [
+        "3c4ad098a7e8a7756f14c072956fa3734b8e27b00630727e1afbd81e40018b70",
+        Date.parse("2026-12-23T06:40:31Z"),
+      ],
+      [
+        "8f7be02318bd874934cd2cdb00be99b16b976214ef7f90588c3aaa55435d557c",
+        Date.parse("2026-12-23T06:42:24Z"),
+      ],
+      [
+        "2637bce459b1730c8ba294692bcfda1cdd93b3e3aa7d65dd2b046b908ab0da51",
+        Date.parse("2026-12-23T06:44:06Z"),
+      ],
+      [
+        "4ad35cca29ab2dcb35d96e15ff947ce59d5eb50f01754bc3cf5bbc39404f6a5c",
+        Date.parse("2026-12-23T07:04:26Z"),
+      ],
+      [
+        "58d2d1496bfbb156e0a5c2f43a64cadf98b7a6364ef7991c78f175a5b1d2bd70",
+        Date.parse("2026-12-23T07:10:31Z"),
+      ],
+      [
+        "945464476cab3f06aab48a06f63d4e0d37cfdcd35e83ffe9bb77cc363ad64b84",
+        Date.parse("2026-12-23T07:21:17Z"),
       ],
     ]),
   ],
@@ -107,6 +151,20 @@ const workers = new Map([
       ],
     ]),
   ],
+]);
+
+// Only the exact worker logs previously observed on December 16, before
+// the shared restart. The second Qwen 3.8 worker remained unchanged.
+const beforeRestart = new Map([
+  [qwenDeployment, new Map([
+    ["5ba2055f648f3952f84bb20cd11afc2a8dec47112db8da07044c7d605a1e1e50", Date.parse("2026-12-15T17:31:52Z")],
+  ])],
+  [glmDeployment, new Map([
+    ["334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c", Date.parse("2026-12-16T06:04:02Z")],
+  ])],
+  [qwen38Deployment, new Map([
+    ["93debb066dc1aac3cc48187a9cff25a31662cc0f8c58b2485b969c20b2aa340a", Date.parse("2026-12-16T02:07:01Z")],
+  ])],
 ]);
 
 // Offline exports may include the previous measured deployments. They
@@ -233,16 +291,26 @@ function requireWorkers(models, expected) {
 // Imported reports select one generation of measurements for the
 // entire receipt. The SDK validates the quoted action digest and we
 // recompute it from the full log before any report can be trusted.
-export function archivedReceipt(attestations) {
-  return attestations.every((report) => {
-    const hash = report.composeManagerAttestation.actionsHash
-      .replace(/^0x/i, "").toLowerCase();
-    return Array.from(archivedWorkers.values()).some((logs) => logs.has(hash));
-  });
+const receiptPolicies = new Map([
+  ["current", workers],
+  ["before-restart", beforeRestart],
+  ["legacy", archivedWorkers],
+]);
+
+export function receiptGeneration(attestations) {
+  const hashes = attestations.map((report) =>
+    report.composeManagerAttestation.actionsHash.replace(/^0x/i, "").toLowerCase(),
+  );
+  for (const [generation, policy] of receiptPolicies) {
+    const logs = Array.from(policy.values());
+    if (hashes.length && hashes.every((hash) => logs.some((set) => set.has(hash))))
+      return generation;
+  }
+  throw new DeploymentChangedError();
 }
 
-export function checkReceiptWorkerSet(models, id, archived) {
-  if (archived && id === gpuId)
+export function checkReceiptWorkerSet(models, id, generation) {
+  if (generation === "legacy" && id === gpuId)
     return requireWorkers(models, new Set(deployments.get(id)));
   checkWorkerSet(models, id);
 }
@@ -287,8 +355,10 @@ export async function checkPins(d, kind, id = gpuId) {
   throw new DeploymentChangedError();
 }
 
-export function checkReceiptPins(d, id, archived) {
-  return checkModelPins(d, deployments.get(id), archived ? archivedWorkers : workers);
+export async function checkReceiptPins(d, id, generation) {
+  const policy = receiptPolicies.get(generation);
+  if (!policy) throw new DeploymentChangedError();
+  return checkModelPins(d, deployments.get(id), policy);
 }
 
 async function checkModelPins(d, allowed, pins) {

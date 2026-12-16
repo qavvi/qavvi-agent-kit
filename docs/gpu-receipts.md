@@ -55,7 +55,16 @@ Fresh public challenges verified Intel TDX and NVIDIA evidence for all four mode
 
 The [observed action logs](../tests/fixtures/near-dec16-actions.json) matched the published [Sage image pull](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/util-pull-sage.yaml), [shared deployment](https://github.com/nearai/cvm-compose-files/blob/93fc07fc2d98342b465b77bf701e4652327b1742/prod/pack-small-models.yaml) and [Qwen 3.8 configuration](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/qwen3.8-27b-sglang-tp1.yaml) file digests. The shared manager retains the latest startup and deployment records. The Qwen 3.8 manager can prune events 2 through 8 in order seven days after each event. [Regression tests](../tests/gpu-receipt.test.mjs) check every permitted digest and its earliest acceptance time. A changed or shortened sequence outside this list fails verification.
 
-The returning `d7871cce` worker supplied 101 actions. All 54 distinct file digests matched the corresponding upstream manifests, including the [updated GLM service](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/glm-5.3-flash-vllm-pd2x2.yaml). Its complete log has SHA-256 digest `334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c`. Five time-gated digests cover scheduled pruning of events 96 through 100 after seven days. The latest deployment record stays pinned.
+At 08:46 UTC we verified a fresh challenge for each route after NEAR updated the shared worker. The OS, launcher, gateway and GLM signing key matched the earlier review. We compared all eleven additional events with the previous ordered logs. The three distinct file hashes matched the two shared manifests and the staged GLM manifest.
+
+| Worker | Reviewed change | Full action log SHA-256 |
+| --- | --- | --- |
+| Shared | Five staging records, two activations and three nginx restarts. The [new shared file](https://github.com/nearai/cvm-compose-files/blob/9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1/prod/pack-small-models.yaml) updates the proxy, SGLang images and labels. | `2a32dbac2c707575156e8e50859d71f963c9e3acea8665769efdea957a620fbc` |
+| GLM | One [staging record](https://github.com/nearai/cvm-compose-files/blob/955b371a192d46352909002d64f8c75ea3be28c5/prod/glm-5.3-flash-vllm-pd2x2.yaml) after the original 101 events. Staging alone does not demonstrate activation. | `d96c4dcc75d050108654bea9204b985a442e948aabd50d6aee0c9b496556f983` |
+
+The verifier also allows exact, time-gated logs after the manager’s seven-day retention window. These remove events 6 through 14 and 16 in sequence from the shared log and events 96 through 100 and 102 from GLM. Both keep the latest deployment. Earlier six-event shared and 101-event GLM logs remain valid only for stored receipts from the same deployment generation. Current and historical reports cannot be combined. The unchanged Qwen 3.8 worker can appear in either set.
+
+The updated SGLang image and staged router have build workflow revisions that differ from their listed source revisions. Their exact source provenance remains unverified.
 
 The NEAR SDK verified these image digests against Sigstore build attestations. This review did not establish the provenance of every image or audit the source code.
 

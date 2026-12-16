@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { checkPins, checkReceiptPins, checkReceiptWorkerSet, checkWorkerSet, archivedReceipt, verifyGpuEvidence } from "../review/src/confidential/pins.js";
+import { checkPins, checkReceiptPins, checkReceiptWorkerSet, checkWorkerSet, receiptGeneration, verifyGpuEvidence } from "../review/src/confidential/pins.js";
 import {
   createGpuReceipt,
   gpuReceiptFormat,
@@ -35,7 +35,7 @@ test("historical receipts only accept the reviewed worker log and its exact sche
   const verify = (actions) => checkReceiptPins({
     ...d,
     composeManager: { ...d.composeManager, actions },
-  }, model, true);
+  }, model, "legacy");
   const seven = log.filter((_, i) => i !== 5);
   const six = seven.filter((event) => event.action !== "compose_stage");
   const clock = t.mock.method(Date, "now", () => Date.parse("2026-12-15T18:40:53Z"));
@@ -66,19 +66,19 @@ test("the archived second Qwen 3.8 worker has model-specific launcher, OS and or
     },
   };
   await assert.rejects(checkPins(worker, "model", qwen38));
-  await checkReceiptPins(worker, qwen38, true);
+  await checkReceiptPins(worker, qwen38, "legacy");
   for (const id of [undefined, model, ...qwenModels, qwen38.toLowerCase()]) {
-    await assert.rejects(checkReceiptPins(worker, id, true));
+    await assert.rejects(checkReceiptPins(worker, id, "legacy"));
   }
   const changed = { ...qwen38Measurements, osImageHash: "f".repeat(64) };
-  await assert.rejects(checkReceiptPins({ ...worker, runtimeMeasurements: changed }, qwen38, true));
+  await assert.rejects(checkReceiptPins({ ...worker, runtimeMeasurements: changed }, qwen38, "legacy"));
   await assert.rejects(checkReceiptPins({
     ...worker,
     composeManager: { ...worker.composeManager, runtimeMeasurements: changed },
-  }, qwen38, true));
+  }, qwen38, "legacy"));
   const verify = (actions) => checkReceiptPins({
     ...worker, composeManager: { ...worker.composeManager, actions },
-  }, qwen38, true);
+  }, qwen38, "legacy");
   const removed = new Set();
   let now = 0;
   t.mock.method(Date, "now", () => now);
@@ -149,24 +149,34 @@ test("receipt verification cannot mix historical and current reports", () => {
   const record = (actionsHash) => ({ composeManagerAttestation: { actionsHash } });
   const oldShared = record("f5ca1cd5fc973583a22bec4afb39f79d7d6a25dde5955b8df295c13f4008c577");
   const oldGlm = record("4af2129aa12dfe08881df5f9f4ddf13d7932261ba33782f87b2b2d247a0ef49e");
-  const live = record("334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c");
-  assert.equal(archivedReceipt([oldShared, oldGlm]), true);
-  assert.equal(archivedReceipt([oldShared, live]), false);
-  assert.equal(archivedReceipt([live]), false);
+  const earlyShared = record("5ba2055f648f3952f84bb20cd11afc2a8dec47112db8da07044c7d605a1e1e50");
+  const earlyGlm = record("334ecb206312385459c02edf25c2931cbdc8fe28247565a6b71184dd965d473c");
+  const shared = record("2a32dbac2c707575156e8e50859d71f963c9e3acea8665769efdea957a620fbc");
+  const glm = record("d96c4dcc75d050108654bea9204b985a442e948aabd50d6aee0c9b496556f983");
+  const unchanged = record("93debb066dc1aac3cc48187a9cff25a31662cc0f8c58b2485b969c20b2aa340a");
+  assert.equal(receiptGeneration([oldShared, oldGlm]), "legacy");
+  assert.equal(receiptGeneration([earlyShared, earlyGlm]), "before-restart");
+  assert.equal(receiptGeneration([earlyShared, unchanged]), "before-restart");
+  assert.equal(receiptGeneration([shared, glm]), "current");
+  assert.equal(receiptGeneration([shared, unchanged]), "current");
+  for (const set of [[], [oldShared, glm], [earlyShared, glm], [shared, earlyGlm], [oldShared, earlyGlm]]) {
+    assert.throws(() => receiptGeneration(set));
+  }
 });
 
 test("current workers require the complete measured log, exact OS and current manager", async (t) => {
   const actions = JSON.parse(await readFile(new URL("./fixtures/near-dec16-actions.json", import.meta.url), "utf8"));
   const { runtimeMeasurements: shared } = JSON.parse(await readFile(new URL("./fixtures/near-actions.json", import.meta.url), "utf8"));
   const glm = { ...shared, composeHash: "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b" };
-  let now = Date.parse("2026-12-16T06:04:02Z");
+  let now = Date.parse("2026-12-16T07:35:00Z");
+  const sharedExpiry = [5,6,7,8,9,10,11,12,13,15];
   t.mock.method(Date, "now", () => now);
   for (const [measurements, log, id, expire] of [
-    [shared, actions.shared, model, []],
-    [glm, actions.glm, model, [95, 96, 97, 98, 99]],
-    [shared, actions.shared, qwen38, []],
-    [shared, actions.shared, qwenModels[0], []],
-    [shared, actions.shared, qwenModels[1], []],
+    [shared, actions.shared, model, sharedExpiry],
+    [glm, actions.glm, model, [95, 96, 97, 98, 99, 101]],
+    [shared, actions.shared, qwen38, sharedExpiry],
+    [shared, actions.shared, qwenModels[0], sharedExpiry],
+    [shared, actions.shared, qwenModels[1], sharedExpiry],
     [qwen38Measurements, actions.qwen38, qwen38, [1, 2, 3, 4, 5, 6, 7]],
   ]) {
     const report = (actions, manager = {}) => ({
@@ -174,9 +184,19 @@ test("current workers require the complete measured log, exact OS and current ma
       composeManager: { runtimeMeasurements: measurements, actions, tcbStatus: "UpToDate", ...manager },
     });
     const verify = (actions, manager) => checkPins(report(actions, manager), "model", id);
+    now = Date.parse("2026-12-16T07:35:00Z");
+    if (log !== actions.qwen38) {
+      const early = log.slice(0, log === actions.shared ? 6 : 101);
+      await checkReceiptPins(report(early), id, "before-restart");
+      await assert.rejects(checkReceiptPins(report(log), id, "before-restart"));
+      await assert.rejects(verify(early));
+      now = Math.ceil(Date.parse(log.at(-1).timestamp) / 1000) * 1000 - 1;
+      await assert.rejects(verify(log));
+      now++;
+    }
     await verify(log);
-    await checkReceiptPins(report(log), id, false);
-    await assert.rejects(checkReceiptPins(report(log), id, true));
+    await checkReceiptPins(report(log), id, "current");
+    await assert.rejects(checkReceiptPins(report(log), id, "legacy"));
     await assert.rejects(verify(log, { tcbStatus: "OutOfDate" }));
     await assert.rejects(verify(log, { runtimeMeasurements: { ...measurements, osImageHash: "f".repeat(64) } }));
     const removed = new Set();
@@ -315,17 +335,18 @@ test("every route requires its exact deployment set even when workers share a ke
     [shared, qwenOnly, glmOnly], [shared, { ...qwenOnly, signingPublicKey: "b".repeat(64) }],
   ]) assert.throws(() => checkWorkerSet(workers, qwen38));
   assert.throws(() => checkWorkerSet([shared, qwenOnly], model));
-  checkReceiptWorkerSet([shared, glmOnly], model, true);
-  assert.throws(() => checkReceiptWorkerSet([glmOnly, glmOnly], model, true));
+  checkReceiptWorkerSet([shared, glmOnly], model, "legacy");
+  assert.throws(() => checkReceiptWorkerSet([glmOnly, glmOnly], model, "legacy"));
+  assert.throws(() => checkReceiptWorkerSet([shared, glmOnly], model, "before-restart"));
   assert.throws(() => checkWorkerSet([shared, glmOnly], model));
   const current = { ...shared, signingPublicKey: "5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff" };
   const activeGlm = { ...glmOnly, signingPublicKey: current.signingPublicKey };
   checkWorkerSet([current, activeGlm], model);
-  checkReceiptWorkerSet([activeGlm, current], model, false);
+  checkReceiptWorkerSet([activeGlm, current], model, "current");
   for (const subset of [[current], [activeGlm], [current, current], [activeGlm, activeGlm], [current, glmOnly]]) {
     assert.throws(() => checkWorkerSet(subset, model));
-    assert.throws(() => checkReceiptWorkerSet(subset, model, false));
-    assert.throws(() => checkReceiptWorkerSet(subset, model, true));
+    assert.throws(() => checkReceiptWorkerSet(subset, model, "current"));
+    assert.throws(() => checkReceiptWorkerSet(subset, model, "legacy"));
   }
   assert.throws(() => checkWorkerSet([shared], model));
   for (const id of qwenModels) {

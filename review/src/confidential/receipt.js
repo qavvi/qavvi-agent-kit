@@ -1,6 +1,6 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { getGpuModel } from "../../shared/gpu-models.js";
-import { archivedReceipt, checkReceiptPins, checkReceiptWorkerSet, verifyGpuEvidence } from "./pins.js";
+import { receiptGeneration, checkReceiptPins, checkReceiptWorkerSet, verifyGpuEvidence } from "./pins.js";
 
 export const gpuReceiptFormat = "qavvi.gpu-receipt.v1";
 export const gpuReceiptMaxBytes = 3_500_000;
@@ -214,7 +214,7 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
   if (hardware === false) return { ...summary, hardware: false };
   try {
     const { verifyModelAttestation, createGpuEvidenceVerifier } = await import("@nearai/inference-sdk");
-    const archived = archivedReceipt(receipt.attestations);
+    const generation = receiptGeneration(receipt.attestations);
     const workers = await Promise.all(
       receipt.attestations.map((attestation) =>
         verifyModelAttestation({
@@ -227,13 +227,13 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
           verifiers: {
             gpuEvidence: verifyGpuEvidence(createGpuEvidenceVerifier()),
             deployment: (d) =>
-              checkReceiptPins(d, summary.model, archived),
+              checkReceiptPins(d, summary.model, generation),
           },
         }),
       ),
     );
     for (const worker of workers) checkVerifiedIdentity(worker, summary.signer);
-    checkReceiptWorkerSet(workers, summary.model, archived);
+    checkReceiptWorkerSet(workers, summary.model, generation);
   } catch {
     throw Error(
       "The signature matches the included key. The hardware evidence could not be verified.",

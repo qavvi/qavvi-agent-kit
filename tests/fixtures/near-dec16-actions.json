@@ -58,6 +58,213 @@
       "services": [
         "sage"
       ]
+    },
+    {
+      "timestamp": "2026-12-16T06:22:11.813713309+00:00",
+      "action": "compose_stage",
+      "tag": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "b573800c2fbb51d22ffc08841eb1fce928664bad8b25e570ccc05f50d2d94161",
+      "services": [
+        "model-sg-flux2-klein-4b-tp1",
+        "model-sg-glm53-w4afp8-tp2-r1",
+        "model-sg-glm53-w4afp8-tp2-r2",
+        "model-sg-qwen36-35b-a3b-fp8-tp1-r1",
+        "model-sg-qwen38-27b-fp8-tp1-coloc",
+        "proxy-flux2-klein-4b",
+        "proxy-glm53",
+        "proxy-privacy-filter",
+        "proxy-qwen3-embedding-0.6b",
+        "proxy-qwen3-reranker-0.6b",
+        "proxy-qwen36-35b-a3b",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated",
+        "proxy-qwen3vl-30b-a3b",
+        "proxy-whisper-large-v3",
+        "otelcol-contrib",
+        "nginx",
+        "nginx-qwen38"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T06:29:32.562383221+00:00",
+      "action": "compose_stage",
+      "tag": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "b573800c2fbb51d22ffc08841eb1fce928664bad8b25e570ccc05f50d2d94161",
+      "services": [
+        "model-downloader",
+        "nginx",
+        "model-proxy-registrar",
+        "model-downloader-qwen36",
+        "proxy-qwen36-35b-a3b",
+        "model-sg-qwen36-35b-a3b-fp8-tp1-r1",
+        "model-downloader-qwen38",
+        "proxy-qwen38-27b",
+        "model-sg-qwen38-27b-fp8-tp1-coloc",
+        "nginx-qwen38",
+        "qwen38-lora-adapter-downloader",
+        "proxy-qwen38-27b-abliterated",
+        "proxy-glm53",
+        "sidecar-glm53-netns-a",
+        "model-vllm-glm53-a-prefill0",
+        "model-vllm-glm53-a-decode0",
+        "pd-router-glm53-a",
+        "model-sg-glm53-w4afp8-tp2-r1",
+        "model-sg-glm53-w4afp8-tp2-r2",
+        "glm53-ghost-aggregator",
+        "model-downloader-flux2",
+        "proxy-flux2-klein-4b",
+        "model-sg-flux2-klein-4b-tp1",
+        "model-downloader-qwen3vl",
+        "proxy-qwen3vl-30b-a3b",
+        "model-vllm-qwen3vl-30b-a3b-fp8-tp1",
+        "model-downloader-qwen3-embedding",
+        "proxy-qwen3-embedding-0.6b",
+        "model-vllm-qwen3-embedding-0.6b-tp1",
+        "model-downloader-qwen3-reranker"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T06:31:20.582375244+00:00",
+      "action": "compose_stage",
+      "tag": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "b573800c2fbb51d22ffc08841eb1fce928664bad8b25e570ccc05f50d2d94161",
+      "services": [
+        "proxy-qwen3-reranker-0.6b",
+        "model-vllm-qwen3-reranker-0.6b-tp1",
+        "model-downloader-whisper",
+        "proxy-whisper-large-v3",
+        "model-vllm-whisper-large-v3-tp1",
+        "model-downloader-privacy-filter",
+        "proxy-privacy-filter",
+        "model-privacy-filter",
+        "dcgm-privacy-filter",
+        "dcgm-qwen36-35b-a3b",
+        "dcgm-glm53",
+        "dcgm-shared-gpu3",
+        "engine-egress-probe",
+        "otelcol-contrib"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T06:40:30.701107033+00:00",
+      "action": "compose_stage",
+      "tag": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "commit": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "5acd98e0538dbcf76eae63221bf56ab0c0dc99fa27c3fdcf6235002a0f9a4b22",
+      "services": [
+        "model-downloader",
+        "nginx",
+        "model-proxy-registrar",
+        "model-downloader-qwen36",
+        "proxy-qwen36-35b-a3b",
+        "model-sg-qwen36-35b-a3b-fp8-tp1-r1",
+        "model-downloader-qwen38",
+        "proxy-qwen38-27b",
+        "model-sg-qwen38-27b-fp8-tp1-coloc",
+        "nginx-qwen38",
+        "qwen38-lora-adapter-downloader",
+        "proxy-qwen38-27b-abliterated",
+        "proxy-glm53",
+        "sidecar-glm53-netns-a",
+        "model-vllm-glm53-a-prefill0",
+        "model-vllm-glm53-a-decode0",
+        "pd-router-glm53-a",
+        "model-sg-glm53-w4afp8-tp2-r1",
+        "model-sg-glm53-w4afp8-tp2-r2",
+        "glm53-ghost-aggregator",
+        "model-downloader-flux2",
+        "proxy-flux2-klein-4b",
+        "model-sg-flux2-klein-4b-tp1",
+        "model-downloader-qwen3vl",
+        "proxy-qwen3vl-30b-a3b",
+        "model-vllm-qwen3vl-30b-a3b-fp8-tp1",
+        "model-downloader-qwen3-embedding",
+        "proxy-qwen3-embedding-0.6b",
+        "model-vllm-qwen3-embedding-0.6b-tp1",
+        "model-downloader-qwen3-reranker"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T06:42:23.180975094+00:00",
+      "action": "compose_stage",
+      "tag": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "commit": "93fc07fc2d98342b465b77bf701e4652327b1742",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "5acd98e0538dbcf76eae63221bf56ab0c0dc99fa27c3fdcf6235002a0f9a4b22",
+      "services": [
+        "proxy-qwen3-reranker-0.6b",
+        "model-vllm-qwen3-reranker-0.6b-tp1",
+        "model-downloader-whisper",
+        "proxy-whisper-large-v3",
+        "model-vllm-whisper-large-v3-tp1",
+        "model-downloader-privacy-filter",
+        "proxy-privacy-filter",
+        "model-privacy-filter",
+        "dcgm-privacy-filter",
+        "dcgm-qwen36-35b-a3b",
+        "dcgm-glm53",
+        "dcgm-shared-gpu3",
+        "engine-egress-probe",
+        "otelcol-contrib"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T06:44:05.057262065+00:00",
+      "action": "compose_up",
+      "tag": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "b573800c2fbb51d22ffc08841eb1fce928664bad8b25e570ccc05f50d2d94161",
+      "services": [
+        "model-sg-flux2-klein-4b-tp1",
+        "model-sg-qwen36-35b-a3b-fp8-tp1-r1",
+        "model-sg-qwen38-27b-fp8-tp1-coloc",
+        "proxy-flux2-klein-4b",
+        "proxy-privacy-filter",
+        "proxy-qwen3-embedding-0.6b",
+        "proxy-qwen3-reranker-0.6b",
+        "proxy-qwen36-35b-a3b",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated",
+        "proxy-qwen3vl-30b-a3b",
+        "proxy-whisper-large-v3"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T07:04:25.962124732+00:00",
+      "action": "docker_restart",
+      "container": "nginx"
+    },
+    {
+      "timestamp": "2026-12-16T07:10:30.424611263+00:00",
+      "action": "docker_restart",
+      "container": "nginx-qwen38"
+    },
+    {
+      "timestamp": "2026-12-16T07:18:01.456545462+00:00",
+      "action": "compose_up",
+      "tag": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "commit": "9a35b9fb514e09ecb3a39ec3820f11a8d447b4a1",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "b573800c2fbb51d22ffc08841eb1fce928664bad8b25e570ccc05f50d2d94161",
+      "services": [
+        "model-vllm-glm53-a-decode0",
+        "model-vllm-glm53-a-prefill0",
+        "pd-router-glm53-a",
+        "proxy-glm53"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T07:21:16.787537147+00:00",
+      "action": "docker_restart",
+      "container": "nginx"
     }
   ],
   "qwen38": [
@@ -1283,6 +1490,23 @@
       "file": "prod/glm-5.3-flash-vllm-pd2x2.yaml",
       "file_sha256": "b417a8f3c580e72ab5a8aa970f6185af5fd444aed94a43029d7f34a429a04ea7",
       "services": [
+        "model-proxy-registrar"
+      ]
+    },
+    {
+      "timestamp": "2026-12-16T07:34:59.195204205+00:00",
+      "action": "compose_stage",
+      "tag": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "commit": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "file": "prod/glm-5.3-flash-vllm-pd2x2.yaml",
+      "file_sha256": "49391737350cf825270d5fdb120aaa4319c67836bf5367d1d7c9661d2fbaea50",
+      "services": [
+        "model-vllm-glm53-a-decode0",
+        "model-vllm-glm53-a-prefill0",
+        "model-vllm-glm53-b-decode0",
+        "model-vllm-glm53-b-prefill0",
+        "pd-router-glm53-a",
+        "pd-router-glm53-b",
         "model-proxy-registrar"
       ]
     }
