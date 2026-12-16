@@ -494,3 +494,67 @@ test("GPU receipt CLI labels offline verification and fails on altered files", a
   assert.equal(bad.status, 1);
   assert.doesNotMatch(bad.stderr, /sensitive-input/);
 });
+
+test("direct Node chat verifies each reply and withholds text on a mismatched receipt", {
+  skip: process.versions.node.localeCompare("24.22.1", "en", { numeric: true }) < 0,
+}, async (t) => {
+  // Simulate the SDK boundary only. No hardware, prompt, or key leaves the test.
+  const { createConfidentialClient } = await import("qavvi-agent-kit/confidential");
+  const { InferenceClient } = await import("@nearai/inference-sdk/node");
+  const id = qwenModels[0];
+  const proof = fixture(id);
+  const composeHash = "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9";
+  const deployment = { runtimeMeasurements: { composeHash } };
+  proof.attestation.deployment = deployment;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    requests.push(String(url));
+    return Response.json({ available: true, model: id });
+  });
+  const seen = [];
+  t.mock.method(InferenceClient.prototype, "verify", async (model) => {
+    seen.push(model);
+    return {
+      models: proof.attestations,
+      gateway: { deploymentProvenance: "verified", deployment },
+      verifiedAt: Date.now(),
+    };
+  });
+  const submitted = [];
+  t.mock.method(InferenceClient.prototype, "sendSecureCompletion", async ({ input }) => {
+    submitted.push(await input.json());
+    return {
+      protocol: "chat",
+      requestBody: new Uint8Array(),
+      response: Response.json({ encrypted_response: "synthetic" }),
+      decryptJsonResponse: async () => Response.json({
+        id: proof.id,
+        model: id,
+        usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+        choices: [{ finish_reason: "stop", message: { content: "private reply" } }],
+      }),
+    };
+  });
+  t.mock.method(InferenceClient.prototype, "verifyResponse", async () => proof);
+  const client = createConfidentialClient({ model: id, maxCalls: 2 });
+  assert.deepEqual((await client.verify()).workers, [composeHash]);
+  assert.equal(client.remaining, 2);
+  const body = { messages: [{ role: "user", content: "original" }], max_completion_tokens: 50 };
+  const pending = client.chat(body);
+  body.messages[0].content = "changed";
+  const reply = await pending;
+  assert.equal(reply.text, "private reply");
+  assert.equal(reply.finish, "stop");
+  assert.equal(reply.usage.total_tokens, 4);
+  assert.equal((await verifyGpuReceipt(reply.receipt, offline)).model, id);
+  assert.doesNotMatch(JSON.stringify(reply.receipt), /private reply|original|sensitive/);
+  assert.equal(submitted[0].messages[0].content, "original");
+  assert.equal(submitted[0].max_tokens, 50);
+  assert.equal(submitted[0].stream, false);
+  proof.signature.signedText = proof.signature.signedText.replace(requestHash, responseHash);
+  await assert.rejects(client.chat(body), /No verified reply/);
+  assert.equal(client.remaining, 0);
+  assert.deepEqual(seen, [id, id, id]);
+  assert.equal(submitted.length, 2);
+  assert.deepEqual(requests, Array(2).fill("https://chat.qavvi.xyz/api/confidential/v1/status?model=" + encodeURIComponent(id)));
+});

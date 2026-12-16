@@ -2,6 +2,8 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
 import {
   createOneTimeWorker,
+  createHostedIdentity,
+  hostedModel,
   closeOneTimeWorker,
   makeManifest,
   verifyManifest,
@@ -12,6 +14,7 @@ import {
   verifyTransferBinding,
 } from "../../shared/sealed.js";
 import { normalizePolicy, reviewTransfer } from "./transfer.js";
+import { hostedTransport } from "./http.js";
 import {
   normalizeTokenPolicy,
   reviewTokenTransfer,
@@ -191,7 +194,7 @@ export async function createSolanaWorker({ seed, policy, attest }) {
   const model = profile(trusted, attest);
   const worker = await createOneTimeWorker(seed);
   return Object.freeze({
-    fingerprint: worker.fingerprint,
+    ...reviewWorker(worker, model, trusted),
     async manifest() {
       check(
         model !== tdx,
@@ -217,6 +220,21 @@ export async function createSolanaWorker({ seed, policy, attest }) {
       );
       return { manifest, attestation: { nonce, quote: encode(quote) } };
     },
+  });
+}
+
+export async function createHostedWorker(options) {
+  const { seed, store } = exact(options, ["seed", "store"]);
+  const worker = await createHostedIdentity(seed, store);
+  return Object.freeze({
+    ...reviewWorker(worker, hostedModel),
+    manifest: () => makeManifest(worker, { mode, model: hostedModel }),
+  });
+}
+
+function reviewWorker(worker, model, workerPolicy) {
+  return {
+    fingerprint: worker.fingerprint,
     async review(envelope) {
       const { manifest, request } = exact(structuredClone(envelope), [
         "manifest",
@@ -230,11 +248,14 @@ export async function createSolanaWorker({ seed, policy, attest }) {
         request,
         (id, expiresAt) => id === request.id && expiresAt > Date.now(),
       );
-      const { message, opening, challenge } = exact(payload, [
-        "message",
-        "opening",
-        "challenge",
-      ]);
+      const names = ["message", "opening", "challenge"];
+      if (model === hostedModel) names.push("policy");
+      const { message, opening, challenge } = exact(payload, names);
+      // A hosted review enforces the exact caller-supplied limits. It makes
+      // no independent claim about who authorized them. The wallet must
+      // supply its own matching policy again before signing.
+      const trusted =
+        model === hostedModel ? normalize(payload.policy) : workerPolicy;
       const bytes = decodeMessage(message);
       decode(bytes, trusted);
       const commitment = await commit(
@@ -247,7 +268,7 @@ export async function createSolanaWorker({ seed, policy, attest }) {
       return sealTransferResponse(session, commitment);
     },
     close: () => closeOneTimeWorker(worker),
-  });
+  };
 }
 
 export async function reviewSolanaTransaction({
@@ -258,9 +279,48 @@ export async function reviewSolanaTransaction({
   transport,
   verifyHardware,
 }) {
-  const bytes = snapshot(message);
   const trusted = normalize(policy);
-  const model = profile(trusted, verifyHardware);
+  return requestReview(
+    { message, challenge, workerPin, transport },
+    trusted,
+    profile(trusted, verifyHardware),
+    verifyHardware,
+  );
+}
+
+export async function reviewHostedTransaction({
+  message,
+  policy,
+  challenge,
+  workerPin,
+  url = "https://qavvi.xyz/api/solana/v1",
+  fetch,
+  verifyHardware,
+  ...unsupported
+}) {
+  check(
+    verifyHardware === undefined && Object.keys(unsupported).length === 0,
+    "Hosted software review does not accept hardware or custom profile settings.",
+  );
+  return requestReview(
+    {
+      message,
+      challenge,
+      workerPin,
+      transport: hostedTransport({ url, fetch }),
+    },
+    normalize(policy),
+    hostedModel,
+  );
+}
+
+async function requestReview(
+  { message, challenge, workerPin, transport },
+  trusted,
+  model,
+  verifyHardware,
+) {
+  const bytes = snapshot(message);
   decode(bytes, trusted);
   checkHash(workerPin);
   checkHash(challenge);
@@ -288,6 +348,7 @@ export async function reviewSolanaTransaction({
     message: encode(bytes),
     opening,
     challenge,
+    ...(model === hostedModel ? { policy: trusted } : {}),
   });
   const { reply, binding } = exact(
     structuredClone(await transport.review({ manifest, request })),
@@ -322,7 +383,7 @@ async function authenticate(proof, workerPin, verifyHardware) {
   const { evidence, binding } = proof;
   const model = evidence?.manifest?.model;
   check(
-    [legacy, transaction, tdx].includes(model) &&
+    [legacy, transaction, tdx, hostedModel].includes(model) &&
       proof.version === (model === legacy ? version : v2),
   );
   exact(
@@ -368,10 +429,14 @@ export async function inspectSolanaTransaction({
 }) {
   const bytes = snapshot(message);
   const trusted = normalize(policy);
-  const model = profile(trusted, verifyHardware);
   const transfer = decode(bytes, trusted);
   const proof = structuredClone(capsule);
-  checkManifest(proof?.evidence?.manifest, model);
+  const manifest = proof?.evidence?.manifest;
+  const model =
+    verifyHardware === undefined && manifest?.model === hostedModel
+      ? hostedModel
+      : profile(trusted, verifyHardware);
+  checkManifest(manifest, model);
   if (model === tdx)
     check(
       proof.attestation?.nonce === (await quoteNonce(challenge, opening)),

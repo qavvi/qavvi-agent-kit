@@ -14,6 +14,12 @@ A consumed approval stays locked after failure or timeout. Check the stored outc
 
 Protected mode (`qavvi-pq-v1`) extends the optional manifest utility with persistent provider trust roots, dual-signed rotations, account-controlled terminal revocation, signed client requests, gateway dispatch authorizations and provider responses. See [protocol](docs/post-quantum-protocol.md) and [review status](docs/security-review.md). Only participating signed POST adapters are supported; other routes retain their documented authorization boundaries. A client can intentionally choose ordinary mode, but cannot downgrade an already prepared protected review. TLS, chain signatures and local host security are separate dependencies.
 
+## Hosted Solana reviews
+
+The [hosted reviewer](docs/solana-capsules.md#hosted-review) decrypts each transaction and its caller-supplied policy. The operator can see or retain both. The signing seed and the key store are distinct trust boundaries. Atomic deletion of the encrypted KEM secret prevents a second replica from opening another envelope for that grant. An attacker who controls the storage backend, backups and storage encryption key may recover old keys or restore consumed grants.
+
+The wallet must compare the final message against an independently trusted policy, check the worker pin, validate account state, obtain consent and consume a wallet-issued challenge before signing. A valid review proves neither approval nor settlement. This software route cannot satisfy hardware verification. Wallet signatures and public settlement retain their normal Solana security properties.
+
 ## Sealed inference
 
 The [sealed client](docs/sealed-client.md) uses a separate protocol for model requests. The pinned worker decrypts each request and signs a receipt over encrypted request and reply hashes. Anyone with the worker seed can sign statements and decrypt recorded traffic. A verified receipt cannot establish trusted hardware, model execution, correct output or the identity of the caller. Consult the [protocol](docs/sealed-protocol.md) for key distribution, replay prevention and metadata visibility.

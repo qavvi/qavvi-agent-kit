@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.10.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.10.0" />
+  <img src="https://img.shields.io/badge/version-0.11.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.11.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -31,14 +31,16 @@ A wallet can block a payment to a different recipient or a swap with a lower min
 
 Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. For a self-hosted Intel TDX worker, [require hardware evidence](docs/capsule-tdx.md) before sending the request and again at the wallet.
 
-[Run a hardware-backed devnet test](docs/capsule-devnet.md) · [Deploy a review worker](docs/capsule-tdx-worker.md)
+[Try a hosted review](docs/solana-capsules.md#hosted-review) with the SDK. Your wallet supplies the limits. A pinned software worker reads the encrypted request and returns signed evidence. The wallet rechecks the final message. No wallet connection or funds are needed for the example.
+
+[Check a proposed payment from an agent](docs/agent-guard.md) · [Run a hardware-backed devnet test](docs/capsule-devnet.md) · [Deploy a review worker](docs/capsule-tdx-worker.md)
 
 [Check a transaction](https://qavvi.xyz/capsule-check) · [Wallet Standard](docs/capsule-wallet.md) · [Try the browser demo](https://qavvi.xyz/docs?topic=solana) · [Integrate a wallet](docs/solana-capsules.md) · [Run the local example](examples/solana/demo.mjs)
 
 Install just the Solana SDK in your application. You can [check the archive checksum](docs/solana-capsules.sha256) against this release before installing.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.10.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.11.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 
@@ -49,6 +51,20 @@ The example creates a fresh local worker and writes two test messages to a new f
 The full Agent Kit exports the same API at `qavvi-agent-kit/solana`. After installing dependencies, run `npm run capsules:demo` for SOL and `npm run capsules:tokens` for [SPL and swaps](examples/solana/tokens.mjs).
 
 ## Choose an inference route
+
+[Call confidential AI directly from a Node app](docs/confidential-client.md) with the full Agent Kit. On Node.js 24.22.1 or later, verify the selected worker without sending a prompt.
+
+```js
+import { createConfidentialClient } from "qavvi-agent-kit/confidential"
+
+const client = createConfidentialClient({
+  model: "Qwen/Qwen3.6-35B-A3B-FP8",
+  maxCalls: 1
+})
+await client.verify()
+```
+
+Use `client.chat({ messages })` to send one encrypted text request and receive a verified answer and GPU receipt. Every chat checks hardware again. This route uses classical encryption and Qavvi's shared inference allowance.
 
 - [Use confidential GPUs](docs/private-relay.md) from an OpenAI-compatible app. The relay checks hardware evidence and encrypts requests to the selected GPU using X25519.
 - [Run a private worker](docs/private-worker.md) on a machine you trust. Each request uses a fresh hybrid ML-KEM-768 and X25519 key. The worker signs the receipt with ML-DSA-65. [Connect an OpenAI-compatible app](docs/private-worker.md#connect-an-openai-compatible-app), [pair in your browser](https://qavvi.xyz/direct) or call the worker from a script. You control the model host and verify its identity.

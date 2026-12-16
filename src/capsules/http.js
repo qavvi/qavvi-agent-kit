@@ -95,10 +95,16 @@ function endpoint(url) {
   return parsed.href.replace(/\/+$/, "");
 }
 
-export function capsuleHttpTransport({
-  url,
-  fetch: fetcher = globalThis.fetch,
-}) {
+export function capsuleHttpTransport(options) {
+  return transport(options, limit);
+}
+
+// The hosted profile carries the wallet policy inside its encrypted payload.
+export function hostedTransport(options) {
+  return transport(options, 24 * 1024);
+}
+
+function transport({ url, fetch: fetcher = globalThis.fetch }, envelopeLimit) {
   const base = endpoint(url);
   if (typeof fetcher !== "function")
     throw Error("A Fetch implementation is required.");
@@ -114,7 +120,7 @@ export function capsuleHttpTransport({
       if (route === "review" && !envelope(data)) throw Error(invalid);
       const pending = fetcher(base + "/" + route, {
         method: "POST",
-        body: encode(data),
+        body: encode(data, route === "review" ? envelopeLimit : limit),
         headers: {
           "content-type": "application/json",
           accept: "application/json",

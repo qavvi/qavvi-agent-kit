@@ -2,11 +2,11 @@
 
 Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The wallet adapter returns signed bytes to your app. Only the separate devnet test command submits a transaction after explicit approval.
 
-[Check an actual transaction](https://qavvi.xyz/capsule-check) · [Export a private review](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md) · [Use a Wallet Standard account](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md)
+[Try a hosted review](#hosted-review) · [Check an actual transaction](https://qavvi.xyz/capsule-check) · [Export a private review](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md) · [Use a Wallet Standard account](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md)
 
 For an end-to-end test, [run a measured worker](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx-worker.md) and [verify a devnet transfer](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-devnet.md). You can check hardware before funding a test wallet.
 
-## Supported messages in 0.10.0
+## Supported messages in 0.11.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -23,7 +23,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.10.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.11.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 
@@ -46,6 +46,60 @@ npm run capsules:tokens
 The [token and swap example](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/tokens.mjs) changes the amount and output floor by one unit. Both edits are within the configured limits. Both invalidate the original review.
 
 The SOL demo rejects a change of one lamport, accepts the reviewed message once and rejects reuse. The demo creates both endpoints locally. Its fingerprint is for this run only. Keep the file path unused or omit the filename.
+
+## Hosted review
+
+Review a transaction without running a server. Your app encrypts the message, the wallet's exact policy, a fresh challenge and an opening for the Qavvi software worker. The worker reads those fields, checks the instruction against the supplied policy and signs a commitment. The wallet independently checks its own limits and every byte before it can sign. A hosted review alone gives no authority to move funds.
+
+Use the following example after installing the SDK. It sends synthetic data to Qavvi. It never connects to a wallet or RPC. Both amounts satisfy the cap, but the second message differs from the reviewed bytes.
+
+```js
+import { createTransferMessage, inspectSolanaTransaction } from "@qavvi/capsules"
+import { reviewHostedTransaction } from "@qavvi/capsules/hosted"
+
+const workerPin = "55c760148ce2f84084d3dce6fc8687c00cc9ce1a8e000ca2d333168e828ec56d"
+const policy = {
+  genesisHash: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  sender: "29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2",
+  recipient: "3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3",
+  maxLamports: "1000"
+}
+const transfer = lamports => createTransferMessage({
+  ...policy, lamports,
+  recentBlockhash: "4Ss5JMkXAD9Z7cktFEdrqeMuT6jGMF1pVozTyPHZ6zT4"
+})
+const challenge = Array.from(crypto.getRandomValues(new Uint8Array(32)),
+  byte => byte.toString(16).padStart(2, "0")).join("")
+const input = { policy, workerPin, challenge, message: transfer("500") }
+const result = await reviewHostedTransaction(input)
+const reviewed = { ...input, ...result }
+await inspectSolanaTransaction(reviewed)
+const changed = { ...reviewed, message: transfer("501") }
+const blocked = await inspectSolanaTransaction(changed).then(() => false, () => true)
+if (!blocked) throw Error("Expected a changed message to fail verification.")
+console.log("Verified 500 lamports. Blocked 501 lamports.")
+```
+
+In the full Agent Kit import `qavvi-agent-kit/solana/hosted`. Use the same API for a classic SPL transfer or direct Raydium swap. Pin the expected worker fingerprint from a trusted release. Never learn it from the manifest, transaction or review. If it changes, stop and verify the rotation independently.
+
+For a real wallet, issue and store the challenge on the wallet side. Use [the signing adapter](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md) with the final candidate, wallet-owned policy, trusted worker pin, fresh RPC checks, explicit approval and one-time challenge consumption. Never accept limits supplied solely by an agent. The [offline verifier](https://qavvi.xyz/capsule-check) checks historical evidence only.
+
+### Hosted trust boundary
+
+The SDK posts an empty JSON object to `https://qavvi.xyz/api/solana/v1/manifest`, verifies the signed profile and fingerprint, then posts the encrypted envelope to `/api/solana/v1/review`. Hosted reviews use the signed profile `qavvi/solana-hosted-v1`. No retries, credentials, redirects, signing or broadcast occur in the default client. Network metadata and payload length remain visible. A failed call requires a fresh review.
+
+The hosted operator can see the decrypted request. The signature binds the result to a software key. It cannot prove hardware isolation, who chose the limits, the safety of a recipient or settlement on chain. For hardware verification, use an independently measured [TDX worker](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx.md) and require `verifyHardware` at both ends. Hardware-required checks reject hosted reviews.
+
+### Replicated software workers
+
+To run the same software profile under your own signing identity, call `await createHostedWorker({ seed, store })` from the hosted module. Route authorized POSTs to `worker.manifest()` for an empty JSON object and `worker.review({ manifest, request })` for the encrypted envelope. Use HTTPS, authorization, rate limits, generic errors, no request logs, no caches and body limits of 64 bytes and 24 KiB respectively. Configure clients with your own `url` and trusted `workerPin`. A trusted `fetch` wrapper can attach an authorization header.
+
+Give replicas a dedicated random 32-byte signing seed from a secret manager. The HKDF signing info is `qavvi-sealed-v1/solana-hosted-v1-signing`. The commitment binding uses the signature label `solana-hosted-v1`. Keep the signing and storage encryption keys separate. The shared store must provide two asynchronous operations.
+
+- `put(id, secretBytes, expiresAt)` encrypts and stores one fresh 32-byte KEM secret under the signed manifest hash (64 lowercase hex characters). Authenticate the ID and expiry, reject collisions and throw on failure. Copy the bytes before returning. Delete expired entries. The expiry is in Unix milliseconds, five minutes after issuance.
+- `take(id)` atomically deletes and returns the matching unexpired secret as a new `Uint8Array`, or returns `null` if missing. Deletion must commit before release. Never restore a consumed slot, including during failover. The SDK consumes a slot before opening its ciphertext. A corrupt ciphertext can spend it. Request expiry is at most 90 seconds.
+
+Call `worker.close()` on shutdown. This clears the local signing state. Other replicas may still redeem outstanding slots. Revoke a compromised identity by removing its pin and invalidating its stored slots. The SDK attempts to overwrite temporary key buffers. JavaScript, database backups and runtime snapshots can retain copies.
 
 ## 1. Set the policy and trust anchor
 
@@ -213,13 +267,13 @@ The first function authenticates the signed evidence. The second also checks the
 
 ## What the evidence means
 
-The [sealed protocol](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/sealed-protocol.md) derives separate AES-256-GCM keys for the request and reply using hybrid ML-KEM-768 and X25519. The worker checks a single supported instruction against its local policy. It signs a receipt over the encrypted exchange and separately signs a binding between that receipt signature and the salted commitment with ML-DSA-65. The original software SOL commitment is SHA-256 of the UTF-8 JSON array below, without whitespace. Binary message data is standard padded base64. The client generates a fresh 32-byte opening in lowercase hex.
+The [sealed protocol](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/sealed-protocol.md) derives separate AES-256-GCM keys for the request and reply using hybrid ML-KEM-768 and X25519. The worker checks a single supported instruction. A self-hosted worker uses local policy. The hosted software profile checks the wallet policy included in the encrypted request. It signs a receipt over the encrypted exchange and separately signs a binding between that receipt signature and the salted commitment with ML-DSA-65. The original software SOL commitment is SHA-256 of the UTF-8 JSON array below, without whitespace. Binary message data is standard padded base64. The client generates a fresh 32-byte opening in lowercase hex.
 
 ```js
 ["qavvi-solana-capsule-v1", opening, challenge, genesisHash, sender, recipient, maxLamports, messageBase64]
 ```
 
-SPL, swaps and hardware profiles use the same encoding with this array. `entries` lists every normalized policy field as a key and value pair sorted by ASCII field name. `model` is `qavvi/solana-transaction-v2` or `qavvi/solana-tdx-v2`. The native-only review and inspection functions remain SOL-only.
+SPL, swaps, hosted and hardware profiles use the same encoding with this array. `entries` lists every normalized policy field as a key and value pair sorted by ASCII field name. `model` is `qavvi/solana-transaction-v2`, `qavvi/solana-hosted-v1` or `qavvi/solana-tdx-v2`. The native-only review and inspection functions remain SOL-only.
 
 ```js
 ["qavvi-solana-capsule-v2", model, opening, challenge, entries, messageBase64]

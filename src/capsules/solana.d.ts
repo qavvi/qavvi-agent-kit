@@ -74,7 +74,8 @@ interface SealedHeader {
   readonly model:
     | "qavvi/solana-transfer-v1"
     | "qavvi/solana-transaction-v2"
-    | "qavvi/solana-tdx-v2";
+    | "qavvi/solana-tdx-v2"
+    | "qavvi/solana-hosted-v1";
   /** Unix milliseconds. */
   readonly issuedAt: number;
   /** Unix milliseconds. */
@@ -275,3 +276,5 @@ export interface SignReviewedTransferOptions<
 export function signReviewedTransfer<P extends TransactionPolicy>(
   options: SignReviewedTransferOptions<P>,
 ): Promise<Uint8Array>;
+
+export { createHostedWorker, reviewHostedTransaction } from "./hosted.js";

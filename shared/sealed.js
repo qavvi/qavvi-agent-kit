@@ -55,6 +55,7 @@ function verify(label, { signature, ...body }, key) {
 // Legacy routes derive the KEM key from the worker seed. Private workers
 // derive only the signing identity. Each manifest has its own random KEM key.
 const privateMode = "private-worker";
+export const hostedModel = "qavvi/solana-hosted-v1";
 const slotLimit = 64;
 const identities = new WeakMap();
 const sessions = new WeakMap();
@@ -67,7 +68,7 @@ function take(session, side) {
 const hkdf = (salt, role) => ({
   name: "HKDF", hash: "SHA-256", salt, info: bytes(version + "/" + role),
 });
-async function identity(seed, oneTime) {
+async function identity(seed, oneTime, store) {
   check(seed instanceof Uint8Array && seed.length === 32, "Expected a 32-byte worker seed.");
   const master = await crypto.subtle.importKey("raw", seed, "HKDF", false, ["deriveBits"]);
   async function pair(algorithm, role) {
@@ -77,10 +78,10 @@ async function identity(seed, oneTime) {
     try { return algorithm.keygen(material); }
     finally { material.fill(0); }
   }
-  const signing = await pair(dsa, "worker-signing");
+  const signing = await pair(dsa, store ? "solana-hosted-v1-signing" : "worker-signing");
   const encryption = oneTime ? undefined : await pair(kem, "worker-kem");
   const worker = Object.freeze({ fingerprint: await hash(signing.publicKey) });
-  identities.set(worker, { signing, encryption, slots: oneTime ? new Map() : undefined });
+  identities.set(worker, { signing, encryption, store, slots: oneTime && !store ? new Map() : undefined });
   return worker;
 }
 
@@ -91,7 +92,16 @@ export function createOneTimeWorker(seed) {
   return identity(seed, true);
 }
 
-// Only the issuing process can decrypt. Never serialize these slots or
+// The hosted transaction profile alone uses a shared store. The trusted
+// store encrypts each random KEM secret and atomically consumes it once.
+// No signing material or local private worker slots enter the store.
+export function createHostedIdentity(seed, store) {
+  check(typeof store?.put === "function" && typeof store?.take === "function",
+    "An atomic one-time key store is required.");
+  return identity(seed, true, store);
+}
+
+// For local workers only the issuing process can decrypt. Never serialize these slots or
 // reconstruct them from the identity after a restart. Wiping is best effort
 // in JavaScript and does not protect a compromised running process.
 function retire(slots, key, slot) {
@@ -102,16 +112,17 @@ function retire(slots, key, slot) {
 }
 export function closeOneTimeWorker(worker) {
   const state = identities.get(worker);
-  if (!state?.slots) return;
+  if (!state?.slots && !state?.store) return;
   identities.delete(worker);
-  for (const [key, slot] of state.slots) retire(state.slots, key, slot);
+  for (const [key, slot] of state.slots ?? []) retire(state.slots, key, slot);
   state.signing.secretKey.fill(0);
 }
 
 export async function makeManifest(worker, { mode, model }) {
   check(identities.has(worker) && slug(mode) && slug(model));
-  const { signing, encryption, slots } = identities.get(worker);
-  check((mode === privateMode) === Boolean(slots));
+  const { signing, encryption, slots, store } = identities.get(worker);
+  check((mode === privateMode) === Boolean(slots || store));
+  check((model === hostedModel) === Boolean(store));
   const issuedAt = Date.now();
   const expiresAt = issuedAt + manifestLife;
   if (slots) {
@@ -119,13 +130,19 @@ export async function makeManifest(worker, { mode, model }) {
       if (slot.expiresAt <= issuedAt) retire(slots, key, slot);
     check(slots.size < slotLimit, "Too many outstanding worker manifests.");
   }
-  const pair = slots ? kem.keygen() : encryption;
+  const pair = encryption ?? kem.keygen();
   try {
     const kemKey = encode(pair.publicKey);
     const manifest = signed("manifest-signature", {
       version, mode, model, issuedAt, expiresAt, fingerprint: worker.fingerprint,
       signingKey: encode(signing.publicKey), kemKey,
     }, signing.secretKey);
+    if (store) {
+      const id = await fingerprintOf(manifest);
+      check(await store.put(id, pair.secretKey, expiresAt) !== false,
+        "Could not persist a one-time worker key.");
+      check(identities.has(worker) && expiresAt > Date.now(), "Worker manifest is stale.");
+    }
     if (slots) {
       check(!slots.has(kemKey));
       const slot = { secretKey: pair.secretKey, expiresAt, signature: manifest.signature, opening: false };
@@ -137,6 +154,8 @@ export async function makeManifest(worker, { mode, model }) {
   } catch (error) {
     if (slots) pair.secretKey.fill(0);
     throw error;
+  } finally {
+    if (store) pair.secretKey.fill(0);
   }
 }
 function readManifest(obj) {
@@ -224,8 +243,9 @@ export async function openRequest(worker, manifest, request, consume) {
   const req = exact(request, "version mode model id issuedAt expiresAt manifestHash encapsulation iv ciphertext");
   const { ciphertext, ...header } = req;
   check(identities.has(worker) && typeof consume === "function");
-  const { encryption, slots } = identities.get(worker);
-  check((m.mode === privateMode) === Boolean(slots));
+  const { encryption, slots, store } = identities.get(worker);
+  check((m.mode === privateMode) === Boolean(slots || store));
+  check((m.model === hostedModel) === Boolean(store));
   check(req.version === version && isHash(req.id) && req.mode === m.mode && req.model === m.model);
   checkWindow(m, req);
   await authenticate(m, worker.fingerprint);
@@ -237,12 +257,25 @@ export async function openRequest(worker, manifest, request, consume) {
     // to the same manifest must never dispatch two completions.
     check(slot && !slot.opening && slot.signature === m.signature, "Private manifest unavailable.");
     slot.opening = true;
-  } else {
+  } else if (encryption) {
     check(m.kemKey === encode(encryption.publicKey));
   }
   try {
-    const secret = kem.decapsulate(decode(req.encapsulation, kem.lengths.cipherText),
-      (slot ?? encryption).secretKey);
+    const ciphertextKey = decode(req.encapsulation, kem.lengths.cipherText);
+    let secret;
+    if (store) {
+      // Consume before opening. A corrupted ciphertext burns this manifest.
+      // Never reinsert the key following a failed or timed-out request.
+      const key = await store.take(req.manifestHash);
+      check(key instanceof Uint8Array, "Private manifest unavailable.");
+      try {
+        check(key.length === kem.lengths.secretKey && identities.has(worker));
+        checkWindow(m, req);
+        secret = kem.decapsulate(ciphertextKey, key);
+      } finally { key.fill(0); }
+    } else {
+      secret = kem.decapsulate(ciphertextKey, (slot ?? encryption).secretKey);
+    }
     const keys = await channels(secret, header, false);
     const payload = await decrypt("request-aad", header, keys.outbound, ciphertext, requestLimit);
     const requestHash = await hash(canonical("request", req));
@@ -258,7 +291,7 @@ export async function openRequest(worker, manifest, request, consume) {
     const session = handle({ side: "worker", worker, header, requestHash, key: keys.inbound });
     return { payload, session };
   } finally {
-    // A rejected envelope must not destroy a still-valid manifest.
+    // Local workers unlock valid slots after rejected envelopes.
     if (slot) slot.opening = false;
   }
 }
@@ -286,10 +319,10 @@ export async function sealResponse(session, payload) {
 // A separate, domain-specific signature preserves the original receipt format.
 // Only the worker that opened this one-use request can produce the binding.
 const transferModels = new Set([
-  "qavvi/solana-transfer-v1", "qavvi/solana-transaction-v2", "qavvi/solana-tdx-v2",
+  "qavvi/solana-transfer-v1", "qavvi/solana-transaction-v2", "qavvi/solana-tdx-v2", hostedModel,
 ]);
 const transferDomain = (model) => model === "qavvi/solana-transfer-v1" ?
-  "solana-transfer-v1" : "solana-transaction-v2";
+  "solana-transfer-v1" : model === hostedModel ? "solana-hosted-v1" : "solana-transaction-v2";
 function checkTransfer(header, commitment) {
   check(header.mode === privateMode && transferModels.has(header.model) &&
     isHash(commitment), "Invalid transfer binding.");

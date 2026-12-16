@@ -2,6 +2,8 @@
 
 Connect a desktop app or script to confidential GLM and Qwen models with a local OpenAI-compatible Chat Completions endpoint. The relay uses Qavvi's shared confidential inference allowance. You need no account, wallet or provider key. Capacity and usage limits apply.
 
+For direct Node.js integration, [call a confidential model from your app](confidential-client.md) without starting the relay.
+
 ## Start the relay
 
 Use a trusted checkout with Node.js 24.22.1 or later. Check a worker before starting the local server.

@@ -34,6 +34,7 @@ const sdk = {
   exports: {
     ".": kit.exports["./solana"],
     "./http": kit.exports["./solana/http"],
+    "./hosted": kit.exports["./solana/hosted"],
     "./wallet": kit.exports["./solana/wallet"],
     "./archive": kit.exports["./solana/archive"],
     "./review": kit.exports["./solana/review"],
@@ -80,6 +81,8 @@ try {
     "src/capsules/tdx.d.ts",
     "src/capsules/transfer.js",
     "src/capsules/http.js",
+    "src/capsules/hosted.js",
+    "src/capsules/hosted.d.ts",
     "src/capsules/http.d.ts",
     "src/capsules/store.js",
     "src/capsules/store.d.ts",

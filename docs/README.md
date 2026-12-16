@@ -16,6 +16,7 @@ Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana
 
 ## AI inference and verification
 
+- [Direct confidential chat from Node.js](confidential-client.md)
 - [Confidential GPU relay for OpenAI-compatible apps](private-relay.md)
 - [Pair your own model worker and verify a signed reply](private-worker.md)
 - [Sealed inference CLI and SDK](sealed-client.md)
@@ -27,6 +28,8 @@ Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana
 ## Solana transaction checks
 
 - [Qavvi Capsules for Solana](solana-capsules.md)
+- [Run a hosted review and catch a changed payment](solana-capsules.md#hosted-review)
+- [Check an agent payment before signing](agent-guard.md)
 - [Capsule Check and private reviews](capsule-check.md)
 - [Solana Wallet Standard](capsule-wallet.md)
 - [Hardware-only devnet test and settlement verification](capsule-devnet.md)

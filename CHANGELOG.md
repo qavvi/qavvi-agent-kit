@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- Call confidential models from Node.js with `qavvi-agent-kit/confidential`. Pin a model, bound chat attempts and get verified GPU receipts without running a local HTTP server.
+- Review SOL, classic SPL and direct Raydium messages through `@qavvi/capsules/hosted`. Encrypt both the message and wallet policy to a pinned software worker.
+- Bind the hosted profile to its own signing identity. Keep hardware verification mandatory for requests that require it.
+- Support one-use key consumption across worker replicas and verify hosted evidence in the existing wallet adapter, private archives and offline CLI.
+- Test a changed agent payment and block a replay with the [wallet example](docs/agent-guard.md).
+
 ## 0.10.0
 
 - Add optional wallet fee limits and simulation. Ask before sending transaction data to an RPC, then repeat the checks before signing.

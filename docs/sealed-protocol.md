@@ -31,6 +31,10 @@ Only one envelope can be opened under a grant at a time. A ciphertext that fails
 
 The worker attempts to clear private key buffers after a claim, on expiry or at shutdown. JavaScript cannot guarantee erasure of every copy. Possession of the signing seed alone cannot regenerate a discarded random KEM key. Compromise of a running endpoint can still expose messages.
 
+## Hosted Solana reviews
+
+The separate [hosted transaction profile](solana-capsules.md#hosted-review) uses the mode `private-worker` with the fixed model `qavvi/solana-hosted-v1`. It performs deterministic checks without running a language model. It derives a separate signing identity and uses a shared one-use encrypted key store. Two replicas may serve the same exchange. A failed decryption consumes the grant, and the worker operator can read the transaction and limits. Local paired worker slots continue to stay in memory on one machine.
+
 ## Encoding and derivation
 
 The reference is [shared/sealed.js](../shared/sealed.js), using `@noble/post-quantum@0.7.1` presets `ml_kem768_x25519` and `ml_dsa65`. Binary values use canonical padded standard Base64. IDs and SHA-256 hashes use lowercase hexadecimal. Times are integer Unix milliseconds. Each signed, authenticated or hashed object is flat with fixed field names and only strings or safe integers. Inputs to signatures, AAD and hashes are UTF-8 bytes of `qavvi-sealed-v1/<label>`, a line feed, and compact JSON with lexicographically sorted keys. Reject unknown fields and ambiguous encodings.
