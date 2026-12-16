@@ -1,6 +1,8 @@
 # Qavvi Capsules for Solana
 
-Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The wallet adapter returns signed bytes to your app. Only the separate devnet test command submits a transaction after explicit approval.
+[Swap test tokens in Moss](https://chat.qavvi.xyz/#swap) or [integrate a verified devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md). The hardware review is encrypted. Simulation sends transaction details to the RPC, and settlement is public.
+
+Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The wallet adapter returns signed bytes to your app. The adapter does not broadcast. Moss can submit a reviewed devnet swap after explicit wallet approval.
 
 [Try a hosted review](#hosted-review) · [Check an actual transaction](https://qavvi.xyz/capsule-check) · [Export a private review](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md) · [Use a Wallet Standard account](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md)
 
@@ -33,7 +35,7 @@ const checked = await checkBeforeSigning({
 
 The relay receives a nonce and a padded encrypted request. The measured guest checks the decrypted message and limits. A changed measurement, changed signing identity or missing proof stops the request. The worker does not sign or publish the transaction. RPC simulation exposes it to the RPC operator. Broadcasting makes it public. The separate hosted software example below allows its worker to read the message.
 
-## Supported messages in 0.12.0
+## Supported messages in 0.13.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -50,7 +52,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.12.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.13.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- Quote direct Raydium CPMM swaps from devnet reserves and recheck the minimum before signing.
+- Verify the exact wallet-signed bytes, attested review, fee and token movements against finalized devnet settlement.
+
 ## 0.12.0
 
 - Add a reproducible Dstack guest for encrypted, wallet-selected SOL, SPL and Raydium reviews. Separate measurement enrollment from request handling.

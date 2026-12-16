@@ -71,3 +71,21 @@ export function verifyDevnetSettlement<P extends TransactionPolicy>(options: {
   readonly signature: string;
   readonly fetch?: typeof globalThis.fetch;
 }): Promise<DevnetSettlement<P>>;
+
+/**
+ * Match a wallet's signed swap bytes and hardware review to the finalized
+ * devnet record. A missing record throws with code QAVVI_NOT_FINALIZED.
+ * Never broadcasts or authorizes another signature.
+ */
+export function verifyDevnetSwapSettlement(options: {
+  readonly review: PrivateSolanaReview<SwapPolicy>;
+  readonly workerPin: string;
+  readonly verifyHardware: HardwareVerifier;
+  /** Complete serialized bytes returned by signWithWallet. */
+  readonly signedTransaction: Uint8Array;
+  /** The challenge issued independently for this wallet session. */
+  readonly expectedChallenge?: string;
+  /** Optional positive decimal u64 network fee cap in lamports. */
+  readonly maxFeeLamports?: string;
+  readonly fetch?: typeof globalThis.fetch;
+}): Promise<SettledRaydiumSwap & { readonly hardwareVerified: true }>;

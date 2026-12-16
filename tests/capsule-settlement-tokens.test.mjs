@@ -12,7 +12,10 @@ import {
   reviewTokenTransfer,
 } from "qavvi-agent-kit/solana";
 import { createSolanaReview } from "qavvi-agent-kit/solana/review";
-import { verifyDevnetSettlement } from "qavvi-agent-kit/solana/settlement";
+import {
+  verifyDevnetSettlement,
+  verifyDevnetSwapSettlement,
+} from "qavvi-agent-kit/solana/settlement";
 
 const genesisHash = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 const tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -50,19 +53,27 @@ async function fixture({
   format = "v0",
   reorder = false,
   hardware = false,
+  walletPolicy = false,
+  plainMints = false,
   out = 15000n,
 } = {}) {
   const seed = randomBytes(32);
   const sender = bs58.encode(ed25519.getPublicKey(seed));
+  // A synthetic pool with two ordinary SPL mints, or one with wrapped SOL.
+  const first = plainMints
+    ? "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx"
+    : wrapped;
   const policy = swap
     ? {
         kind: "raydium-swap",
         genesisHash,
         sender,
         ammConfig: "G7YfJJp1TX1VtzN4V2yhPNSU23AKPSy1U2miRdwAByK5",
-        pool: "CFRcxrL2shh2PsXJt7v819hWFivp1YYeFGxG5WMiCweq",
-        inputMint: reverse ? mint : wrapped,
-        outputMint: reverse ? wrapped : mint,
+        pool: plainMints
+          ? "boRYdWhRbTntwN2xRxD9PPTaAV8T7aJrYJysj1cBt8X"
+          : "CFRcxrL2shh2PsXJt7v819hWFivp1YYeFGxG5WMiCweq",
+        inputMint: reverse ? mint : first,
+        outputMint: reverse ? first : mint,
         inputDecimals: reverse ? 6 : 9,
         outputDecimals: reverse ? 9 : 6,
         maxAmountIn: "1100000",
@@ -97,7 +108,7 @@ async function fixture({
   const signature = bs58.encode(sig);
   const worker = await createSolanaWorker({
     seed: randomBytes(32),
-    policy,
+    ...(walletPolicy ? { walletPolicy } : { policy }),
     attest: hardware ? (data) => data : undefined,
   });
   const verifyHardware = hardware
@@ -116,6 +127,7 @@ async function fixture({
     const proof = await reviewSolanaTransaction({
       ...input,
       transport: worker,
+      walletPolicy,
     });
     review = await createSolanaReview({ ...input, ...proof });
   } finally {
@@ -251,10 +263,16 @@ async function fixture({
     },
   };
   const calls = [];
-  const verify = (response = record, options = {}) =>
-    verifyDevnetSettlement({
+  const verify = (response = record, options = {}, strict = false) =>
+    (strict ? verifyDevnetSwapSettlement : verifyDevnetSettlement)({
       review,
-      signature,
+      ...(strict
+        ? {
+            signedTransaction: Uint8Array.of(1, ...sig, ...message),
+            expectedChallenge: input.challenge,
+            maxFeeLamports: "5000",
+          }
+        : { signature }),
       workerPin,
       verifyHardware,
       fetch: async (url, init) => {
@@ -283,8 +301,98 @@ async function fixture({
       },
       ...options,
     });
-  return { verify, record, calls, tx, signature, policy, review };
+  const verifySwap = (response, options) => verify(response, options, true);
+  return { verify, verifySwap, record, calls, tx, signature, policy, review };
 }
+
+const walletSwap = {
+  swap: true,
+  plainMints: true,
+  hardware: true,
+  walletPolicy: true,
+};
+
+test("hardware swap settlement matches the signed wallet bytes, snapshots inputs and tolerates read-only rechecks", async () => {
+  for (const format of ["legacy", "v0"]) {
+    const f = await fixture({
+      ...walletSwap,
+      format,
+      reverse: format === "v0",
+    });
+    const signedTransaction = Buffer.from(f.record.transaction[0], "base64");
+    const review = structuredClone(f.review);
+    const result = f.verifySwap(undefined, { signedTransaction, review });
+    signedTransaction.fill(0);
+    review.challenge = "0".repeat(64);
+    const verified = await result;
+    assert.equal(verified.hardwareVerified, true);
+    assert.equal(verified.signature, f.signature);
+    assert.equal(verified.kind, "raydium-swap");
+    assert.equal(verified.amountOut, "15000");
+    assert.equal(verified.minimumAmountOut, "12000");
+    assert.deepEqual(verified, await f.verify());
+    await assert.rejects(f.verifySwap(null), { code: "QAVVI_NOT_FINALIZED" });
+    assert.deepEqual(verified, await f.verifySwap());
+  }
+});
+
+test("swap verification rejects unverifiable or different wallet sessions before RPC disclosure", async () => {
+  const f = await fixture(walletSwap);
+  const signed = Buffer.from(f.record.transaction[0], "base64");
+  for (const edit of [
+    (bytes) => (bytes[0] = 2),
+    (bytes) => bytes.fill(0, 1, 65),
+    (bytes) => bytes[1]++,
+    (bytes) => bytes[bytes.length - 2]++,
+  ]) {
+    const signedTransaction = new Uint8Array(signed);
+    edit(signedTransaction);
+    await assert.rejects(f.verifySwap(undefined, { signedTransaction }));
+  }
+  const other = await fixture(walletSwap);
+  for (const options of [
+    { verifyHardware: undefined },
+    { verifyHardware: () => false },
+    { workerPin: "0".repeat(64) },
+    { expectedChallenge: other.review.challenge },
+    { signedTransaction: Buffer.from(other.record.transaction[0], "base64") },
+    { signedTransaction: Uint8Array.of(...signed, 0) },
+    { signedTransaction: new Uint8Array(1233) },
+    { signedTransaction: null },
+    { signedTransaction: f.record.transaction[0] },
+    { maxFeeLamports: "0" },
+    { maxFeeLamports: 5000 },
+  ])
+    await assert.rejects(f.verifySwap(undefined, options));
+  assert.deepEqual(f.calls, []);
+  for (const options of [{ swap: true }, { hardware: true }]) {
+    const wrong = await fixture(options);
+    await assert.rejects(
+      wrong.verifySwap(undefined, { verifyHardware: () => true }),
+    );
+    assert.deepEqual(wrong.calls, []);
+  }
+});
+
+test("wallet swap settlement requires a successful matching record and enforces the separate fee cap", async () => {
+  const f = await fixture(walletSwap);
+  const other = await fixture(walletSwap);
+  await assert.rejects(f.verifySwap(other.record), /differs/);
+  await assert.rejects(
+    f.verifySwap(undefined, { maxFeeLamports: "4999" }),
+    /fee exceeds/,
+  );
+  await rejectChanges({ record: f.record, verify: f.verifySwap }, [
+    (meta) => (meta.err = { InstructionError: [0, 1] }),
+    (meta) => (meta.status = { Err: null }),
+    (meta) => (meta.innerInstructions = null),
+    (meta) => (meta.postTokenBalances = null),
+    (meta) => (meta.preTokenBalances[0].owner = randomKey()),
+    (meta) => (meta.postTokenBalances[0].uiTokenAmount.amount = "12000"),
+    (meta) => (meta.preTokenBalances[1].mint = randomKey()),
+    (meta) => meta.postBalances[1]++,
+  ]);
+});
 
 for (const format of ["legacy", "v0"]) {
   for (const reverse of [false, true]) {

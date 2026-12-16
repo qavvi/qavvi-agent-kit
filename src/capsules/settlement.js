@@ -1,6 +1,7 @@
 import bs58 from "bs58";
 import { verifySolanaReview } from "./review.js";
 import { TOKEN_PROGRAM_ID } from "./token.js";
+import { amount } from "./wire.js";
 
 import { devnetRpc as readRpc, genesis } from "./devnet-rpc.js";
 
@@ -271,11 +272,70 @@ export async function verifyDevnetSettlement({
   fetch: fetcher = globalThis.fetch,
 }) {
   const saved = structuredClone(review);
+  return verifyFinalized({
+    saved,
+    candidate: signedCandidate(signature, saved?.message),
+    workerPin,
+    verifyHardware,
+    fetcher,
+  });
+}
+
+// Use the wallet's own returned bytes as the source of the signature. A
+// broadcast response (or stale signature in app state) cannot select a trade.
+// Verification is read-only and can be repeated while waiting for finality.
+export async function verifyDevnetSwapSettlement({
+  review,
+  signedTransaction,
+  workerPin,
+  verifyHardware,
+  expectedChallenge,
+  maxFeeLamports,
+  fetch: fetcher = globalThis.fetch,
+}) {
+  requireValue(
+    signedTransaction instanceof Uint8Array &&
+      signedTransaction.length > 65 &&
+      signedTransaction.length <= 1232 &&
+      signedTransaction[0] === 1,
+    "Expected a single signed swap transaction.",
+  );
+  const candidate = new Uint8Array(signedTransaction);
+  const saved = structuredClone(review);
+  requireValue(
+    saved?.policy?.kind === "raydium-swap" &&
+      typeof verifyHardware === "function",
+    "Expected a hardware-verified Raydium swap review.",
+  );
+  if (expectedChallenge !== undefined)
+    requireValue(
+      saved.challenge === expectedChallenge,
+      "Swap review does not match this wallet session.",
+    );
+  return verifyFinalized({
+    saved,
+    candidate,
+    workerPin,
+    verifyHardware,
+    fetcher,
+    requireHardwareSwap: true,
+    feeCap: maxFeeLamports === undefined ? undefined : amount(maxFeeLamports),
+  });
+}
+
+async function verifyFinalized({
+  saved,
+  candidate,
+  workerPin,
+  verifyHardware,
+  fetcher,
+  requireHardwareSwap = false,
+  feeCap,
+}) {
   requireValue(
     saved?.policy?.genesisHash === genesis,
     "Expected a Solana devnet review.",
   );
-  const candidate = signedCandidate(signature, saved.message);
   const checked = await verifySolanaReview({
     review: saved,
     workerPin,
@@ -287,6 +347,13 @@ export async function verifyDevnetSettlement({
     checked.matches && checked.signature === "verified",
     "The wallet signature does not match the reviewed transaction.",
   );
+  if (requireHardwareSwap)
+    requireValue(
+      checked.transfer.kind === "raydium-swap" &&
+        checked.verified.hardwareVerified === true,
+      "Expected a hardware-verified Raydium swap review.",
+    );
+  const signature = bs58.encode(candidate.subarray(1, 65));
   requireValue(
     (await readRpc(fetcher, "getGenesisHash", [])) === genesis,
     "Wrong Solana network.",
@@ -333,6 +400,11 @@ export async function verifyDevnetSettlement({
   }
   const keys = staticKeys(candidate.subarray(65), checked.transfer.format);
   const details = checkAmounts(meta, checked.transfer, keys);
+  if (feeCap !== undefined)
+    requireValue(
+      BigInt(meta.fee) <= feeCap,
+      "Finalized network fee exceeds the wallet limit.",
+    );
   return Object.freeze({
     ...details,
     slot,

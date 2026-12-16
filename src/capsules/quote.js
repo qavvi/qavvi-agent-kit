@@ -1,0 +1,305 @@
+import bs58 from "bs58";
+import { genesis } from "./devnet-rpc.js";
+import { createSwapMessage, normalizeSwapPolicy, reviewSwap } from "./swap.js";
+import {
+  checkMint,
+  checkTokenAccount,
+  readAccounts,
+  TOKEN_PROGRAM_ID,
+} from "./token.js";
+import { address, amount, findPda } from "./wire.js";
+
+const ppm = 1_000_000n;
+const maxAgeMs = 50_000;
+const issued = new WeakSet();
+const seed = (s) => new TextEncoder().encode(s);
+const keyAt = (data, i) => bs58.encode(data.subarray(i, i + 32));
+const u64 = (data, i) =>
+  new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(
+    i,
+    true,
+  );
+
+function check(ok, reason) {
+  if (!ok) throw Error(reason);
+}
+
+function raydiumData(account, program, length, prefix) {
+  check(
+    account.owner === program &&
+      account.data.length === length &&
+      prefix.every((v, i) => account.data[i] === v),
+    "Invalid Raydium state for the selected pool.",
+  );
+  return account.data;
+}
+
+// Raydium cp-swap states/pool.rs, states/config.rs and curve/calculator.rs.
+// Trade against effective reserves, excluding uncollected protocol, fund
+// and creator fees. This profile accepts only classic SPL, no creator fee.
+function reserve(vault, pool, side) {
+  const fees = [341, 357, 397].reduce(
+    (total, offset) => total + u64(pool, offset + side * 8),
+    0n,
+  );
+  check(vault > fees, "Insufficient Raydium liquidity.");
+  return vault - fees;
+}
+
+async function devnet(connection) {
+  check(
+    (await connection.getGenesisHash()) === genesis,
+    "A Solana devnet connection is required.",
+  );
+}
+
+// The initial quote can be obtained before the trader has either ATA. The
+// second snapshot includes both trader accounts before requesting a signature.
+async function price(connection, swap, rate, includeTrader) {
+  const { program, inputMint, outputMint, authority, sender } = swap;
+  const input = amount(swap.amountIn);
+  const { slot, accounts } = await readAccounts(connection, [
+    swap.pool,
+    swap.ammConfig,
+    swap.observation,
+    inputMint,
+    outputMint,
+    swap.inputVault,
+    swap.outputVault,
+    ...(includeTrader ? [swap.source, swap.destination] : []),
+  ]);
+  check(slot > 0, "Invalid pool snapshot slot.");
+  const pool = raydiumData(
+    accounts[0],
+    program,
+    637,
+    [247, 237, 227, 245, 215, 195, 222, 70],
+  );
+  const config = raydiumData(
+    accounts[1],
+    program,
+    236,
+    [218, 244, 33, 104, 203, 203, 43, 111],
+  );
+  const oracle = raydiumData(
+    accounts[2],
+    program,
+    4075,
+    [122, 174, 197, 53, 129, 9, 165, 132],
+  );
+  const expected = findPda(
+    [seed("amm_config"), Uint8Array.of(config[11], config[10])],
+    program,
+  );
+  check(
+    expected.address === swap.ammConfig &&
+      expected.bump === config[8] &&
+      u64(config, 12) === BigInt(rate) &&
+      pool[390] === 0,
+    "Unexpected Raydium fee or configuration.",
+  );
+  // Canonical token order is lexicographic by raw public key, regardless
+  // of the trade direction or the token order claimed by the RPC.
+  const a = bs58.decode(inputMint),
+    b = bs58.decode(outputMint);
+  const first = a.findIndex((byte, index) => byte !== b[index]);
+  const side = a[first] < b[first] ? 0 : 1;
+  check(
+    keyAt(pool, 8) === swap.ammConfig &&
+      keyAt(pool, 296) === swap.observation &&
+      keyAt(oracle, 11) === swap.pool &&
+      keyAt(pool, 72 + 32 * side) === swap.inputVault &&
+      keyAt(pool, 104 - 32 * side) === swap.outputVault &&
+      keyAt(pool, 168 + 32 * side) === inputMint &&
+      keyAt(pool, 200 - 32 * side) === outputMint &&
+      keyAt(pool, 232) === TOKEN_PROGRAM_ID &&
+      keyAt(pool, 264) === TOKEN_PROGRAM_ID &&
+      pool[328] ===
+        findPda([seed("vault_and_lp_mint_auth_seed")], program).bump &&
+      pool[331 + side] === swap.inputDecimals &&
+      pool[332 - side] === swap.outputDecimals,
+    "Pool state differs from the requested Raydium route.",
+  );
+  check(
+    (pool[329] & 4) === 0 &&
+      u64(pool, 373) <= BigInt(Math.floor(Date.now() / 1000)),
+    "Raydium swaps are disabled or the pool is closed.",
+  );
+  checkMint(accounts[3], swap.inputDecimals);
+  checkMint(accounts[4], swap.outputDecimals);
+  const vaultIn = checkTokenAccount(accounts[5], {
+    mint: inputMint,
+    owner: authority,
+    maxCredit: input,
+  });
+  const vaultOut = checkTokenAccount(accounts[6], {
+    mint: outputMint,
+    owner: authority,
+  });
+  const x = reserve(vaultIn, pool, side);
+  const y = reserve(vaultOut, pool, 1 - side);
+  // Raydium rounds the fee up and the constant product output down.
+  const fee = (input * BigInt(rate) + ppm - 1n) / ppm;
+  const net = input - fee;
+  const output = (net * y) / (x + net);
+  check(output > 0n, "Swap amount too small after fees.");
+  if (includeTrader) {
+    checkTokenAccount(accounts[7], {
+      mint: inputMint,
+      owner: sender,
+      minAmount: input,
+    });
+    checkTokenAccount(accounts[8], {
+      mint: outputMint,
+      owner: sender,
+      maxCredit: output,
+    });
+  }
+  return { slot, fee, output };
+}
+
+export async function quoteDevnetSwap({
+  connection,
+  sender,
+  pool,
+  ammConfig,
+  inputMint,
+  outputMint,
+  inputDecimals,
+  outputDecimals,
+  amountIn,
+  slippageBps,
+  expectedFeeRatePpm = 2500,
+}) {
+  const expiresAt = Date.now() + maxAgeMs;
+  check(
+    Number.isInteger(slippageBps) && slippageBps >= 0 && slippageBps <= 500,
+    "Use 0 to 500 basis points of slippage.",
+  );
+  check(
+    Number.isInteger(expectedFeeRatePpm) &&
+      expectedFeeRatePpm >= 0 &&
+      expectedFeeRatePpm < 1_000_000,
+    "Invalid Raydium fee rate.",
+  );
+  // Derive the canonical program, vaults, oracle and ATAs through the same
+  // parser used by the measured worker. This local template uses no live
+  // blockhash and never goes to a wallet, RPC or reviewer.
+  const template = normalizeSwapPolicy({
+    kind: "raydium-swap",
+    genesisHash: genesis,
+    sender,
+    pool,
+    ammConfig,
+    inputMint,
+    outputMint,
+    inputDecimals,
+    outputDecimals,
+    maxAmountIn: amountIn,
+    minAmountOut: "1",
+  });
+  const route = reviewSwap(
+    createSwapMessage({
+      ...template,
+      amountIn,
+      minimumAmountOut: "1",
+      recentBlockhash: genesis,
+    }),
+    template,
+  );
+  await devnet(connection);
+  const { slot, fee, output } = await price(
+    connection,
+    route,
+    expectedFeeRatePpm,
+    false,
+  );
+  const result = await connection.getLatestBlockhashAndContext({
+    commitment: "confirmed",
+    minContextSlot: slot,
+  });
+  const height = result?.value?.lastValidBlockHeight;
+  const blockSlot = result?.context?.slot;
+  check(
+    Number.isSafeInteger(blockSlot) &&
+      blockSlot >= slot &&
+      blockSlot - slot <= 100 &&
+      Number.isSafeInteger(height) &&
+      height > 0 &&
+      Date.now() < expiresAt,
+    "Stale swap blockhash. Request a new quote.",
+  );
+  const recentBlockhash = address(result.value.blockhash);
+  check(recentBlockhash !== genesis, "Invalid swap blockhash.");
+  // Round the minimum up so a small trade never exceeds the chosen slippage.
+  const minimumAmountOut = (
+    output -
+    (output * BigInt(slippageBps)) / 10_000n
+  ).toString();
+  const policy = normalizeSwapPolicy({
+    ...template,
+    minAmountOut: minimumAmountOut,
+  });
+  const message = createSwapMessage({
+    ...policy,
+    amountIn,
+    minimumAmountOut,
+    recentBlockhash,
+  });
+  const quote = Object.freeze({
+    policy,
+    message,
+    swap: reviewSwap(message, policy),
+    slot,
+    blockSlot,
+    expectedAmountOut: output.toString(),
+    amountIn,
+    minimumAmountOut,
+    feeAmount: fee.toString(),
+    feeRatePpm: expectedFeeRatePpm,
+    slippageBps,
+    lastValidBlockHeight: height,
+    expiresAt,
+  });
+  issued.add(quote);
+  return quote;
+}
+
+function current(quote) {
+  check(
+    issued.has(quote) && Date.now() < quote.expiresAt,
+    "Unknown or expired swap quote. Request a new quote.",
+  );
+  const expected = createSwapMessage(quote.swap);
+  check(
+    expected.length === quote.message.length &&
+      expected.every((byte, i) => quote.message[i] === byte),
+    "Swap bytes changed. Request a new quote.",
+  );
+}
+
+export async function assertFreshDevnetQuote(quote, connection) {
+  current(quote);
+  await devnet(connection);
+  const { slot, output } = await price(
+    connection,
+    quote.swap,
+    quote.feeRatePpm,
+    true,
+  );
+  check(
+    slot >= quote.blockSlot && output >= BigInt(quote.minimumAmountOut),
+    "The pool snapshot is stale or the swap no longer meets your minimum.",
+  );
+  const valid = await connection.isBlockhashValid(quote.swap.recentBlockhash, {
+    commitment: "confirmed",
+    minContextSlot: slot,
+  });
+  check(
+    valid?.value === true &&
+      Number.isSafeInteger(valid.context?.slot) &&
+      valid.context.slot >= slot,
+    "Stale or expired swap blockhash. Request a new quote.",
+  );
+  current(quote);
+}

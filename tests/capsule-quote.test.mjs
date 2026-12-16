@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import bs58 from "bs58";
+import {
+  quoteDevnetSwap,
+  assertFreshDevnetQuote,
+} from "../src/capsules/quote.js";
+import { reviewSwap, assertSwapAccounts } from "../src/capsules/swap.js";
+import {
+  TOKEN_PROGRAM_ID,
+  associatedTokenAddress,
+} from "../src/capsules/token.js";
+
+// Public devnet pool identifiers, synthetic balances. No RPC or wallet needed.
+const params = {
+  sender: "29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2",
+  pool: "GoZmddUBTdiyRoGZSfxwX8p5ZNoVhDo42YN996JdDwoi",
+  ammConfig: "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy",
+  inputMint: "So11111111111111111111111111111111111111112",
+  outputMint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  inputDecimals: 9,
+  outputDecimals: 6,
+  amountIn: "100000",
+  slippageBps: 50,
+};
+const genesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+const program = "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb";
+const observation = "CvAn1Ux7rgyNt5WJSZ7GSHm8h8LpJ9kZBxZ6qh1m3tM";
+const vault0 = "27BrJmur5Yyr3sdy3tahMEgmxHHfL37rZrbgG6UVDLWj";
+const vault1 = "8DqEa86tbnLEg77DbkK59aEwobuGG9oDg7A3gZbq8yYd";
+const blockhash = "4Ss5JMkXAD9Z7cktFEdrqeMuT6jGMF1pVozTyPHZ6zT4";
+const source = associatedTokenAddress(params.sender, params.inputMint);
+const destination = associatedTokenAddress(params.sender, params.outputMint);
+
+function rpc() {
+  const accounts = new Map();
+  function account(key, owner, len) {
+    const data = Buffer.alloc(len);
+    accounts.set(key, { owner, data, executable: false });
+    return data;
+  }
+  const { pool, ammConfig, inputMint, outputMint, sender } = params;
+  const state = account(pool, program, 637);
+  state.set([247, 237, 227, 245, 215, 195, 222, 70]);
+  for (const [i, key] of [
+    [8, ammConfig],
+    [72, vault0],
+    [104, vault1],
+    [168, inputMint],
+    [200, outputMint],
+    [232, TOKEN_PROGRAM_ID],
+    [264, TOKEN_PROGRAM_ID],
+    [296, observation],
+  ])
+    state.set(bs58.decode(key), i);
+  state.set([255, 0, 9, 9, 6], 328);
+  state.writeBigUInt64LE(1_000_000n, 333);
+  for (const offset of [341, 357, 397]) {
+    state.writeBigUInt64LE(1_000_000n, offset);
+    state.writeBigUInt64LE(2_000_000n, offset + 8);
+  }
+  const config = account(ammConfig, program, 236);
+  config.set([218, 244, 33, 104, 203, 203, 43, 111, 253]);
+  config.writeBigUInt64LE(2500n, 12);
+  const oracle = account(observation, program, 4075);
+  oracle.set([122, 174, 197, 53, 129, 9, 165, 132]);
+  oracle.set(bs58.decode(pool), 11);
+  account(inputMint, TOKEN_PROGRAM_ID, 82).set([9, 1], 44);
+  account(outputMint, TOKEN_PROGRAM_ID, 82).set([6, 1], 44);
+
+  function token(key, mint, owner, balance) {
+    const data = account(key, TOKEN_PROGRAM_ID, 165);
+    data.set(bs58.decode(mint));
+    data.set(bs58.decode(owner), 32);
+    data.writeBigUInt64LE(balance, 64);
+    data[108] = 1;
+    if (mint === inputMint) {
+      data[109] = 1;
+      data.writeBigUInt64LE(2039280n, 113);
+    }
+  }
+  const authority = "CXniRufdq5xL8t8jZAPxsPZDpuudwuJSPWnbcD5Y5Nxq";
+  token(source, inputMint, sender, 10_000_000n);
+  token(destination, outputMint, sender, 100_000_000n);
+  token(vault0, inputMint, authority, 1_003_000_000n);
+  token(vault1, outputMint, authority, 2_006_000_000n);
+
+  const calls = [];
+  const connection = {
+    getGenesisHash: () => genesis,
+    getMultipleAccountsInfoAndContext(keys, commitment) {
+      assert.equal(commitment, "confirmed");
+      const list = keys.map((k) => k.toBase58());
+      calls.push(list);
+      return {
+        context: { slot: calls.length === 1 ? 100 : 104 },
+        value: list.map((k) => accounts.get(k) ?? null),
+      };
+    },
+    getLatestBlockhashAndContext(config) {
+      assert.deepEqual(config, {
+        commitment: "confirmed",
+        minContextSlot: 100,
+      });
+      return {
+        context: { slot: 101 },
+        value: { blockhash, lastValidBlockHeight: 999999 },
+      };
+    },
+    isBlockhashValid(hash, config) {
+      assert.equal(hash, blockhash);
+      assert.deepEqual(config, {
+        commitment: "confirmed",
+        minContextSlot: 104,
+      });
+      return { context: { slot: 105 }, value: true };
+    },
+  };
+  return { accounts, calls, connection, state, config };
+}
+
+test("a quote uses one confirmed pool slot, excludes accrued fees and omits wallet accounts", async () => {
+  const { calls, connection } = rpc();
+  const quote = await quoteDevnetSwap({ ...params, connection });
+  assert.deepEqual(calls, [
+    [
+      params.pool,
+      params.ammConfig,
+      observation,
+      params.inputMint,
+      params.outputMint,
+      vault0,
+      vault1,
+    ],
+  ]);
+  assert.equal(quote.feeAmount, "250");
+  assert.equal(quote.expectedAmountOut, "199480");
+  assert.equal(quote.minimumAmountOut, "198483");
+  assert.equal(quote.policy.minAmountOut, quote.minimumAmountOut);
+  assert.equal(quote.policy.maxAmountIn, params.amountIn);
+  assert.equal(quote.policy.genesisHash, genesis);
+  assert.equal(quote.swap.recentBlockhash, blockhash);
+  assert.equal(quote.swap.minimumAmountOut, quote.minimumAmountOut);
+  assert.equal(quote.swap.amountIn, params.amountIn);
+  assert.equal(quote.lastValidBlockHeight, 999999);
+  assert.equal(quote.blockSlot, 101);
+  assert.deepEqual(reviewSwap(quote.message, quote.policy), quote.swap);
+  await assertFreshDevnetQuote(quote, connection);
+  assert.deepEqual(calls[1].slice(-2), [source, destination]);
+  await assertSwapAccounts(quote.swap, connection);
+});
+
+test("reverse direction and tiny trades preserve integer fee and slippage bounds", async () => {
+  const { connection } = rpc();
+  const quote = await quoteDevnetSwap({
+    ...params,
+    connection,
+    amountIn: "100001",
+    inputMint: params.outputMint,
+    inputDecimals: 6,
+    outputMint: params.inputMint,
+    outputDecimals: 9,
+  });
+  assert.equal(quote.feeAmount, "251");
+  assert.equal(quote.expectedAmountOut, "49872");
+  assert.equal(quote.minimumAmountOut, "49623");
+  await assertFreshDevnetQuote(quote, connection);
+  await assertSwapAccounts(quote.swap, connection);
+  const tiny = await quoteDevnetSwap({
+    ...params,
+    amountIn: "2",
+    connection: rpc().connection,
+  });
+  assert.equal(tiny.minimumAmountOut, "1");
+  await assert.rejects(
+    quoteDevnetSwap({ ...params, amountIn: "1", connection: rpc().connection }),
+    /too small/,
+  );
+});
+
+test("quote rejects wrong networks, stale blockhash slots, invalid amounts and elevated slippage", async () => {
+  for (const patch of [
+    {
+      connection: {
+        ...rpc().connection,
+        getGenesisHash: () => "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+      },
+    },
+    {
+      connection: {
+        ...rpc().connection,
+        getLatestBlockhashAndContext: () => ({
+          context: { slot: 99 },
+          value: { blockhash, lastValidBlockHeight: 42 },
+        }),
+      },
+    },
+    { pool: params.ammConfig },
+    { amountIn: "0" },
+    { amountIn: "18446744073709551616" },
+    { slippageBps: 501 },
+    { slippageBps: 1.5 },
+    { slippageBps: -1 },
+    { expectedFeeRatePpm: 2499 },
+  ])
+    await assert.rejects(
+      quoteDevnetSwap({ ...params, connection: rpc().connection, ...patch }),
+    );
+});
+
+test("quote fails closed on conflicting pool, vault, mint, fee, status or liquidity state", async () => {
+  for (const alter of [
+    ({ state }) => (state[329] = 4),
+    ({ state }) => (state[390] = 1),
+    ({ state }) => (state[72] ^= 1),
+    ({ config }) => (config[8] ^= 1),
+    ({ accounts }) => (accounts.get(observation).data[11] ^= 1),
+    ({ accounts }) => (accounts.get(vault0).data[32] ^= 1),
+    ({ accounts }) =>
+      accounts.get(vault1).data.writeBigUInt64LE(6_000_000n, 64),
+    ({ accounts }) => (accounts.get(params.inputMint).data[44] ^= 1),
+    ({ accounts }) => (accounts.get(params.outputMint).owner = program),
+  ]) {
+    const state = rpc();
+    alter(state);
+    await assert.rejects(
+      quoteDevnetSwap({ ...params, connection: state.connection }),
+    );
+  }
+});
+
+test("pre-signing rejects depleted or missing ATAs, stale state, no-longer-achievable output and fee changes", async () => {
+  for (const alter of [
+    ({ accounts }) => accounts.delete(destination),
+    ({ accounts }) => accounts.get(source).data.writeBigUInt64LE(1n, 64),
+    ({ accounts }) =>
+      accounts.get(vault1).data.writeBigUInt64LE(1_800_000_000n, 64),
+    ({ config }) => config.writeBigUInt64LE(2501n, 12),
+    ({ connection }) => (connection.getGenesisHash = () => "other"),
+    ({ connection }) =>
+      (connection.isBlockhashValid = () => ({
+        context: { slot: 105 },
+        value: false,
+      })),
+    ({ connection }) =>
+      (connection.isBlockhashValid = () => ({
+        context: { slot: 99 },
+        value: true,
+      })),
+    ({ calls }) => (calls.length = 0),
+  ]) {
+    const state = rpc();
+    const q = await quoteDevnetSwap({
+      ...params,
+      connection: state.connection,
+    });
+    alter(state);
+    await assert.rejects(assertFreshDevnetQuote(q, state.connection));
+  }
+});
+
+test("expired, replaced or mutated quotes cannot be used at approval", async (t) => {
+  const { connection } = rpc();
+  const quote = await quoteDevnetSwap({ ...params, connection });
+  await assert.rejects(
+    assertFreshDevnetQuote(
+      { ...quote, expiresAt: Number.MAX_SAFE_INTEGER },
+      connection,
+    ),
+    /expired/,
+  );
+  quote.message[5] ^= 1;
+  await assert.rejects(
+    assertFreshDevnetQuote(quote, connection),
+    /bytes changed/,
+  );
+  quote.message[5] ^= 1;
+  t.mock.method(Date, "now", () => quote.expiresAt);
+  await assert.rejects(assertFreshDevnetQuote(quote, connection), /expired/);
+});
