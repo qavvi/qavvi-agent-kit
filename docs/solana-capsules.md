@@ -37,7 +37,13 @@ const checked = await checkBeforeSigning({
 
 The relay receives a nonce and a padded encrypted request. The measured guest checks the decrypted message and limits. A changed measurement, changed signing identity or missing proof stops the request. The worker does not sign or publish the transaction. RPC simulation exposes it to the RPC operator. Broadcasting makes it public. The separate hosted software example below allows its worker to read the message.
 
-## Supported messages in 0.15.0
+## Private price watch
+
+Use `getDevnetPoolQuote` to read the same seven public accounts in the same order for either direction. Compare the returned `expectedAmountOut` with your target locally as integers. The RPC sees the pool, IP address and request timing. The request omits your wallet, amounts and target. Activity later in the flow can reveal trade details.
+
+Pass `targetAmountOut` as a positive string in output base units to `quoteDevnetSwap` for a fresh check. The signed review and the Raydium instruction cover the stricter of your target and the slippage minimum. A quote below target fails with `QAVVI_TARGET_NOT_MET`. A watch never authorizes a wallet signature. See the [Agent Kit watch](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/watch-swap.md) and [swap guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md).
+
+## Supported messages in 0.16.0
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -54,7 +60,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 Install the standalone ESM package with TypeScript declarations from Qavvi. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.15.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

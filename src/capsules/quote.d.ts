@@ -32,6 +32,9 @@ export interface DevnetQuoteOptions
   readonly connection: DevnetQuoteConnection;
   /** Positive u64 decimal string in input mint base units. */
   readonly amountIn: string;
+  /** Minimum return in output mint base units, as a positive u64 decimal
+   * string. The instruction enforces the higher of this and the slippage floor. */
+  readonly targetAmountOut?: string;
   /** Integer from 0 to 500. The output floor rounds up. */
   readonly slippageBps: number;
   /** Independently pinned pool trade fee per million, defaults to 2500. */
@@ -83,7 +86,8 @@ export interface DevnetSwapQuote extends PoolEstimate {
   readonly lastValidBlockHeight: number;
 }
 
-/** Read the confirmed pool and build an unsigned transaction for this trader. */
+/** Read the confirmed pool and build an unsigned transaction for this trader.
+ * Throws with code QAVVI_TARGET_NOT_MET if the estimate is below the target. */
 export function quoteDevnetSwap(
   options: DevnetQuoteOptions,
 ): Promise<DevnetSwapQuote>;

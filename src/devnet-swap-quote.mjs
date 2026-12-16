@@ -25,8 +25,8 @@ export const devnetQuoteInput = z.strictObject({
 
 // Only two fixed read methods, with no arbitrary URL, redirect, retry or
 // upstream error text. Amount and slippage are used by the local math only.
-function publicConnection() {
-  const read = (method, params) => devnetRpc(fetch, method, params);
+export function publicConnection(fetcher = fetch) {
+  const read = (method, params) => devnetRpc(fetcher, method, params);
   return {
     getGenesisHash: () => read("getGenesisHash", []),
     async getMultipleAccountsInfoAndContext(keys, commitment) {

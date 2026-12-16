@@ -101,6 +101,8 @@ async function checkFee(message, minContextSlot, validUntil) {
  * callers supply loadCollateral for Intel-signed collateral.
  *
  * amountIn is a raw WSOL string such as "500000" (0.0005 WSOL).
+ * Optional targetAmountOut sets a minimum in raw test USDC, e.g. "1800"
+ * for 0.0018 USDC. A higher slippage floor still takes precedence.
  * signMlDsa(payload) signs locally with the registered Vector key and
  * returns only a 2,420-byte signature. Never export the private key.
  * Both confirmation callbacks must display their terms and return true.
@@ -112,6 +114,7 @@ export async function prepareDevnetVectorSwap({
   publicKey,
   signMlDsa,
   amountIn,
+  targetAmountOut,
   store,
   measurements,
   loadCollateral,
@@ -156,6 +159,7 @@ export async function prepareDevnetVectorSwap({
     connection,
     sender,
     amountIn,
+    targetAmountOut,
     slippageBps: 50,
     expectedFeeRatePpm: 2500,
     pool: "GoZmddUBTdiyRoGZSfxwX8p5ZNoVhDo42YN996JdDwoi",

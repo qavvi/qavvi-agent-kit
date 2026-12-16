@@ -1,6 +1,6 @@
 {
   "name": "qavvi-agent-kit",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "license": "MIT",
   "private": true,
   "description": "Private AI infrastructure for apps and agents. Encrypt inference requests, verify signed replies and review tool calls.",
@@ -89,6 +89,7 @@
     "capsules:devnet": "node cli/capsule-devnet.mjs",
     "capsules:worker": "node cli/capsule-tdx-worker.mjs",
     "capsules:demo": "node examples/solana/demo.mjs",
+    "capsules:watch": "node examples/solana/watch-swap.mjs",
     "capsules:probe": "node examples/solana/hardware.mjs",
     "capsules:verify": "node cli/verify-solana-capsule.mjs",
     "capsules:typed-signers": "node examples/solana/typed-signers.mjs",

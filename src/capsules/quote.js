@@ -58,7 +58,7 @@ async function devnet(connection) {
 async function price(connection, swap, rate, includeTrader) {
   const { program, inputMint, outputMint, authority, sender } = swap;
   const input = amount(swap.amountIn);
-  const { slot, accounts } = await readAccounts(connection, [
+  const addresses = [
     swap.pool,
     swap.ammConfig,
     swap.observation,
@@ -67,7 +67,14 @@ async function price(connection, swap, rate, includeTrader) {
     swap.inputVault,
     swap.outputVault,
     ...(includeTrader ? [swap.source, swap.destination] : []),
-  ]);
+  ];
+  // Both directions must issue the same public pool read. Restore the mint
+  // and vault order locally before decoding the directional reserves.
+  const query = includeTrader ? addresses : [...addresses].sort();
+  const { slot, accounts: rows } = await readAccounts(connection, query);
+  const accounts = includeTrader
+    ? rows
+    : addresses.map((key) => rows[query.indexOf(key)]);
   check(slot > 0, "Invalid pool snapshot slot.");
   const pool = raydiumData(
     accounts[0],
@@ -245,6 +252,7 @@ export async function quoteDevnetSwap({
   inputDecimals,
   outputDecimals,
   amountIn,
+  targetAmountOut = "1",
   slippageBps,
   expectedFeeRatePpm = 2500,
 }) {
@@ -260,7 +268,7 @@ export async function quoteDevnetSwap({
     inputDecimals,
     outputDecimals,
     maxAmountIn: amountIn,
-    minAmountOut: "1",
+    minAmountOut: targetAmountOut,
   });
   const estimate = await poolPrice(
     connection,
@@ -269,7 +277,19 @@ export async function quoteDevnetSwap({
     slippageBps,
     expectedFeeRatePpm,
   );
-  const { slot, minimumAmountOut, expiresAt } = estimate;
+  const { slot, expiresAt } = estimate;
+  // A local price alert can be stale. Enforce the user's floor again on the
+  // new snapshot, then bind the stricter floor to both policy and instruction.
+  const target = BigInt(template.minAmountOut);
+  if (BigInt(estimate.expectedAmountOut) < target) {
+    throw Object.assign(new Error("The current quote is below your target."), {
+      code: "QAVVI_TARGET_NOT_MET",
+    });
+  }
+  const minimumAmountOut =
+    target > BigInt(estimate.minimumAmountOut)
+      ? template.minAmountOut
+      : estimate.minimumAmountOut;
   const result = await connection.getLatestBlockhashAndContext({
     commitment: "confirmed",
     minContextSlot: slot,
@@ -299,6 +319,7 @@ export async function quoteDevnetSwap({
   });
   const quote = Object.freeze({
     ...estimate,
+    minimumAmountOut,
     policy,
     message,
     swap: reviewSwap(message, policy),

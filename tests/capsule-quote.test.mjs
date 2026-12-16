@@ -33,6 +33,15 @@ const vault1 = "8DqEa86tbnLEg77DbkK59aEwobuGG9oDg7A3gZbq8yYd";
 const blockhash = "4Ss5JMkXAD9Z7cktFEdrqeMuT6jGMF1pVozTyPHZ6zT4";
 const source = associatedTokenAddress(params.sender, params.inputMint);
 const destination = associatedTokenAddress(params.sender, params.outputMint);
+const publicAccounts = [
+  params.pool,
+  params.ammConfig,
+  observation,
+  params.inputMint,
+  params.outputMint,
+  vault0,
+  vault1,
+].sort();
 
 function rpc() {
   const accounts = new Map();
@@ -124,17 +133,7 @@ function rpc() {
 test("a quote uses one confirmed pool slot, excludes accrued fees and omits wallet accounts", async () => {
   const { calls, connection } = rpc();
   const quote = await quoteDevnetSwap({ ...params, connection });
-  assert.deepEqual(calls, [
-    [
-      params.pool,
-      params.ammConfig,
-      observation,
-      params.inputMint,
-      params.outputMint,
-      vault0,
-      vault1,
-    ],
-  ]);
+  assert.deepEqual(calls, [publicAccounts]);
   assert.equal(quote.feeAmount, "250");
   assert.equal(quote.expectedAmountOut, "199480");
   assert.equal(quote.minimumAmountOut, "198483");
@@ -150,6 +149,80 @@ test("a quote uses one confirmed pool slot, excludes accrued fees and omits wall
   await assertFreshDevnetQuote(quote, connection);
   assert.deepEqual(calls[1].slice(-2), [source, destination]);
   await assertSwapAccounts(quote.swap, connection);
+});
+
+test("a target can tighten the signed minimum but never loosen slippage", async () => {
+  for (const [targetAmountOut, floor] of [
+    ["1", "198483"],
+    ["198483", "198483"],
+    ["199100", "199100"],
+    ["199480", "199480"],
+  ]) {
+    const { connection } = rpc();
+    const quote = await quoteDevnetSwap({
+      ...params,
+      connection,
+      targetAmountOut,
+    });
+    assert.equal(quote.expectedAmountOut, "199480");
+    assert.equal(quote.minimumAmountOut, floor);
+    assert.equal(quote.policy.minAmountOut, floor);
+    assert.equal(
+      reviewSwap(quote.message, quote.policy).minimumAmountOut,
+      floor,
+    );
+    await assertFreshDevnetQuote(quote, connection);
+  }
+});
+
+test("invalid targets fail before any RPC and unreachable targets never request a blockhash", async (t) => {
+  const { connection, calls } = rpc();
+  const network = t.mock.method(connection, "getGenesisHash");
+  const block = t.mock.method(connection, "getLatestBlockhashAndContext");
+  for (const targetAmountOut of [
+    "",
+    "0",
+    "01",
+    "-1",
+    "1.0",
+    "1e3",
+    " 1",
+    "18446744073709551616",
+    1,
+    1n,
+    null,
+  ]) {
+    await assert.rejects(
+      quoteDevnetSwap({ ...params, connection, targetAmountOut }),
+      /positive decimal u64/,
+    );
+  }
+  assert.equal(network.mock.callCount(), 0);
+  for (const targetAmountOut of ["199481", "18446744073709551615"]) {
+    await assert.rejects(
+      quoteDevnetSwap({ ...params, connection, targetAmountOut }),
+      { code: "QAVVI_TARGET_NOT_MET" },
+    );
+  }
+  assert.equal(block.mock.callCount(), 0);
+  assert.equal(calls.length, 2);
+  assert.ok(
+    calls.every(
+      (keys) => !keys.includes(source) && !keys.includes(destination),
+    ),
+  );
+});
+
+test("pool drift inside slippage still fails a tighter target at pre-signing", async () => {
+  const { connection, accounts } = rpc();
+  const quote = await quoteDevnetSwap({
+    ...params,
+    connection,
+    targetAmountOut: "199100",
+  });
+  // The new output is 198781, above the original 198483 slippage floor.
+  accounts.get(vault1).data.writeBigUInt64LE(1_999_000_000n, 64);
+  await assert.rejects(assertFreshDevnetQuote(quote, connection), /minimum/);
 });
 
 test("reverse direction and tiny trades preserve integer fee and slippage bounds", async () => {
@@ -294,6 +367,7 @@ test("public preview matches the trader quote in both directions without request
       amountIn: params.amountIn,
       slippageBps: params.slippageBps,
     });
+    const order = rpc();
     const trader = await quoteDevnetSwap({
       ...params,
       ...(direction === "USDC-WSOL"
@@ -304,7 +378,7 @@ test("public preview matches the trader quote in both directions without request
             outputDecimals: 9,
           }
         : {}),
-      connection: rpc().connection,
+      connection: order.connection,
     });
     for (const field of [
       "expectedAmountOut",
@@ -324,12 +398,8 @@ test("public preview matches the trader quote in both directions without request
       "outputDecimals",
     ])
       assert.equal(preview[field], trader.policy[field]);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].length, 7);
-    assert.equal(
-      calls[0].includes(source) || calls[0].includes(destination),
-      false,
-    );
+    assert.deepEqual(calls, [publicAccounts]);
+    assert.deepEqual(order.calls, calls);
     assert.equal(
       "message" in preview || "swap" in preview || "policy" in preview,
       false,
@@ -372,18 +442,7 @@ test("local MCP reads only the public pool, calculates integer quantities and la
     ["getGenesisHash", []],
     [
       "getMultipleAccounts",
-      [
-        [
-          params.pool,
-          params.ammConfig,
-          observation,
-          params.inputMint,
-          params.outputMint,
-          vault0,
-          vault1,
-        ],
-        { commitment: "confirmed", encoding: "base64" },
-      ],
+      [publicAccounts, { commitment: "confirmed", encoding: "base64" }],
     ],
   ]);
   assert.equal(quote.testOnly, true);
@@ -404,6 +463,7 @@ test("local MCP reads only the public pool, calculates integer quantities and la
     allowPublicRpc: true,
   });
   assert.equal(reverse.amountIn.display, "0.100001 USDC");
+  assert.deepEqual(reads.slice(2), reads.slice(0, 2));
   assert.equal(reverse.tradeFee.display, "0.000251 USDC");
   assert.equal(reverse.minimumAmountOut.raw, "49623");
   assert.equal(reverse.effectivePrice.truncated, true);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- Watch a Raydium pool locally and verify a hardware-signed devnet swap preview without a wallet. See the [price watch guide](docs/watch-swap.md).
+- Enforce an optional minimum output in the swap instruction, Capsule policy and Vector authorization, including after a quote refresh.
+- Read the same seven public pool accounts in the same order for both directions while quoting without trader accounts.
+
 ## 0.15.0
 
 - Authorize a direct devnet Raydium swap with ML-DSA-44 via Vector, with a hardware-reviewed inner instruction and a separate conventional fee payer.

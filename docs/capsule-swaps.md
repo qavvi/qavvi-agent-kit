@@ -2,7 +2,7 @@
 
 The wallet reviews one direct Raydium CPMM exact-input swap, signs the exact message and checks what settled. Use test tokens only. Anyone can see a submitted transaction. The hardware protection covers the private review.
 
-Use `@qavvi/capsules` version 0.15.0 or the matching checkout of the Agent Kit. For the full kit replace the package prefix with `qavvi-agent-kit/solana`.
+Use `@qavvi/capsules` version 0.16.0 or the matching checkout of the Agent Kit. For the full kit replace the package prefix with `qavvi-agent-kit/solana`.
 
 ## Test it in Moss
 
@@ -26,13 +26,29 @@ Choose the connected wallet's authorized account. Pin the cluster, program, cano
 
 Both associated token accounts must exist before signing. If needed, separately review and approve account creation, rent, network fees and wrapping test SOL. Confirm that setup finalized before proceeding. Setup runs outside the Capsule. Returning WSOL stays wrapped.
 
-## Quote from confirmed reserves
+## Check a target before requesting a signature
 
-`connection` is a trusted devnet connection. `account` is the exact authorized Wallet Standard account object. These examples use the same local variables throughout one session.
+Start with a wallet-free pool read. Your app computes the expected return locally. The RPC sees the same seven public pool addresses in the same order for either direction, plus connection and timing data. This step sends no trader address, input amount or target. Ask before using the network.
 
 ```js
-import { quoteDevnetSwap, assertFreshDevnetQuote } from "@qavvi/capsules/quote";
+import {
+  getDevnetPoolQuote, quoteDevnetSwap, assertFreshDevnetQuote,
+} from "@qavvi/capsules/quote";
 
+const amountIn = "1000000"; // 0.001 WSOL
+const targetAmountOut = "3500"; // 0.0035 test USDC, chosen by the user
+const slippageBps = 50; // 0.5%
+const preview = await getDevnetPoolQuote({
+  connection, direction: "WSOL-USDC", amountIn, slippageBps,
+});
+if (BigInt(preview.expectedAmountOut) < BigInt(targetAmountOut)) {
+  throw new Error("Target not reached. No swap prepared.");
+}
+```
+
+Once the user chooses to review, request a fresh quote for the authorized Wallet Standard `account` on your trusted devnet `connection`. Pass the original target again. If the market moves below it, `quoteDevnetSwap` throws with code `QAVVI_TARGET_NOT_MET` before requesting a blockhash. Return to the preview and wait for a new decision.
+
+```js
 const quote = await quoteDevnetSwap({
   connection,
   sender: account.address,
@@ -42,13 +58,14 @@ const quote = await quoteDevnetSwap({
   inputDecimals: 9,
   outputMint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
   outputDecimals: 6,
-  amountIn: "1000000", // 0.001 WSOL
-  slippageBps: 50, // 0.5%
+  amountIn, targetAmountOut, slippageBps,
   expectedFeeRatePpm: 2500, // 0.25%
 });
 ```
 
-All amounts use raw integer strings. Display the input, expected output, pool fee, slippage and minimum separately. The actual output may differ from the estimate. The minimum is encoded in the signed instruction. Reverse both mints and decimal counts to quote the other direction.
+All amounts use positive integer strings in the mint's smallest units. The SDK uses the higher of the target and the slippage minimum for both `quote.policy.minAmountOut` and the instruction's `minimumAmountOut`. For example, an estimate of 3510 with 0.5% slippage permits 3493. A target of 3500 raises the signed minimum to 3500. The hardware worker checks that minimum in the encrypted review. Simulation reveals the transaction to your RPC and a submitted swap is public.
+
+Display the input, expected output, pool fee, slippage and actual minimum separately. The actual output may differ from the estimate. Omit `targetAmountOut` to use only the slippage limit. For the reverse trade set `direction` to `USDC-WSOL`, swap the mints and decimal counts, and express the target in raw WSOL. The [Vector example](../examples/solana/authorize-swap.mjs) accepts the same optional target for WSOL to test USDC swaps.
 
 Only use the original in-memory quote. It expires after 50 seconds or earlier if the blockhash expires. The SDK permits 0 to 500 basis points of slippage. Creator fees, Token-2022, delegated accounts, address lookup tables, extra instructions and aggregator routes are outside this profile.
 

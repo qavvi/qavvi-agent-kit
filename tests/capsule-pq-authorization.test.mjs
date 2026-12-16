@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import bs58 from "bs58";
+import { prepareDevnetVectorSwap } from "../examples/solana/authorize-swap.mjs";
 import {
   attachDevnetFeeSignature,
   authorizeDevnetPqSwap,
@@ -151,7 +152,7 @@ function vectorRpc(publicKey, sender, events) {
   return { fetch, program, deployment, state, status };
 }
 
-async function fixture(t, reverse = false) {
+async function fixture(t, reverse = false, targetAmountOut) {
   t.mock.method(globalThis, "fetch", () =>
     assert.fail("External requests disabled"),
   );
@@ -176,7 +177,7 @@ async function fixture(t, reverse = false) {
       slippageBps: 50,
       ...patch,
     });
-  const quote = await newQuote();
+  const quote = await newQuote({ targetAmountOut });
   const worker = await createSolanaWorker({
     seed: randomBytes(32),
     walletPolicy: true,
@@ -312,6 +313,77 @@ for (const reverse of [false, true])
       assert.equal(events.filter((e) => e === "sign").length, 1);
     },
   );
+
+test("the Wallet Standard example stops below target before issuing a challenge", async (t) => {
+  const { options } = await fixture(t);
+  const chains = ["solana:devnet"];
+  const feature = "solana:signTransaction";
+  const account = {
+    address: options.feePayer,
+    publicKey: bs58.decode(options.feePayer),
+    chains,
+    features: [feature],
+  };
+  const unexpected = () => assert.fail("Review or signing must not start.");
+  const wallet = {
+    version: "1.0.0",
+    accounts: [account],
+    chains,
+    features: {
+      [feature]: {
+        version: "1.0.0",
+        supportedTransactionVersions: [1],
+        signTransaction: unexpected,
+      },
+    },
+  };
+  const pin = "01".repeat(48);
+  await assert.rejects(
+    prepareDevnetVectorSwap({
+      wallet,
+      account,
+      connection: options.connection,
+      publicKey: options.publicKey,
+      amountIn: "100000",
+      targetAmountOut: "199481",
+      measurements: {
+        mrTd: pin,
+        rtMr0: pin,
+        rtMr1: pin,
+        rtMr2: pin,
+        rtMr3: pin,
+      },
+      store: { issue: unexpected, consume: unexpected },
+      confirmDisclosure: () => true,
+      confirmSwap: unexpected,
+      signMlDsa: unexpected,
+    }),
+    { code: "QAVVI_TARGET_NOT_MET" },
+  );
+});
+
+test("a reverse swap binds the target to the Capsule, ML-DSA approval and signed transaction", async (t) => {
+  // Expected 49872. The 49623 slippage floor alone would allow less.
+  const target = "49800";
+  const { run, newQuote, events, approvals, options, payerSeed } =
+    await fixture(t, true, target);
+  await assert.rejects(run({ quote: await newQuote() }));
+  assert.ok(!events.includes("confirm") && !events.includes("sign"));
+  const { proof, message } = await run();
+  assert.equal(approvals[0].minimumAmountOut, target);
+  const signedTransaction = attachDevnetFeeSignature({
+    feePayer: options.feePayer,
+    message,
+    signature: ed25519.sign(message, payerSeed),
+  });
+  const checked = inspectDevnetPqSwap({ proof, signedTransaction });
+  assert.equal(checked.minimumAmountOut, target);
+  const changed = structuredClone(proof);
+  changed.policy.minAmountOut = "49799";
+  assert.throws(() =>
+    inspectDevnetPqSwap({ proof: changed, signedTransaction }),
+  );
+});
 
 test("missing, mismatched or altered TDX evidence and changed intent fail before Vector or signer access", async (t) => {
   const { run, events, options, newQuote } = await fixture(t);
