@@ -1,0 +1,40 @@
+{
+  "shared": [
+    {
+      "timestamp": "2026-12-17T07:13:41.631164919+00:00",
+      "action": "compose_stage",
+      "tag": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "commit": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "9bfdebbea22bd3536b0a4998174a872957f69166501f0b0d2623b877c6506af6",
+      "services": [
+        "model-sg-flux2-klein-4b-tp1",
+        "proxy-flux2-klein-4b",
+        "model-downloader-flux2"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T07:13:42.302203203+00:00",
+      "action": "compose_down",
+      "tag": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "commit": "955b371a192d46352909002d64f8c75ea3be28c5",
+      "file": "prod/pack-small-models.yaml",
+      "services": [
+        "model-sg-flux2-klein-4b-tp1",
+        "proxy-flux2-klein-4b",
+        "model-downloader-flux2"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T07:13:52.058240528+00:00",
+      "action": "compose_up",
+      "tag": "c3bb7d738965595a4d0764e27138e09485ea1132",
+      "commit": "c3bb7d738965595a4d0764e27138e09485ea1132",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "48746a236f7f1c5ac0ae057c14a92df1c24a11299bcfb11d55f2bed7adef16f3",
+      "services": [
+        "nginx"
+      ]
+    }
+  ]
+}

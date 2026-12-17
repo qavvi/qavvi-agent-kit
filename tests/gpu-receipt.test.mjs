@@ -139,11 +139,12 @@ test("only a premature NVIDIA verdict can trigger one new verdict for the same e
 test("current gateway rejects the previous image and altered measurements", async () => {
   const runtimeMeasurements = {
     osImageHash: "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
-    composeHash: "c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab",
+    composeHash: "f8d01d5b5d8ba4b1f594a7bb92a9283f339435fd1da044860febaa9dc4a95e5d",
   };
   await checkPins({ runtimeMeasurements }, "gateway");
   for (const change of [
     { osImageHash: "f".repeat(64) },
+    { composeHash: "c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab" },
     { composeHash: "78550088315dbca12dcdf43d205b60ed74edadf548d58818680b5d463b05168e" },
   ]) {
     await assert.rejects(checkPins({ runtimeMeasurements: { ...runtimeMeasurements, ...change } }, "gateway"));
@@ -160,7 +161,8 @@ test("receipt verification cannot mix historical and current reports", () => {
   const shared = record("2a32dbac2c707575156e8e50859d71f963c9e3acea8665769efdea957a620fbc");
   const glm = record("d96c4dcc75d050108654bea9204b985a442e948aabd50d6aee0c9b496556f983");
   const updatedShared = record("62847e518b4282f3618da889416ecf395bbf5cd6f66c31803707b6d61a5ee2b5");
-  const latestShared = record("7e78fb94e485787e456f1213c12ef99e090a5d7996032677e9a57a76294e8217");
+  const latestShared = record("efeffc308f1caf05ba964803f940b1ed285f231843bdd6665d376ef10e9139da");
+  const restartedShared = record("7e78fb94e485787e456f1213c12ef99e090a5d7996032677e9a57a76294e8217");
   const updatedGlm = record("a6b45d97b4c003b40a592d01dc992685ca7ea44b4ec0181aeb076e9e4c820be4");
   const unchanged = record("93debb066dc1aac3cc48187a9cff25a31662cc0f8c58b2485b969c20b2aa340a");
   assert.equal(receiptGeneration([oldShared, oldGlm]), "legacy");
@@ -170,6 +172,9 @@ test("receipt verification cannot mix historical and current reports", () => {
   assert.equal(receiptGeneration([shared, unchanged]), "morning");
   assert.equal(receiptGeneration([updatedShared, updatedGlm]), "before-qwen-restart");
   assert.equal(receiptGeneration([updatedShared, unchanged]), "before-qwen-restart");
+  assert.equal(receiptGeneration([restartedShared, updatedGlm]), "before-flux-removal");
+  assert.equal(receiptGeneration([restartedShared, unchanged]), "before-flux-removal");
+  assert.throws(() => receiptGeneration([latestShared, restartedShared]));
   assert.equal(receiptGeneration([latestShared, updatedGlm]), "current");
   assert.equal(receiptGeneration([latestShared, unchanged]), "current");
   assert.throws(() => receiptGeneration([latestShared, glm]));
@@ -183,15 +188,17 @@ test("receipt verification cannot mix historical and current reports", () => {
 test("current workers require the complete measured log, exact OS and current manager", async (t) => {
   const morning = JSON.parse(await readFile(new URL("./fixtures/near-dec16-actions.json", import.meta.url), "utf8"));
   const update = JSON.parse(await readFile(new URL("./fixtures/near-dec16-update.json", import.meta.url), "utf8"));
+  const dec17 = JSON.parse(await readFile(new URL("./fixtures/near-dec17-update.json", import.meta.url), "utf8"));
+  const restarted = [...morning.shared, ...update.shared, ...update.qwenRestart];
   const actions = {
-    shared: [...morning.shared, ...update.shared, ...update.qwenRestart],
+    shared: [...restarted, ...dec17.shared],
     glm: [...morning.glm, ...update.glm],
     qwen38: morning.qwen38,
   };
   const { runtimeMeasurements: shared } = JSON.parse(await readFile(new URL("./fixtures/near-actions.json", import.meta.url), "utf8"));
   const glm = { ...shared, composeHash: "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b" };
   let now = Date.parse("2026-12-16T07:35:00Z");
-  const sharedExpiry = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+  const sharedExpiry = Array.from({ length: 17 }, (_, i) => i + 5);
   t.mock.method(Date, "now", () => now);
   for (const [measurements, log, id, expire] of [
     [shared, actions.shared, model, sharedExpiry],
@@ -211,7 +218,11 @@ test("current workers require the complete measured log, exact OS and current ma
     const verify = (actions, manager) => checkPins(report(actions, manager), "model", id);
     now = Date.parse("2026-12-16T07:35:00Z");
     if (log === actions.shared) {
-      now = Date.parse("2026-12-16T22:16:00Z");
+      now = Date.parse("2026-12-17T07:14:00Z");
+      await checkReceiptPins(report(restarted), id, "before-flux-removal");
+      await assert.rejects(checkReceiptPins(report(log), id, "before-flux-removal"));
+      for (let i = 0; i < dec17.shared.length; i++)
+        await assert.rejects(verify([...restarted, ...dec17.shared.slice(0, i)]));
       const previous = [...morning.shared, ...update.shared];
       await checkReceiptPins(report(previous), id, "before-qwen-restart");
       await assert.rejects(checkReceiptPins(report(log), id, "before-qwen-restart"));

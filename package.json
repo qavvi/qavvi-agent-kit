@@ -40,6 +40,7 @@
     "tests/fixtures/near-actions.json",
     "tests/fixtures/near-dec16-actions.json",
     "tests/fixtures/near-dec16-update.json",
+    "tests/fixtures/near-dec17-update.json",
     "tests/fixtures/qwen38-actions.json",
     "tests/schedule.test.mjs",
     "tests/local-gateway.test.mjs",

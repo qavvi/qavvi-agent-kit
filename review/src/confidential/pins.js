@@ -1,11 +1,11 @@
 import { deepseekId, getGpuModel, gpuId } from "../../shared/gpu-models.js";
 
-// Deployment allowlist, reviewed 2026-12-16 UTC from separately verified public
+// Deployment allowlist, reviewed 2026-12-17 UTC from separately verified public
 // Intel/NVIDIA evidence. This is trust on first verification. The hashes lock
 // the observed deployments, not a claim of an independent code audit.
 const gateway = {
   os: "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
-  compose: "c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab",
+  compose: "f8d01d5b5d8ba4b1f594a7bb92a9283f339435fd1da044860febaa9dc4a95e5d",
 };
 const workerOS =
   "3bb7d262416f47db06855d7b7cf7d380538747206014b3c0adcddfef9b7c4ef2";
@@ -228,7 +228,7 @@ const beforeQwenRestart = new Map([
 
 // NEAR restarted Qwen3 VL on the shared worker at 22:12 UTC. Keep the
 // earlier log for saved receipts only. The other workers did not change.
-const workers = new Map([
+const beforeFluxRemoval = new Map([
   ...beforeQwenRestart,
   [qwenDeployment, new Map([
     ["7e78fb94e485787e456f1213c12ef99e090a5d7996032677e9a57a76294e8217", Date.parse("2026-12-16T22:12:23Z")],
@@ -246,6 +246,32 @@ const workers = new Map([
     ["2de92310061c59f7609a9763cafed67cd6d216caa0941cc84e18d2aa103f4f67", Date.parse("2026-12-23T20:08:07Z")],
     ["f6c1ee681c318e227b398102a4c1def4bf76fc53e2ccb1868b51558911c46bf3", Date.parse("2026-12-23T20:08:23Z")],
     ["a192eee7ddb0555e8a96234456c5f1b0cf449f3194c6a518969fa7973a2aed4d", Date.parse("2026-12-23T22:09:42Z")],
+  ])],
+]);
+
+// December 17. The shared worker removed FLUX. Only the final nginx
+// startup and the exact seven-day expirations of events 6 to 22 are valid.
+const workers = new Map([
+  ...beforeFluxRemoval,
+  [qwenDeployment, new Map([
+    ["efeffc308f1caf05ba964803f940b1ed285f231843bdd6665d376ef10e9139da", Date.parse("2026-12-17T07:13:53Z")],
+    ["f856c89539f31e4d476031de2cd712aa3a1351ed51be1a4a0b4ba18c3258a322", Date.parse("2026-12-22T17:31:52Z")],
+    ["06c9c062298d54bdd2a6a2b4f6cb041c8bec5b23fba47f4a03a7a013b9a9b59f", Date.parse("2026-12-23T06:22:12Z")],
+    ["96afee956e48f02369f92b04765461429e485c97be51ea1c648ce80cc1351321", Date.parse("2026-12-23T06:29:33Z")],
+    ["bb38b28f277bb56bbdf78d5ad630ab2c10f6dc9fd0341854ff7367adaa9ce042", Date.parse("2026-12-23T06:31:21Z")],
+    ["0f395875643eabfd4c5e67fcdd300a04f8ed6783b0b6110a934c599f63ebd8d4", Date.parse("2026-12-23T06:40:31Z")],
+    ["987fef0a7f991f883a3d5c557b64540432a5af2826b1ddd57c757f814a61ef02", Date.parse("2026-12-23T06:42:24Z")],
+    ["33390858abedf74ff0dc00cd6e2d77839f042a3fdcae49adac7e7edf474a89a9", Date.parse("2026-12-23T06:44:06Z")],
+    ["9a330951ad83d48f167d5e0f7ae7322612073c437a8c9ecbd28845be9b3cef3a", Date.parse("2026-12-23T07:04:26Z")],
+    ["2ebbf8326f22e7bdd5f148f6781d0304362c8f5529764c2a883346c51d741463", Date.parse("2026-12-23T07:10:31Z")],
+    ["2cbf17572b25070cf7c008523b1a0cd007d609b08a30715f1b259726933889b2", Date.parse("2026-12-23T07:18:02Z")],
+    ["6396cee1ac72af91eec528e65f6eb15f471c628dbdaf0b933e4fca237ac125d1", Date.parse("2026-12-23T07:21:17Z")],
+    ["af7f72810cc5a89f834d642c729b016b7e6b150ce63462c03ec3ccaa35981957", Date.parse("2026-12-23T20:08:07Z")],
+    ["c528fbc5cbbbb2cb3e1fca6a9141f084c7e331995ae9f900c13d45e89a899d86", Date.parse("2026-12-23T20:08:23Z")],
+    ["760f402f2b7f139d7ffc19a48c9f39b252ade65c86c3932e9190e0c4aeb59aed", Date.parse("2026-12-23T22:09:42Z")],
+    ["44110a7dce546d2419b9c70ac90aa7bee4e5d6cd2c97604920914af641ebe1b4", Date.parse("2026-12-23T22:12:23Z")],
+    ["9460ba58e9eacb3b895d22cc718bfa3f0a57a2ff9d527bd6f5dc6a17396d0452", Date.parse("2026-12-24T07:13:42Z")],
+    ["bd73ddd80246962d91654517e7cc76dead429d0dae5e1204d0e4a8fae147b40c", Date.parse("2026-12-24T07:13:43Z")],
   ])],
 ]);
 
@@ -391,6 +417,7 @@ function requireWorkers(models, expected) {
 // recompute it from the full log before any report can be trusted.
 const receiptPolicies = new Map([
   ["current", workers],
+  ["before-flux-removal", beforeFluxRemoval],
   ["before-qwen-restart", beforeQwenRestart],
   ["morning", morningWorkers],
   ["before-restart", beforeRestart],
