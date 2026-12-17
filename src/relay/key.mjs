@@ -20,6 +20,11 @@ export function gatewayKey(env = process.env, home = homedir()) {
   return localKey(env.QAVVI_GATEWAY_LOCAL_KEY, home, "gateway.key");
 }
 
+// A shared relay app key must never grant access to a paid direct account.
+export function nearDirectKey(home = homedir()) {
+  return localKey(undefined, home, "near-direct.key");
+}
+
 // Keep the paired application credential separate from both the browser
 // pairing secret and credentials accepted by relays with hosted access.
 export function pairedKey(home = homedir()) {

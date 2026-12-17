@@ -1,0 +1,106 @@
+services:
+  ingress:
+    image: node:24.24.0-bookworm-slim@sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96
+    platform: linux/amd64
+    user: "1000:1000"
+    restart: on-failure
+    mem_limit: 896m
+    memswap_limit: 896m
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
+    volumes:
+      - /var/run/dstack.sock:/var/run/dstack.sock:ro
+      - models:/run/models
+      - ipc:/run/inference:ro
+    tmpfs:
+      - /run/qavvi:rw,noexec,nosuid,nodev,size=32m,mode=0700,uid=1000,gid=1000
+    ports:
+      - "8787:8787"
+    environment:
+      - QAVVI_TDX_MEASUREMENTS=${QAVVI_TDX_MEASUREMENTS}
+      - QAVVI_TDX_BEARER_HASH=${QAVVI_TDX_BEARER_HASH}
+    entrypoint: ["/usr/local/bin/node", "--input-type=module", "--eval"]
+    command:
+      - |
+        import { createHash } from "node:crypto";
+        import { gunzipSync } from "node:zlib";
+        import { execFileSync } from "node:child_process";
+        const sha = "@SHA256@";
+        const stop = () => { throw Error("Inference release verification failed."); };
+        const url = "https://qavvi.xyz/sdk/qavvi-tdx-worker-" + sha + ".tgz";
+        const response = await fetch(url, {
+          redirect: "error", signal: AbortSignal.timeout(30000)
+        });
+        if (response.status !== 200) stop();
+        let size = 0;
+        const chunks = [];
+        for await (const bytes of response.body) {
+          size += bytes.length;
+          if (size > 4194304) stop();
+          chunks.push(bytes);
+        }
+        const archive = Buffer.concat(chunks);
+        if (createHash("sha256").update(archive).digest("hex") !== sha) stop();
+        execFileSync("/usr/bin/tar", [
+          "-xf", "-", "--no-same-owner", "--no-same-permissions", "-C", "/run/qavvi"
+        ], {
+          input: gunzipSync(archive, {maxOutputLength: 16777216}),
+          env: {}, stdio: ["pipe", "ignore", "ignore"]
+        });
+        await import("file:///run/qavvi/cli/inference-dstack.mjs");
+
+  inference:
+    image: node:24.24.0-bookworm@sha256:2d5b39aa633d9bf2eab1c6fcff0d76f19f9780a26a51b2619f7c7c65abbacb3d
+    platform: linux/amd64
+    user: "1000:1000"
+    network_mode: none
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 0.90
+    pids_limit: 48
+    read_only: true
+    restart: on-failure
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
+    volumes:
+      - models:/run/models:ro
+      - ipc:/run/inference
+    tmpfs:
+      - /run/llama:rw,exec,nosuid,nodev,size=80m,mode=0700,uid=1000,gid=1000
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        cd /run/models
+        until test -f qwen.gguf && test -f llama.tgz; do sleep 1; done
+        echo 'ea57fdbf7ad55cfd091a32918b4975fff8e5eb4035df4e56d8020037981aead7  llama.tgz' | sha256sum --check --status
+        echo 'ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a  qwen.gguf' | sha256sum --check --status
+        tar -xzf llama.tgz --no-same-owner --no-same-permissions -C /run/llama
+        cd /run/llama/llama-b13302
+        export LD_LIBRARY_PATH=/run/llama/llama-b13302
+        umask 077
+        rm -f /run/inference/model.sock
+        exec ./llama-server --offline --model /run/models/qwen.gguf --alias qwen3-0.6b \
+          --host /run/inference/model.sock --log-disable --no-webui --no-slots \
+          --ctx-size 8192 --parallel 1 --threads 1 --threads-http 2 --gpu-layers 0 \
+          --batch-size 256 --ubatch-size 128 --cache-ram 0 --no-cache-prompt \
+          --no-context-shift --reasoning off >/dev/null 2>&1
+
+volumes:
+  models:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=432m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"
+  ipc:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"

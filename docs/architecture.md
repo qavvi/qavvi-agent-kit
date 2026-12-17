@@ -9,6 +9,7 @@ For a desktop client that supports OpenAI Chat Completions, choose a relay and c
 | Local endpoint | Destination | Verification |
 | --- | --- | --- |
 | `http://127.0.0.1:4107/v1` | [Confidential GPU](private-relay.md) through Qavvi | The relay checks hardware evidence before encrypting the prompt to the model worker. It checks the worker’s signature before releasing the reply. This route uses classical encryption. Qavvi sees routing and usage metadata. |
+| `http://127.0.0.1:4110/v1` | [Direct GLM](near-direct.md) with your NEAR account | The relay requires hybrid TLS with a fresh attested certificate binding and a signed encrypted exchange. The worker sees the full prompt. |
 | `http://127.0.0.1:4109/v1` | [Paired worker](private-worker.md) running a local model | The relay checks your trusted worker fingerprint. The worker signs a fresh hybrid ML-KEM-768 and X25519 key and signs the encrypted exchange with ML-DSA-65. The model host can read the text. There is no hardware attestation. |
 | `http://127.0.0.1:4108/v1` | [External provider](local-gateway.md) under your own account | You review the masked request on your device before dispatch. The provider sees the approved text. Your gateway signs a local record. |
 

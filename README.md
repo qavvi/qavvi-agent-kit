@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.16.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.16.0" />
+  <img src="https://img.shields.io/badge/version-0.17.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.17.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -67,6 +67,10 @@ The example creates a fresh local worker and writes two test messages to a new f
 The full Agent Kit exports the same API at `qavvi-agent-kit/solana`. After installing dependencies, run `npm run capsules:demo` for SOL and `npm run capsules:tokens` for [SPL and swaps](examples/solana/tokens.mjs).
 
 ## Choose an inference route
+
+[Use hybrid TLS with a confidential GLM worker](docs/near-direct.md) from Node or an OpenAI-compatible desktop app. Run `node examples/near-direct.mjs` on Node 24.22.1 to verify the connection without a prompt or key. For inference, use a NEAR Cloud key on your device. Hybrid X25519 and ML-KEM-768 key exchange protects traffic from the local Node process to the attested endpoint. Your app, the local process and the worker handle plaintext. Hardware authentication and provider signatures remain classical.
+
+[Run a dedicated inference worker](deploy/inference-tdx/README.md) for Qwen3 0.6B inside Intel TDX. Each request gets a fresh, attested hybrid key. The worker signs a [verifiable receipt](docs/verify-inference.md) covering the encrypted request and reply. This deployment is separate from the Solana SDK and requires its own hardware enrollment.
 
 [Call confidential AI directly from a Node app](docs/confidential-client.md) with the full Agent Kit. On Node.js 24.22.1 or later, verify the selected worker without sending a prompt.
 

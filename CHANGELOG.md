@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- Connect a Node app or local desktop client to GLM 5.3 Flash over hybrid TLS. The [direct client](docs/near-direct.md) checks the GPU, the served certificate and the encrypted reply signature.
+- Build a [dedicated Intel TDX inference worker](deploy/inference-tdx/README.md) with isolated Qwen3 inference, one-time ML-KEM-768 + X25519 keys and [independently verifiable receipts](docs/verify-inference.md).
+- The separate Solana SDK stays at 0.16.0.
+
 ## 0.16.0
 
 - Watch a Raydium pool locally and verify a hardware-signed devnet swap preview without a wallet. See the [price watch guide](docs/watch-swap.md).

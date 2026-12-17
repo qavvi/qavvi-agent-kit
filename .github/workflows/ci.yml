@@ -21,3 +21,6 @@ jobs:
       - name: Check the pinned Capsule guest and reject a damaged release
         if: matrix.node == '24.22.1'
         run: node deploy/capsule-tdx/check-release.mjs
+      - name: Rebuild the measured inference guest and reject a damaged release
+        if: matrix.node == '24.22.1'
+        run: node deploy/inference-tdx/check-release.mjs
