@@ -9,7 +9,10 @@ use solana_instruction::{AccountMeta, Instruction};
 use solana_message::v1;
 use std::str::FromStr;
 
-pub const ID: Address = Address::from_str_const("DeHfaNPvmehX3FwqtEmXmsQcC7JQMLPYUn5UnJkBLQz3");
+pub const ID: Address = Address::from_str_const(match option_env!("QAVVI_TEST_PROGRAM_ID") {
+    Some(id) => id,
+    None => "DeHfaNPvmehX3FwqtEmXmsQcC7JQMLPYUn5UnJkBLQz3",
+});
 const PAYER: Address = Address::new_from_array([9; 32]);
 const MAX_CU: u64 = 1_400_000;
 
@@ -36,8 +39,12 @@ pub fn decode(f: &Value, field: &str) -> Vec<u8> {
 // Mollusk executes instructions directly. Independently check that the
 // transaction fits a 4 KiB v1 envelope including its fee payer signature.
 pub fn check_wire_size(ixs: &[Instruction]) {
+    check_wire_size_for_payer(ixs, &PAYER);
+}
+
+pub fn check_wire_size_for_payer(ixs: &[Instruction], payer: &Address) {
     let msg = v1::Message::try_compile_with_config(
-        &PAYER,
+        payer,
         ixs,
         Default::default(),
         v1::TransactionConfig::empty()

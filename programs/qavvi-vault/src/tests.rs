@@ -11,8 +11,11 @@ struct Sample {
 }
 
 fn fixture() -> Sample {
-    let json: Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/vault-swap.json")).unwrap();
+    sample(include_str!("../../../tests/fixtures/vault-swap.json"))
+}
+
+fn sample(raw: &str) -> Sample {
+    let json: Value = serde_json::from_str(raw).unwrap();
     let keys: Vec<Address> = json["accounts"]
         .as_array()
         .unwrap()
@@ -43,6 +46,40 @@ fn fixture() -> Sample {
         state,
         slot,
     }
+}
+
+#[test]
+fn exit_binds_both_empty_accounts_and_the_rent_recipient() {
+    let Sample {
+        keys,
+        data,
+        mut state,
+        slot,
+    } = sample(include_str!("../../../tests/fixtures/vault-exit.json"));
+    for i in 0..keys.len() {
+        let mut edited = keys.clone();
+        edited[i] = Address::default();
+        assert!(approve(&mut state, &edited, &data, slot).is_err());
+    }
+    for i in [0, 1, 2, 4] {
+        let mut alias = keys.clone();
+        alias[3] = alias[i];
+        assert!(matches!(
+            approve(&mut state, &alias, &data, slot),
+            Err(Error::InvalidArgument)
+        ));
+    }
+    for offset in [0, 1, 9, 17, 25, HEADER, data.len() - 1] {
+        let mut changed = data.clone();
+        changed[offset] ^= 1;
+        assert!(approve(&mut state, &keys, &changed, slot).is_err());
+    }
+    assert!(approve(&mut state, &keys, &data, slot + 91).is_err());
+    assert_eq!(raw(&state[8..16]), 0);
+    let exit = approve(&mut state, &keys, &data, slot).unwrap();
+    assert_eq!((exit.amount, exit.floor), (0, 0));
+    assert_eq!(raw(&state[8..16]), 1);
+    assert!(approve(&mut state, &keys, &data, slot).is_err());
 }
 
 #[test]

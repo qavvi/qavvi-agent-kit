@@ -1,4 +1,4 @@
-//! Experimental fixture program. An alternate deployed address fails closed.
+//! Bind the vault and all signed actions to one compile-time program address.
 #![cfg_attr(target_os = "solana", no_std)]
 
 mod policy;
@@ -6,7 +6,7 @@ use pinocchio::{
     cpi::{invoke_signed, Seed, Signer},
     error::ProgramError as Error,
     instruction::{InstructionAccount as Meta, InstructionView},
-    sysvars::{clock::Clock, Sysvar},
+    sysvars::{clock::Clock, rent::Rent, Sysvar},
     AccountView as Account, Address, ProgramResult, Resize,
 };
 use pinocchio_system::instructions::CreateAccountAllowPrefund;
@@ -225,6 +225,73 @@ fn withdraw(a: &[Account], p: Approval, signer: Signer) -> ProgramResult {
     check_deltas(&p, before_in, after_in, before_out, after_out)
 }
 
+// A terminal vault retains its tag and incremented nonce. Keeping this PDA
+// rent exempt prevents a fresh registration from resetting the nonce to zero.
+#[inline(never)]
+fn exit_vault(a: &mut [Account], signer: Signer) -> ProgramResult {
+    let [vault, wsol, usdc, recipient, token] = a else {
+        return Err(Error::InvalidArgument);
+    };
+    if !token.executable()
+        || !recipient.is_signer()
+        || !recipient.is_writable()
+        || recipient.executable()
+        || !recipient.owned_by(&pinocchio_system::ID)
+        || !recipient.is_data_empty()
+        || balance(wsol, &WSOL, Some(vault.address()))? != 0
+        || balance(usdc, &USDC, Some(vault.address()))? != 0
+    {
+        return Err(Error::InvalidAccountData);
+    }
+
+    let keep = Rent::get()?.try_minimum_balance(TERMINAL_LEN)?;
+    if keep == 0 {
+        return Err(Error::InvalidAccountData);
+    }
+    let refund = vault
+        .lamports()
+        .checked_sub(keep)
+        .ok_or(Error::InsufficientFunds)?;
+    let after_closes = recipient
+        .lamports()
+        .checked_add(wsol.lamports())
+        .and_then(|v| v.checked_add(usdc.lamports()))
+        .ok_or(Error::ArithmeticOverflow)?;
+    let final_balance = after_closes
+        .checked_add(refund)
+        .ok_or(Error::ArithmeticOverflow)?;
+
+    for source in [&*wsol, &*usdc] {
+        let metas = [
+            Meta::writable(source.address()),
+            Meta::writable(recipient.address()),
+            Meta::readonly_signer(vault.address()),
+        ];
+        let ix = InstructionView {
+            program_id: &TOKEN,
+            accounts: &metas,
+            data: &[9], // SPL CloseAccount
+        };
+        invoke_signed(
+            &ix,
+            &[source, &*recipient, &*vault],
+            core::slice::from_ref(&signer),
+        )?;
+        if source.lamports() != 0 {
+            return Err(Error::InvalidAccountData);
+        }
+    }
+    if recipient.lamports() != after_closes {
+        return Err(Error::InvalidAccountData);
+    }
+
+    vault.resize(TERMINAL_LEN)?;
+    vault.try_borrow_mut()?[..8].copy_from_slice(TERMINAL);
+    vault.set_lamports(keep);
+    recipient.set_lamports(final_balance);
+    Ok(())
+}
+
 pub fn process_instruction(
     program_id: &Address,
     accounts: &mut [Account],
@@ -236,7 +303,7 @@ pub fn process_instruction(
     match (data, accounts) {
         ([0, key @ ..], [payer, vault, system]) => initialize(payer, vault, system, key),
         ([3], [vault]) => grow(vault),
-        ([op @ (SWAP | WITHDRAW), ..], a) if a.len() == if *op == SWAP { 13 } else { 5 } => {
+        ([op @ (SWAP | WITHDRAW | EXIT), ..], a) if a.len() == if *op == SWAP { 13 } else { 5 } => {
             if !a[0].owned_by(&ID) || !a[0].is_writable() || a[0].is_signer() {
                 return Err(Error::InvalidAccountData);
             }
@@ -255,10 +322,11 @@ pub fn process_instruction(
             let hash = approval.key_hash;
             let seeds = [Seed::from(DOMAIN), Seed::from(&hash), Seed::from(&bump)];
             let signer = Signer::from(&seeds);
-            if *op == SWAP {
-                swap(a, approval, signer)
-            } else {
-                withdraw(a, approval, signer)
+            match *op {
+                SWAP => swap(a, approval, signer),
+                WITHDRAW => withdraw(a, approval, signer),
+                EXIT => exit_vault(a, signer),
+                _ => Err(Error::InvalidInstructionData),
             }
         }
         _ => Err(Error::InvalidInstructionData),

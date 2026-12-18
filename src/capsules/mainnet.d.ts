@@ -11,6 +11,8 @@ export function inspectVaultApproval(
     data: Uint8Array;
   },
   expected: {
+    /** Trusted deployment identity. Omit only for the published fixture. */
+    programId?: string;
     publicKey: Uint8Array;
     nonce: string;
     slot: number;

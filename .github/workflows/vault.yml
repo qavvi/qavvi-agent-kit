@@ -5,12 +5,16 @@ on:
       - "programs/qavvi-vault/**"
       - "programs/vault-tests/**"
       - "tests/fixtures/vault-*.json"
+      - "src/capsules/vault-instructions.js"
+      - "scripts/pilot-fixtures.mjs"
       - ".github/workflows/vault.yml"
   pull_request:
     paths:
       - "programs/qavvi-vault/**"
       - "programs/vault-tests/**"
       - "tests/fixtures/vault-*.json"
+      - "src/capsules/vault-instructions.js"
+      - "scripts/pilot-fixtures.mjs"
       - ".github/workflows/vault.yml"
 permissions:
   contents: read
@@ -58,3 +62,30 @@ jobs:
           export SBF_OUT_DIR="$PWD/target/deploy"
           node ../vault-tests/fetch-raydium.mjs
           cargo test --locked --manifest-path ../vault-tests/Cargo.toml --test swap -- --nocapture
+      - name: Build and test the separately addressed pilot
+        run: |
+          set -euo pipefail
+          npm ci --prefix ../.. --ignore-scripts --no-audit --no-fund
+          export SBF_OUT_DIR="$PWD/target/deploy"
+          export CARGO_TARGET_DIR="$PWD/../vault-tests/target"
+          # Keep the same relative include paths for the signed test vectors.
+          mkdir -p "$RUNNER_TEMP/pilot/programs/vault-tests" "$RUNNER_TEMP/pilot/tests"
+          cp -R ../vault-tests/{Cargo.toml,Cargo.lock,tests} "$RUNNER_TEMP/pilot/programs/vault-tests/"
+          QAVVI_PILOT_PROGRAM_ID="$(node ../../scripts/pilot-fixtures.mjs "$RUNNER_TEMP/pilot/tests/fixtures")"
+          export QAVVI_PILOT_PROGRAM_ID
+          export QAVVI_TEST_PROGRAM_ID="$QAVVI_PILOT_PROGRAM_ID"
+          env -u CARGO_TARGET_DIR cargo build-sbf --arch v3 -- --locked --features pilot 2>&1 | tee pilot-build.log
+          ! grep -q 'overflows the maximum allowed frame space' pilot-build.log || exit 1
+          cargo test --locked --manifest-path "$RUNNER_TEMP/pilot/programs/vault-tests/Cargo.toml" -- --nocapture
+          cd "$SBF_OUT_DIR"
+          echo "$QAVVI_PILOT_PROGRAM_ID" | tee program-id.txt
+          wc -c qavvi_vault.so
+          sha256sum qavvi_vault.so | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vault-pilot-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            programs/qavvi-vault/target/deploy/qavvi_vault.so
+            programs/qavvi-vault/target/deploy/SHA256SUMS
+            programs/qavvi-vault/target/deploy/program-id.txt

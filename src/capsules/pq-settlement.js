@@ -13,7 +13,7 @@ const maxU64 = 0xffff_ffff_ffff_ffffn;
 // then the Ed25519 signature. Extra data would change this fixed profile.
 const wireLength = 42 + 16 * 32 + 8 + 8 + (2 + 1 + 8 + 2420) + (16 + 31) + 64;
 const layout = "Expected a single Vector V1 Raydium swap.";
-const movements = "Unexpected Vector swap balances or token movements.";
+const movements = "Unexpected Raydium swap balances or token movements.";
 
 function check(ok, reason = layout) {
   if (!ok) throw Error(reason);
@@ -126,13 +126,13 @@ function readSigned(bytes, expected) {
   return { keys, validUntil, accounts, data, raydium: ix.program };
 }
 
-function checkCalls(groups, path, expected, out) {
+function checkCalls(groups, path, expected, out, instructionIndex) {
   const { keys, raydium, data, accounts } = path;
   const calls = groups?.[0]?.instructions;
   check(
     Array.isArray(groups) &&
       groups.length === 1 &&
-      groups[0]?.index === 1 &&
+      groups[0]?.index === instructionIndex &&
       Array.isArray(calls) &&
       calls.length === 3,
     movements,
@@ -184,7 +184,9 @@ function checkCalls(groups, path, expected, out) {
   );
 }
 
-function checkBalances(meta, path, expected) {
+// Internal accounting shared by the two fixed swap profiles. The caller
+// verifies the outer instruction, account order and signatures separately.
+export function checkRaydiumBalances(meta, path, expected, instructionIndex = 1) {
   const { keys, accounts } = path;
   const {
     source,
@@ -265,7 +267,7 @@ function checkBalances(meta, path, expected) {
     }
     check(post - pre === change, movements);
   });
-  checkCalls(meta.innerInstructions, path, expected, output);
+  checkCalls(meta.innerInstructions, path, expected, output, instructionIndex);
   return output.toString();
 }
 
@@ -358,7 +360,7 @@ export async function verifyDevnetPqSwapSettlement({
         loaded.readonly.length === 0,
     );
   }
-  const amountOut = checkBalances(meta, path, expected);
+  const amountOut = checkRaydiumBalances(meta, path, expected);
   return Object.freeze({
     kind: "raydium-swap",
     network: "devnet",

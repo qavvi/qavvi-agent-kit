@@ -1,5 +1,5 @@
-// The only program ID this module supports is a fixture. There is no path
-// here from a quote to a user wallet, live blockhash or broadcast.
+// Rehearsals always use a fixture. An inspector must obtain any alternative
+// program identity from the caller, never from the instruction under test.
 import bs58 from "bs58";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
@@ -13,12 +13,12 @@ import {
 } from "./mainnet-quote.js";
 import { createSwapMessage, reviewSwap } from "./swap.js";
 import { TOKEN_PROGRAM_ID } from "./token.js";
-import { amount, findPda, fields } from "./wire.js";
+import { address, amount, findPda, fields } from "./wire.js";
 import { copyBytes, equalBytes, packSingleProgramV1 } from "./vector-v1.js";
 
 const utf = (s) => new TextEncoder().encode(s);
 const domain = utf("qavvi-vault-v1");
-const program = bs58.encode(sha256(utf("qavvi-vault-v1-unreleased")));
+export const fixtureId = bs58.encode(sha256(utf("qavvi-vault-v1-unreleased")));
 const offlineHash = bs58.encode(sha256(utf("qavvi-vault-v1-offline-only")));
 const mainnet = bs58.decode(mainnetGenesis);
 const writable = new Set([0, 3, 4, 5, 6, 7, 11]);
@@ -33,6 +33,7 @@ function validateInput(input) {
 // Shared with programs/qavvi-vault. Always reconstruct the account order
 // from the pinned market and the expected ML-DSA identity.
 export function vaultPlan({
+  programId = fixtureId,
   publicKey,
   nonce,
   slot,
@@ -40,6 +41,7 @@ export function vaultPlan({
   amountIn,
   minimumAmountOut,
 }) {
+  const program = address(programId);
   const key = copyBytes(publicKey, 1312);
   const sequence = nonce === "0" ? 0n : amount(nonce);
   check(sequence < 0xffff_ffff_ffff_ffffn, "Exhausted vault nonce.");
@@ -116,6 +118,7 @@ export function inspectVaultApproval(instruction, expected) {
     "data",
   ]);
   const terms = fields(expected, [
+    ...(Object.hasOwn(expected, "programId") ? ["programId"] : []),
     "publicKey",
     "nonce",
     "slot",
@@ -164,7 +167,7 @@ function checkEnvelope(instruction) {
       signer: false,
     }));
     const message = packSingleProgramV1(
-      program,
+      fixtureId,
       payer,
       offlineHash,
       [{ keys, data: instruction.data }],
@@ -203,7 +206,7 @@ export async function rehearseMainnetSwap(options) {
     const plan = vaultPlan(expected);
     const signature = ml_dsa44.sign(plan.digest, secretKey);
     const instruction = {
-      programId: program,
+      programId: fixtureId,
       accounts: plan.accounts,
       data: concatBytes(plan.header, signature),
     };

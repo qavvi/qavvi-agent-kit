@@ -4,7 +4,10 @@ use pinocchio::{error::ProgramError as Error, Address, ProgramResult};
 use solana_ml_dsa::ml_dsa_44::{PreparedVerifyingKey, Signature, VerifyingKey};
 use solana_sha256_hasher::hashv;
 
+#[cfg(not(feature = "pilot"))]
 pub const ID: Address = Address::from_str_const("DeHfaNPvmehX3FwqtEmXmsQcC7JQMLPYUn5UnJkBLQz3");
+#[cfg(feature = "pilot")]
+pub const ID: Address = Address::from_str_const(env!("QAVVI_PILOT_PROGRAM_ID"));
 pub const DOMAIN: &[u8] = b"qavvi-vault-v1";
 const GENESIS: Address = Address::from_str_const("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
 pub const RAYDIUM: Address =
@@ -22,6 +25,9 @@ const ATA: Address = Address::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25ef
 
 pub const SWAP: u8 = 1;
 pub const WITHDRAW: u8 = 2;
+pub const EXIT: u8 = 4;
+pub const TERMINAL: &[u8; 8] = b"QAVVIEND";
+pub const TERMINAL_LEN: usize = 16;
 pub const HEADER: usize = 33;
 pub const TAG: &[u8; 8] = b"QAVVIV01";
 pub const KEY_END: usize = 16 + VerifyingKey::<false>::BYTE_LEN;
@@ -101,7 +107,11 @@ pub fn approve(
     let expiry = raw(&data[9..17]);
     let amount = raw(&data[17..25]);
     let floor = raw(&data[25..33]);
-    if nonce != raw(&data[1..9]) || expiry < slot || expiry - slot > WINDOW || amount == 0 {
+    if nonce != raw(&data[1..9])
+        || expiry < slot
+        || expiry - slot > WINDOW
+        || (amount == 0) != (data[0] == EXIT)
+    {
         return Err(Error::InvalidInstructionData);
     }
     let (vault, key_hash, bump) = derive(&state[16..KEY_END])?;
@@ -130,6 +140,14 @@ pub fn approve(
                 && keys[0] == vault
                 && keys[1] == ata(&vault, &mint)?
                 && keys[1] != keys[2]
+        }
+        EXIT if floor == 0 && keys.len() == 5 => {
+            keys[0] == vault
+                && keys[1] == ata(&vault, &WSOL)?
+                && keys[2] == ata(&vault, &USDC)?
+                && keys[4] == TOKEN
+                && !keys[..3].contains(&keys[3])
+                && keys[3] != TOKEN
         }
         _ => false,
     };

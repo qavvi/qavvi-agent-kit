@@ -25,12 +25,13 @@ export async function mainnetSettlementRpc(method, params) {
   );
 }
 
-// The pilot may only read the network identity and public accounts. It
+// The pilot may only read network identity, rent and public accounts. It
 // deliberately has no transaction, wallet, or arbitrary endpoint interface.
 export function mainnetReadRpc(fetcher, method, params) {
   requireValue(
     method === "getGenesisHash" ||
       method === "getAccountInfo" ||
+      method === "getMinimumBalanceForRentExemption" ||
       method === "getMultipleAccounts",
   );
   return request(
