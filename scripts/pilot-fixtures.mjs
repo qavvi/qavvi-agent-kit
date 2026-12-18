@@ -10,23 +10,33 @@ import {
   pilotProgram,
   usdc,
 } from "../src/capsules/vault-instructions.js";
+import { fixtureId } from "../src/capsules/vault-preview.js";
 const dir = process.argv[2];
-if (!dir || process.argv.length !== 3)
+if (
+  !dir ||
+  (process.argv.length !== 3 &&
+    (process.argv.length !== 4 || process.argv[3] !== "--fixture"))
+)
   throw Error("Expected a new test directory.");
 mkdirSync(dir);
 const { publicKey, secretKey } = ml_dsa44.keygen(
   sha256(Buffer.from("Qavvi public fixture only. Never fund.")),
 );
-const programId = pilotProgram;
+const programId = process.argv[3] ? fixtureId : pilotProgram;
 const recipient = JSON.parse(
   readFileSync(new URL("../tests/fixtures/vault-exit.json", import.meta.url)),
 ).recipient;
 const slot = 1000;
 try {
-  for (const extra of [
-    { action: "swap", amountIn: "500000", minimumAmountOut: "27500" },
-    { action: "withdraw", mint: usdc, amountOut: "15000" },
-    { action: "exit" },
+  for (const [name, extra] of [
+    ["swap", { action: "swap", amountIn: "500000", minimumAmountOut: "27500" }],
+    ["withdraw", { action: "withdraw", mint: usdc, amountOut: "15000" }],
+    ["exit", { action: "exit" }],
+    [
+      "collect",
+      { action: "withdraw", mint: usdc, amountOut: "28142", nonce: "1" },
+    ],
+    ["retire", { action: "exit", nonce: "2" }],
   ]) {
     const expected = {
       programId,
@@ -43,7 +53,7 @@ try {
     });
     const { digest } = buildVaultMessage(expected, signature, programId);
     writeFileSync(
-      join(dir, "vault-" + extra.action + ".json"),
+      join(dir, "vault-" + name + ".json"),
       JSON.stringify({
         programId,
         publicKey: Buffer.from(publicKey).toString("base64"),
