@@ -1,0 +1,35 @@
+name: Validate Solana vault
+on:
+  push:
+    paths:
+      - "programs/qavvi-vault/**"
+      - "tests/fixtures/vault-*.json"
+      - ".github/workflows/vault.yml"
+  pull_request:
+    paths:
+      - "programs/qavvi-vault/**"
+      - "tests/fixtures/vault-*.json"
+      - ".github/workflows/vault.yml"
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: programs/qavvi-vault
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --lib
+  sbf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Solana build tools
+        run: cargo install cargo-build-sbf --version 4.6.0 --locked --bin cargo-build-sbf --debug
+      - name: Build vault for the Solana VM
+        run: |
+          cargo build-sbf --arch v3 -- --locked
+          test -s target/deploy/qavvi_vault.so
+          sha256sum target/deploy/qavvi_vault.so
