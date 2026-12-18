@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+
+- Verify the deployed vault binary, upgrade authority, finalized accounts and Raydium settlement with the read-only SDK.
+- Test an ML-DSA-44 authorized swap, collection of USDC and signed retirement in one Solana VM session.
+- Add a separate [operator CLI](docs/vault-operator.md) for an isolated, capped pilot. The pilot requires a verified deployment, explicit authorizations and a funded identity.
+
 ## 0.18.0
 
 - Read one mainnet Raydium WSOL/USDC pool through the SDK or local MCP bridge.

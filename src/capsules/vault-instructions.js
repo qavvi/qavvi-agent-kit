@@ -12,7 +12,11 @@ import {
   TOKEN_PROGRAM_ID as token,
   associatedTokenAddress as ata,
 } from "./token.js";
-import { copyBytes, packSingleProgramV1 } from "./vector-v1.js";
+import {
+  copyBytes,
+  packSingleProgramV1,
+  packProgramSequenceV1,
+} from "./vector-v1.js";
 
 export const pilotProgram = "DZe5ANXBu7nsma8pa6HJjToKsGoMYVdmtkqJq4dXdHar";
 export const wsol = "So11111111111111111111111111111111111111112";
@@ -42,18 +46,34 @@ export function registrationMessage({
   feePayer,
   recentBlockhash,
 }) {
-  const { vault } = vaultAddresses(programId, publicKey);
+  const { vault, source, destination } = vaultAddresses(programId, publicKey);
   check(feePayer !== vault && feePayer !== programId);
   const init = {
+    program: programId,
     keys: [meta(feePayer, true, true), meta(vault, true), meta(system)],
     data: concatBytes(Uint8Array.of(0), publicKey),
   };
-  const grow = { keys: [meta(vault, true)], data: Uint8Array.of(3) };
-  return packSingleProgramV1(
-    programId,
+  const grow = {
+    program: programId,
+    keys: [meta(vault, true)],
+    data: Uint8Array.of(3),
+  };
+  const create = (account, mint) => ({
+    program: associated,
+    keys: [
+      meta(feePayer, true, true),
+      meta(account, true),
+      meta(vault),
+      meta(mint),
+      meta(system),
+      meta(token),
+    ],
+    data: Uint8Array.of(1),
+  });
+  return packProgramSequenceV1(
     feePayer,
     recentBlockhash,
-    [init, grow, grow],
+    [init, grow, grow, create(source, wsol), create(destination, usdc)],
     1400000,
   );
 }

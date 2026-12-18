@@ -6,3 +6,13 @@ export {
   mainnetAmmConfig,
 } from "./mainnet-quote.js";
 export { inspectVaultApproval, rehearseMainnetSwap } from "./vault-preview.js";
+export {
+  inspectVaultDeployment,
+  estimateVaultRent,
+} from "./vault-deployment.js";
+export { inspectVaultAccounts } from "./vault-accounts.js";
+export {
+  inspectVaultTransaction,
+  inspectVaultSettlement,
+  verifyVaultSettlement,
+} from "./vault-settlement.js";

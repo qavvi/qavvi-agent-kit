@@ -65,8 +65,18 @@ export function packSingleProgramV1(
   ixs,
   compute,
 ) {
+  return packProgramSequenceV1(
+    feePayer,
+    blockhash,
+    ixs.map((ix) => ({ ...ix, program })),
+    compute,
+  );
+}
+
+// Internal, explicit instructions only. Registration also creates the two
+// vault ATAs atomically so the operator can retire before funding.
+export function packProgramSequenceV1(feePayer, blockhash, ixs, compute) {
   assertPayer(feePayer);
-  address(program);
   const writable = new Set([feePayer]),
     readonly = new Set();
   for (const ix of ixs) {
@@ -78,8 +88,10 @@ export function packSingleProgramV1(
       (key.writable ? writable : readonly).add(key.address);
     }
   }
-  requirePq(!writable.has(program), "Program must be read-only.");
-  readonly.add(program);
+  for (const { program } of ixs) {
+    requirePq(!writable.has(program), "Program must be read-only.");
+    readonly.add(address(program));
+  }
   for (const key of writable) readonly.delete(key);
   const keys = [...writable, ...readonly];
   const msg = concat(
@@ -91,7 +103,7 @@ export function packSingleProgramV1(
     u32(compute),
     u32(64 * 1024 * 1024),
     ...ixs.map((ix) =>
-      concat(u8(keys.indexOf(program), ix.keys.length), u16(ix.data.length)),
+      concat(u8(keys.indexOf(ix.program), ix.keys.length), u16(ix.data.length)),
     ),
     ...ixs.map((ix) =>
       concat(u8(...ix.keys.map((k) => keys.indexOf(k.address))), ix.data),

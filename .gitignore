@@ -9,6 +9,10 @@ node_modules/
 *.sqlite-shm
 *.sqlite-wal
 *.trust.json
+operator.sealed
+program.json
+recovered-payer.json
+attempt-*.json
 *.receipt.json
 
 # Dedicated local Capsule worker and test wallet state

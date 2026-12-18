@@ -50,4 +50,4 @@ cargo test --locked --manifest-path programs/vault-tests/Cargo.toml -- --nocaptu
 
 The fetch step reads the Raydium executable from the public RPC, checks its pinned deployment slot and byte hash and writes it into a clean test output directory. The VM uses a snapshot of eight public accounts at finalized slot 482816333. The vault, payer and user token accounts use synthetic balances. The test clock uses a synthetic slot within the approval window and the snapshot's wall time. No instruction leaves the VM.
 
-A funded pilot still requires a reviewed deployment with a new program ID, a verified build and upgrade policy, a recovery and key rotation path, authenticated current account state, integration with the private review and approval flow, fee limits, independent settlement checks, and an external security review.
+The [operator guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/vault-operator.md) covers the separate pilot build and signed retirement. The rehearsal command still uses the fixture program. A funded test requires its own deployment, funding, explicit approvals and trusted release pins. This software has no independent security audit.

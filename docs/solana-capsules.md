@@ -1,6 +1,6 @@
 # Qavvi Capsules for Solana
 
-**Mainnet quote rehearsal in 0.18.0.** Run `npx --no-install qavvi-vault-preview` from the installed 0.18.0 build. Check a public pool and sign locally with disposable test keys. [Read the limits](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-pilot.md) before using the output. Mainnet execution is disabled.
+**Mainnet inspection in 0.19.0.** Run `npx --no-install qavvi-vault-preview` to check a public pool and sign locally with disposable test keys. The [read-only SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/vault-operator.md) can check a release, account state and settlement. It has no submission API.
 
 **Post-quantum swap authorization on devnet.** [Verify the ML-DSA-44 swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/pq-swaps.md) with `npx --no-install qavvi-verify-pq-swap --settlement`. This separate SDK path uses a Vector account, a standard Ed25519 fee payer and a Solana v1 envelope. The direct wallet path below uses legacy or v0 messages.
 

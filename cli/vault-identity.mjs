@@ -3,7 +3,7 @@
 // KDF, lengths and algorithms are fixed by the magic, never by untrusted data.
 import { constants as fs } from "node:fs";
 import { lstat, mkdir, open, realpath } from "node:fs/promises";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   createCipheriv,
@@ -110,9 +110,18 @@ async function save(location, blob) {
     await checkFile(fd, location, 0);
     await fd.writeFile(blob);
     await fd.sync();
-    await checkFile(fd, location, size);
+    await checkFile(fd, location, blob.length);
   } finally {
     await fd.close();
+  }
+  const dir = await open(
+    location.dir,
+    fs.O_RDONLY | fs.O_DIRECTORY | fs.O_NOFOLLOW,
+  );
+  try {
+    await dir.sync();
+  } finally {
+    await dir.close();
   }
 }
 
@@ -173,11 +182,12 @@ export async function createIdentity(file, passphrase) {
   }
 }
 
-export async function openIdentity(file, passphrase) {
+async function withSeeds(file, passphrase, use) {
   const pass = credentials(passphrase);
   let key, seeds;
   try {
-    const blob = await read(await directory(file, false));
+    const location = await directory(file, false);
+    const blob = await read(location);
     const header = blob.subarray(0, 52);
     key = await wrappingKey(pass, header);
     const cipher = createDecipheriv("aes-256-gcm", key, header.subarray(40), {
@@ -193,7 +203,7 @@ export async function openIdentity(file, passphrase) {
         "Vault authentication failed. Check the file and passphrase.",
       );
     }
-    return identity(seeds);
+    return await use(seeds, location);
   } finally {
     key?.fill(0);
     seeds?.fill(0);
@@ -201,25 +211,67 @@ export async function openIdentity(file, passphrase) {
   }
 }
 
+export async function openIdentity(file, passphrase) {
+  return withSeeds(file, passphrase, identity);
+}
+
+// Explicit recovery only. The operator must warn that this Solana CLI file
+// is plaintext. The independent ML-DSA seed never enters the backup.
+export async function exportPayerFile(file, passphrase) {
+  return withSeeds(file, passphrase, async (seeds, location) => {
+    const name = "recovered-payer.json";
+    const payer = seeds.subarray(32);
+    const publicKey = ed25519.getPublicKey(payer);
+    // Encode the 64 decimal bytes directly in a wipeable buffer instead of
+    // constructing an immutable string containing the whole private key.
+    const json = Buffer.alloc(258);
+    try {
+      let cursor = 0;
+      json[cursor++] = 91; // [
+      for (let i = 0; i < 64; i++) {
+        if (i) json[cursor++] = 44; // ,
+        const byte = i < 32 ? payer[i] : publicKey[i - 32];
+        if (byte >= 100) json[cursor++] = 48 + Math.floor(byte / 100);
+        if (byte >= 10) json[cursor++] = 48 + (Math.floor(byte / 10) % 10);
+        json[cursor++] = 48 + (byte % 10);
+      }
+      json[cursor++] = 93; // ]
+      json[cursor++] = 10;
+      await save(
+        { ...location, file: join(location.dir, name) },
+        json.subarray(0, cursor),
+      );
+      return {
+        feePayer: bs58.encode(publicKey),
+        path: join(dirname(file), name),
+      };
+    } finally {
+      json.fill(0);
+    }
+  });
+}
+
 // Sign only the canonical instruction sequence for this identity. Rebuild each
 // candidate byte-for-byte, including limits, all accounts and the blockhash.
 // The operator checks the current slot and explicitly approves before signing.
-function checkMessage(bytes, publicKey, feePayer) {
+export function checkMessage(bytes, publicKey, feePayer) {
   const error = "Expected an approved v1 message for this vault.";
   requireValue(bytes[0] === 0x81 && bytes[1] === 1, error);
   const recentBlockhash = bs58.encode(bytes.subarray(8, 40));
   const programId = pilotProgram;
   const base = { programId, publicKey, feePayer };
-  let canonical;
-  if (bytes[40] === 3)
+  let canonical, step;
+  if (bytes[40] === 5) {
+    step = "register";
     canonical = registrationMessage({ ...base, recentBlockhash });
-  else if (bytes[40] === 6)
+  } else if (bytes[40] === 4) {
+    step = "fund";
     canonical = buildFundingMessage({
       ...base,
       recentBlockhash,
       amountIn: "500000",
     });
-  else {
+  } else {
     requireValue(bytes[40] === 1 && bytes.length >= 2453, error);
     const header = bytes.subarray(-2453, -2420);
     const nonce = header.readBigUInt64LE(1).toString();
@@ -229,6 +281,7 @@ function checkMessage(bytes, publicKey, feePayer) {
     const terms = { ...base, nonce, slot: validUntilSlot, validUntilSlot };
     const amount = header.readBigUInt64LE(17).toString();
     if (header[0] === 1) {
+      step = "swap";
       requireValue(amount === "500000", error);
       Object.assign(terms, {
         action: "swap",
@@ -242,9 +295,11 @@ function checkMessage(bytes, publicKey, feePayer) {
       const start = 42 + 32 * mintIndex;
       const mint = bs58.encode(bytes.subarray(start, start + 32));
       requireValue(mint === wsol || mint === usdc, error);
+      step = mint === usdc ? "collect" : "refund";
       Object.assign(terms, { action: "withdraw", mint, amountOut: amount });
     } else {
       requireValue(header[0] === 4, error);
+      step = "exit";
       terms.action = "exit";
     }
     canonical = buildVaultMessage(
@@ -254,6 +309,7 @@ function checkMessage(bytes, publicKey, feePayer) {
     ).message;
   }
   requireValue(bytes.equals(canonical), error);
+  return step;
 }
 
 function identity(seeds) {

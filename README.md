@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.18.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.18.0" />
+  <img src="https://img.shields.io/badge/version-0.19.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.19.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -26,6 +26,8 @@
 ---
 
 ## Verify a post-quantum Solana swap
+
+**Check the Qavvi pilot.** Run `npm run vault -- status` to read the candidate address, rent estimates and a Raydium quote. [The pilot guide](docs/vault-operator.md) distinguishes the compiled VM test from a finalized mainnet transaction. This command never signs or spends.
 
 **Rehearse with mainnet prices.** Run `npm run capsules:pilot` to read a small Raydium pool, check known program addresses and test a local ML-DSA-44 approval with disposable keys. Add `-- --offline` to verify the [vault experiment](docs/mainnet-pilot.md) against a frozen pool snapshot. Neither command submits a transaction.
 

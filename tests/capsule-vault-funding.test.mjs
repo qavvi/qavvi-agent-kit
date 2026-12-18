@@ -6,6 +6,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import bs58 from "bs58";
 import { buildFundingMessage } from "../src/capsules/vault-funding.js";
+import { registrationMessage } from "../src/capsules/vault-instructions.js";
 
 // Independent of the SDK's address helpers, constants and encoder.
 const programId = "DZe5ANXBu7nsma8pa6HJjToKsGoMYVdmtkqJq4dXdHar";
@@ -50,7 +51,59 @@ function derive(program, ...seeds) {
 const ata = (owner, mint) =>
   derive(associated, ...[owner, token, mint].map((a) => bs58.decode(a)));
 
-test("the funding message creates four idempotent ATAs, wraps only 500000 lamports, and cannot execute a swap", () => {
+test("registration atomically prepares the two empty vault token accounts needed for retirement", () => {
+  const options = request();
+  const payer = options.feePayer;
+  const vault = derive(
+    programId,
+    Buffer.from("qavvi-vault-v1"),
+    createHash("sha256").update(options.publicKey).digest(),
+  );
+  const wire = Buffer.from(registrationMessage(options));
+  assert.deepEqual([...wire.subarray(0, 4)], [129, 1, 0, 6]);
+  assert.equal(wire[40], 5);
+  assert.equal(wire[41], 10);
+  const keys = Array.from({ length: wire[41] }, (_, i) =>
+    bs58.encode(wire.subarray(42 + 32 * i, 74 + 32 * i)),
+  );
+  assert.deepEqual(keys.slice(0, 4), [
+    payer,
+    vault,
+    ata(vault, wsol),
+    ata(vault, usdc),
+  ]);
+  const start = 42 + keys.length * 32 + 8;
+  let cursor = start + 5 * 4;
+  const decoded = Array.from({ length: 5 }, (_, i) => {
+    const offset = start + i * 4;
+    const accounts = Array.from(
+      wire.subarray(cursor, cursor + wire[offset + 1]),
+      (j) => keys[j],
+    );
+    cursor += accounts.length;
+    const size = wire.readUInt16LE(offset + 2);
+    const data = wire.subarray(cursor, cursor + size);
+    cursor += size;
+    return [keys[wire[offset]], accounts, data];
+  });
+  assert.equal(cursor, wire.length);
+  assert.deepEqual(decoded, [
+    [
+      programId,
+      [payer, vault, system],
+      Buffer.concat([Buffer.of(0), options.publicKey]),
+    ],
+    [programId, [vault], Buffer.of(3)],
+    [programId, [vault], Buffer.of(3)],
+    ...[wsol, usdc].map((mint) => [
+      associated,
+      [payer, ata(vault, mint), vault, mint, system, token],
+      Buffer.of(1),
+    ]),
+  ]);
+});
+
+test("funding creates only the two payer ATAs and wraps 500000 lamports in the existing vault WSOL account", () => {
   const options = request();
   const payer = options.feePayer;
   const vault = derive(
@@ -62,14 +115,14 @@ test("the funding message creates four idempotent ATAs, wraps only 500000 lampor
   assert.ok(message instanceof Uint8Array);
   assert.deepEqual(message, buildFundingMessage(options));
   const wire = Buffer.from(message);
-  assert.equal(wire.length, 470);
-  assert.deepEqual([...wire.subarray(0, 4)], [129, 1, 0, 6]);
+  assert.equal(wire.length, 384);
+  assert.deepEqual([...wire.subarray(0, 4)], [129, 1, 0, 5]);
   assert.equal(wire.readUInt32LE(4), 12);
   assert.equal(bs58.encode(wire.subarray(8, 40)), options.recentBlockhash);
   const n = wire[40];
   const count = wire[41];
-  assert.equal(n, 6);
-  assert.equal(count, 11);
+  assert.equal(n, 4);
+  assert.equal(count, 9);
   let cursor = 42;
   function take(size) {
     assert.ok(cursor + size <= wire.length);
@@ -78,19 +131,17 @@ test("the funding message creates four idempotent ATAs, wraps only 500000 lampor
   }
   const keys = Array.from({ length: count }, () => bs58.encode(take(32)));
   assert.equal(new Set(keys).size, count);
-  const created = [
-    [vault, wsol],
-    [vault, usdc],
-    [payer, wsol],
-    [payer, usdc],
-  ];
+  assert.ok(!keys.includes(vault));
+  assert.ok(!keys.includes(ata(vault, usdc)));
+  const created = [wsol, usdc];
   assert.deepEqual(keys.slice(0, count - wire[3]), [
     payer,
-    ...created.map(([owner, mint]) => ata(owner, mint)),
+    ata(vault, wsol),
+    ...created.map((mint) => ata(payer, mint)),
   ]);
   assert.deepEqual(
     new Set(keys.slice(count - wire[3])),
-    new Set([vault, wsol, usdc, system, token, associated]),
+    new Set([wsol, usdc, system, token, associated]),
   );
   assert.equal(take(4).readUInt32LE(), 400_000);
   assert.equal(take(4).readUInt32LE(), 64 * 1024 * 1024);
@@ -101,20 +152,20 @@ test("the funding message creates four idempotent ATAs, wraps only 500000 lampor
     data: take(h.readUInt16LE(2)),
   }));
   assert.equal(cursor, wire.length);
-  for (const [i, [owner, mint]] of created.entries()) {
+  for (const [i, mint] of created.entries()) {
     assert.deepEqual(actions[i], {
       program: associated,
-      accounts: [payer, ata(owner, mint), owner, mint, system, token],
+      accounts: [payer, ata(payer, mint), payer, mint, system, token],
       data: Buffer.of(1),
     });
   }
-  const transfer = actions[4];
+  const transfer = actions[2];
   assert.equal(transfer.program, system);
   assert.deepEqual(transfer.accounts, [payer, ata(vault, wsol)]);
   assert.equal(transfer.data.length, 12);
   assert.equal(transfer.data.readUInt32LE(0), 2);
   assert.equal(transfer.data.readBigUInt64LE(4), 500000n);
-  assert.deepEqual(actions[5], {
+  assert.deepEqual(actions[3], {
     program: token,
     accounts: [ata(vault, wsol)],
     data: Buffer.of(17),

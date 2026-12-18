@@ -1,6 +1,9 @@
 import type { MainnetSwapQuote, quoteMainnetSwap } from "./mainnet-quote.js";
 export * from "./mainnet-quote.js";
 export * from "./mainnet-program.js";
+export * from "./vault-deployment.js";
+export * from "./vault-accounts.js";
+export * from "./vault-settlement.js";
 
 /** Local signature and account checks against caller-supplied state.
  * Never treats offline evidence as on-chain nonce consumption or settlement. */

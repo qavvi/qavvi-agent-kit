@@ -1,6 +1,6 @@
 # Qavvi vault experiment
 
-This is a local test program for one Raydium CPMM pool. It has no mainnet deployment, audit, deposit address or supported custody workflow. Do not send funds to addresses in the fixture. The entrypoint requires a deterministic fixture program ID, derived from a public string. It rejects any other ID.
+The vault supports one Raydium CPMM pool. The default build accepts only a fixture address. The pilot build binds a separate program ID at compile time. The [operator guide](../../docs/vault-operator.md) explains how to check its status. Never send funds to fixture, program or vault addresses. This is unaudited experimental software.
 
 ## What is authorized
 
@@ -25,6 +25,7 @@ The fixed genesis value separates signing domains. It does not check the runtime
 - **3, grow.** Supply only `[vault]` and no additional bytes. Two growth steps increase the account to 11,632 and then 21,872 bytes. The final step prepares the key in the region after byte 1,327. A partial account cannot spend.
 - **1, swap.** Supply `[vault, authority, config, pool, source, destination, poolInput, poolOutput, tokenProgram, WSOL, USDC, observation, raydiumProgram]`. Both vault token accounts must be canonical associated token accounts. The only permitted input is between 1 and 1,000,000 raw WSOL units. The program requires a positive signed minimum and checks the exact debit and minimum credit after the call. It does not determine a fair exchange rate.
 - **2, withdraw.** Supply `[vault, source, destination, tokenProgram, mint]`. A distinct authorized action transfers an exact amount of WSOL or USDC through SPL TransferChecked. The signed destination must be an existing associated token account. The minimum field must be zero. This operation does not close the vault or release its rent reserve.
+- **4, retire.** A fresh ML-DSA-44 authorization covers the vault, both empty vault token accounts, the refund recipient and the classic SPL program. Both amount fields must be zero. The recipient also signs as fee payer. The program closes both token accounts and returns excess rent. A permanent 16-byte record with tag `QAVVIEND` and the consumed nonce prevents reinitialization.
 
 ## Verification limits
 
@@ -32,4 +33,4 @@ Run `cargo test --locked --manifest-path programs/qavvi-vault/Cargo.toml` from t
 
 The [Mollusk tests](../../docs/mainnet-pilot.md#reproduce-the-program-tests) execute the compiled vault and Raydium programs in a local Solana VM. They check registration, the signed swap, a drop in pool reserves after approval, withdrawals and rollback. The [SDK rehearsal](../../docs/mainnet-pilot.md) uses disposable keys and cannot broadcast.
 
-Before any funded use, validate the complete transaction with a validator, test recovery, review program upgrade controls and obtain an independent security review. The current design has no rotation, recovery key or account-close instruction. A valid signature also does not prove that confidential hardware reviewed the swap.
+Before any funded use, validate the complete transaction with a validator, test recovery, review program upgrade controls and obtain an independent security review. Retirement requires the original ML-DSA key. There is no in-place rotation or recovery key. A valid signature does not prove that confidential hardware reviewed the swap.

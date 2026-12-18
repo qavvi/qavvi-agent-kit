@@ -7,6 +7,7 @@ on:
       - "tests/fixtures/vault-*.json"
       - "src/capsules/vault-instructions.js"
       - "scripts/pilot-fixtures.mjs"
+      - "cli/vault-run.mjs"
       - ".github/workflows/vault.yml"
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - "tests/fixtures/vault-*.json"
       - "src/capsules/vault-instructions.js"
       - "scripts/pilot-fixtures.mjs"
+      - "cli/vault-run.mjs"
       - ".github/workflows/vault.yml"
 permissions:
   contents: read
@@ -77,6 +79,7 @@ jobs:
           env -u CARGO_TARGET_DIR cargo build-sbf --arch v3 -- --locked --features pilot 2>&1 | tee pilot-build.log
           ! grep -q 'overflows the maximum allowed frame space' pilot-build.log || exit 1
           cargo test --locked --manifest-path "$RUNNER_TEMP/pilot/programs/vault-tests/Cargo.toml" -- --nocapture
+          node ../../cli/vault.mjs artifact "$SBF_OUT_DIR/qavvi_vault.so"
           cd "$SBF_OUT_DIR"
           echo "$QAVVI_PILOT_PROGRAM_ID" | tee program-id.txt
           wc -c qavvi_vault.so

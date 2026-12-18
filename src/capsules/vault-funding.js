@@ -54,17 +54,19 @@ export function buildFundingMessage(options) {
   const payer = ed25519.Point.fromBytes(bs58.decode(address(feePayer)), false);
   check(!payer.isSmallOrder() && payer.isTorsionFree());
   const lifetime = bs58.decode(address(recentBlockhash));
-  const { vault, source, destination } = vaultAddresses(programId, key);
+  // Registration creates both vault ATAs atomically. Funding only creates
+  // the payer's return accounts and wraps SOL in the existing vault ATA.
+  const { source } = vaultAddresses(programId, key);
   const payerWsol = ata(feePayer, wsol);
   const payerUsdc = ata(feePayer, usdc);
 
-  const writable = [feePayer, source, destination, payerWsol, payerUsdc];
-  const readonly = [vault, wsol, usdc, system, token, associated];
+  const writable = [feePayer, source, payerWsol, payerUsdc];
+  const readonly = [wsol, usdc, system, token, associated];
   const keys = [...writable, ...readonly];
   check(new Set(keys).size === keys.length && !keys.includes(programId));
-  const create = (target, owner, mint) => ({
+  const create = (target, mint) => ({
     program: associated,
-    accounts: [feePayer, target, owner, mint, system, token],
+    accounts: [feePayer, target, feePayer, mint, system, token],
     data: Uint8Array.of(1), // CreateIdempotent
   });
   const transfer = new Uint8Array(12);
@@ -72,10 +74,8 @@ export function buildFundingMessage(options) {
   view.setUint32(0, 2, true); // System Transfer
   view.setBigUint64(4, BigInt(amountIn), true);
   const ixs = [
-    create(source, vault, wsol),
-    create(destination, vault, usdc),
-    create(payerWsol, feePayer, wsol),
-    create(payerUsdc, feePayer, usdc),
+    create(payerWsol, wsol),
+    create(payerUsdc, usdc),
     { program: system, accounts: [feePayer, source], data: transfer },
     { program: token, accounts: [source], data: Uint8Array.of(17) }, // SyncNative
   ];

@@ -17,7 +17,11 @@ import { join } from "node:path";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import bs58 from "bs58";
-import { createIdentity, openIdentity } from "../cli/vault-identity.mjs";
+import {
+  createIdentity,
+  openIdentity,
+  exportPayerFile,
+} from "../cli/vault-identity.mjs";
 import {
   actionPlan,
   buildVaultMessage,
@@ -37,6 +41,82 @@ async function sandbox(t) {
   const dir = join(root, "private");
   return { root, dir, file: join(dir, "vault.enc") };
 }
+
+test("explicit backup recovers only the pilot payer in a private Solana CLI file", async (t) => {
+  const { dir, file } = await sandbox(t);
+  const { feePayer } = await createIdentity(file, pass);
+  const path = join(dir, "recovered-payer.json");
+  await assert.rejects(stat(path), { code: "ENOENT" });
+  await assert.rejects(
+    exportPayerFile(file, pass + "!"),
+    /authentication failed/,
+  );
+  await assert.rejects(stat(path), { code: "ENOENT" });
+  const result = await exportPayerFile(file, pass);
+  assert.deepEqual(Object.keys(result).sort(), ["feePayer", "path"]);
+  assert.equal(result.feePayer, feePayer);
+  assert.equal(result.path, path);
+  const info = await stat(path);
+  assert.equal(info.mode & 0o7777, 0o600);
+  assert.equal(info.nlink, 1);
+  const raw = await readFile(path);
+  let bytes;
+  try {
+    bytes = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw Error("Expected a JSON key file.");
+  }
+  try {
+    assert.ok(
+      Array.isArray(bytes) &&
+        bytes.length === 64 &&
+        bytes.every((n) => Number.isInteger(n) && n >= 0 && n <= 255),
+    );
+    const pair = Uint8Array.from(bytes);
+    try {
+      assert.ok(bs58.encode(pair.subarray(32)) === feePayer);
+      assert.ok(
+        bs58.encode(ed25519.getPublicKey(pair.subarray(0, 32))) === feePayer,
+      );
+    } finally {
+      pair.fill(0);
+    }
+    await assert.rejects(exportPayerFile(file, pass), { code: "EEXIST" });
+    assert.equal((await stat(path)).ino, info.ino);
+    await assert.rejects(exportPayerFile(path, pass));
+    const restored = await openIdentity(file, pass);
+    try {
+      assert.equal(restored.feePayer, feePayer);
+    } finally {
+      restored.destroy();
+    }
+  } finally {
+    raw.fill(0);
+    bytes.fill(0);
+  }
+});
+
+test("payer recovery refuses an unsafe source, linked destination or occupied filename", async (t) => {
+  const { file, dir } = await sandbox(t);
+  await createIdentity(file, pass);
+  const destination = join(dir, "recovered-payer.json");
+  const sentinel = join(dir, "existing.dat");
+  await writeFile(sentinel, "untouched", { mode: 0o600 });
+  await symlink(sentinel, destination);
+  await assert.rejects(exportPayerFile(file, pass));
+  assert.ok((await readFile(sentinel, "utf8")) === "untouched");
+  await unlink(destination);
+  await link(sentinel, destination);
+  await assert.rejects(exportPayerFile(file, pass));
+  assert.ok((await readFile(sentinel, "utf8")) === "untouched");
+  await unlink(destination);
+  const alias = join(dir, "link.enc");
+  await symlink(file, alias);
+  await assert.rejects(exportPayerFile(alias, pass));
+  await chmod(file, 0o644);
+  await assert.rejects(exportPayerFile(file, pass));
+  await assert.rejects(stat(destination), { code: "ENOENT" });
+});
 
 test("dedicated encrypted identity signs only its canonical v1 pilot operations and zeroizes on destroy", async (t) => {
   const { file, dir } = await sandbox(t);

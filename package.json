@@ -1,6 +1,6 @@
 {
   "name": "qavvi-agent-kit",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "license": "MIT",
   "private": true,
   "description": "Private AI infrastructure for apps and agents. Encrypt inference requests, verify signed replies and review tool calls.",
@@ -109,7 +109,8 @@
     "capsules:match": "node cli/match-swap.mjs",
     "capsules:pack": "node scripts/pack-capsules.mjs",
     "capsules:tokens": "node examples/solana/tokens.mjs",
-    "capsules:pilot": "node cli/mainnet-pilot.mjs"
+    "capsules:pilot": "node cli/mainnet-pilot.mjs",
+    "vault": "node cli/vault.mjs"
   },
   "repository": {
     "type": "git",
