@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer, protectedClientFromEnvironment } from '../src/mcp.mjs';
+import { mainnetQuoteFixture } from './fixtures/mainnet-quote.mjs';
 
 test('partial protected MCP configuration cannot start in ordinary mode', async () => {
   assert.equal(await protectedClientFromEnvironment({}, {}), undefined);
@@ -30,7 +31,7 @@ test('required MCP mode executes only through the protected client and never fal
 
 test('MCP exposes only the reviewed execution path',async()=>{
  let invoked=0;const server=createServer({call:async()=>{invoked++;}});const client=new Client({name:'test',version:'1'});const[a,b]=InMemoryTransport.createLinkedPair();
- try{await server.connect(a);await client.connect(b);const{tools}=await client.listTools();assert.equal(tools.length,7);assert.equal(tools.some(t=>t.name==='call_service'),false);assert.equal(tools.find(t=>t.name==='execute_service_call').annotations.readOnlyHint,false);const old=await client.callTool({name:'call_service',arguments:{serviceId:'scope',input:{}}});assert.equal(old.isError,true);assert.equal(invoked,0);}
+ try{await server.connect(a);await client.connect(b);const{tools}=await client.listTools();assert.equal(tools.length,8);assert.equal(tools.some(t=>t.name==='call_service'),false);assert.equal(tools.find(t=>t.name==='execute_service_call').annotations.readOnlyHint,false);const old=await client.callTool({name:'call_service',arguments:{serviceId:'scope',input:{}}});assert.equal(old.isError,true);assert.equal(invoked,0);}
  finally{await client.close();await server.close();}
 });
 
@@ -102,6 +103,75 @@ test('public swap estimates require an explicit RPC flag and reject private inpu
     assert.equal(failed.isError, true);
     assert.doesNotMatch(failed.content[0].text, /untrusted RPC/);
     assert.equal(fetcher.mock.callCount(), 2);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test('mainnet MCP preview caps the input and reads only a fixed public reference pool', async t => {
+  const name = 'quote_mainnet_swap';
+  const input = { amountIn: '500000', slippageBps: 50 };
+  const allowed = { ...input, allowPublicRpc: true };
+  const fixture = mainnetQuoteFixture();
+  const fetcher = t.mock.method(globalThis, 'fetch', fixture.fetch);
+  const relay = t.mock.fn(() => { throw Error('Unexpected service request'); });
+  const server = createServer({ quote: relay, call: relay, prepare: relay });
+  const client = new Client({ name: 'mainnet-quote-test', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const request = args => client.callTool({ name, arguments: args });
+  try {
+    await server.connect(a);
+    await client.connect(b);
+    const tool = (await client.listTools()).tools.find(x => x.name === name);
+    assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.annotations.openWorldHint, true);
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.match(tool.description, /small Raydium reference pool/);
+    for (const args of [
+      input, { ...input, allowPublicRpc: false }, { ...input, allowPublicRpc: 'true' },
+      { ...allowed, amountIn: '0' }, { ...allowed, amountIn: '1000001' },
+      { ...allowed, amountIn: 1 }, { ...allowed, amountIn: '1e3' },
+      { ...allowed, amountIn: '01' }, { ...allowed, slippageBps: 501 },
+      { ...allowed, slippageBps: -1 }, { ...allowed, slippageBps: 1.5 },
+      { ...allowed, direction: 'USDC-WSOL' }, { ...allowed, rpc: 'https://example.invalid' },
+      { ...allowed, pool: 'other' }, { ...allowed, fetch: 'sample-private-input' },
+      { ...allowed, transaction: 'sample-private-input' }, { ...allowed, wallet: 'sample-private-input' },
+      { ...allowed, apiKey: 'sample-private-input' },
+    ]) {
+      const invalid = await request(args);
+      assert.equal(invalid.isError, true);
+      assert.doesNotMatch(invalid.content[0].text, /sample-private-input/);
+    }
+    assert.equal(fetcher.mock.callCount(), 0);
+    const result = await request(allowed);
+    assert.ok(!result.isError);
+    const quote = JSON.parse(result.content[0].text);
+    assert.equal(quote.network, 'mainnet-beta');
+    assert.equal(quote.direction, 'WSOL-USDC');
+    assert.equal(quote.referenceOnly, true);
+    assert.equal(quote.slot, 100);
+    assert.equal(quote.amountIn.display, '0.0005 WSOL');
+    assert.equal(quote.expectedAmountOut.display, '0.029902 USDC');
+    assert.equal(quote.minimumAmountOut.display, '0.029753 USDC');
+    assert.equal(quote.tradeFee.display, '0.0000015 WSOL');
+    assert.equal(quote.priceImpactBps, 3);
+    assert.ok(Date.parse(quote.expiresAt) > Date.now());
+    assert.match(quote.limits.join(' '), /cannot authorize or execute/);
+    assert.deepEqual(fixture.calls, ['getGenesisHash', 'getMultipleAccounts']);
+    const capped = await request({ ...allowed, amountIn: '1000000', slippageBps: 0 });
+    assert.equal(JSON.parse(capped.content[0].text).amountIn.display, '0.001 WSOL');
+    for (const { arguments: [, init] } of fetcher.mock.calls) {
+      assert.equal(init.headers.authorization, undefined);
+      assert.equal(init.headers.cookie, undefined);
+      assert.doesNotMatch(init.body, /amountIn|slippageBps|allowPublicRpc/);
+    }
+    fetcher.mock.mockImplementation(async () => { throw Error('untrusted RPC error'); });
+    const failed = await request(allowed);
+    assert.equal(failed.isError, true);
+    assert.doesNotMatch(failed.content[0].text, /untrusted RPC/);
+    assert.equal(fetcher.mock.callCount(), 5);
+    assert.equal(relay.mock.callCount(), 0);
   } finally {
     await client.close();
     await server.close();

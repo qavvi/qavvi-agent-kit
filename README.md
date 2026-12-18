@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.17.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.17.0" />
+  <img src="https://img.shields.io/badge/version-0.18.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.18.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -26,6 +26,8 @@
 ---
 
 ## Verify a post-quantum Solana swap
+
+**Rehearse with mainnet prices.** Run `npm run capsules:pilot` to read a small Raydium pool, check known program addresses and test a local ML-DSA-44 approval with disposable keys. Add `-- --offline` to verify the [vault experiment](docs/mainnet-pilot.md) against a frozen pool snapshot. Neither command submits a transaction.
 
 A Vector account authorized a Raydium devnet swap with **ML-DSA-44**. An Ed25519 wallet paid the network fee. Run `npm run capsules:verify-pq` offline from the installed checkout to verify both signatures and test a changed minimum. Append `-- --settlement` to check finalized balances on devnet. No wallet is needed for verification.
 
@@ -227,6 +229,7 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | Tool | What your agent can do |
 | --- | --- |
 | `quote_devnet_swap` | Preview a direct Raydium swap on Solana devnet without a wallet |
+| `quote_mainnet_swap` | Estimate WSOL to USDC from one small mainnet pool without a wallet |
 | `search_services` | Find services in the Qavvi catalogue |
 | `inspect_service` | Review a service's details before using it |
 | `quote_service` | Request pricing and payment requirements |

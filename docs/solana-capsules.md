@@ -1,5 +1,7 @@
 # Qavvi Capsules for Solana
 
+**Mainnet quote rehearsal in 0.18.0.** Run `npx --no-install qavvi-vault-preview` from the installed 0.18.0 build. Check a public pool and sign locally with disposable test keys. [Read the limits](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-pilot.md) before using the output. Mainnet execution is disabled.
+
 **Post-quantum swap authorization on devnet.** [Verify the ML-DSA-44 swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/pq-swaps.md) with `npx --no-install qavvi-verify-pq-swap --settlement`. This separate SDK path uses a Vector account, a standard Ed25519 fee payer and a Solana v1 envelope. The direct wallet path below uses legacy or v0 messages.
 
 [Swap test tokens in Moss](https://chat.qavvi.xyz/#swap) or [integrate a verified devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md). The hardware review is encrypted. Simulation sends transaction details to the RPC, and settlement is public.

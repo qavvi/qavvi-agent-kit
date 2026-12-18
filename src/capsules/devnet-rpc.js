@@ -38,8 +38,11 @@ export function mainnetReadRpc(fetcher, method, params) {
     fetcher,
     method,
     params,
-    method === "getMultipleAccounts" ? 4 * 1024 * 1024 :
-      method === "getAccountInfo" ? 2 * 1024 * 1024 : 32 * 1024,
+    method === "getMultipleAccounts"
+      ? 4 * 1024 * 1024
+      : method === "getAccountInfo"
+        ? 2 * 1024 * 1024
+        : 32 * 1024,
   );
 }
 

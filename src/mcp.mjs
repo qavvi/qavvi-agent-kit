@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { createProtectedClient } from './protected-client.mjs';
 import { createTrustStore } from './trust-store.mjs';
 import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
+import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
 
 export function createServer(client = createClient(), { protectedClient } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
@@ -32,6 +33,10 @@ export function createServer(client = createClient(), { protectedClient } = {}) 
     description: 'Estimate a WSOL or USDC swap using the public Raydium test pool on Solana devnet. Ask before reading from api.devnet.solana.com, which sees the IP and public pool accounts. Amounts stay local to this tool. Test prices only. The estimate includes the pool fee and excludes network fees and rent. No wallet, transaction or settlement.',
     inputSchema: devnetQuoteInput, annotations: readOnly,
   }, wrap(devnetSwapQuote));
+  server.registerTool('quote_mainnet_swap', {
+    description: 'Estimate up to 0.001 WSOL in USDC from one small Raydium reference pool on Solana mainnet. Ask before reading from api.mainnet-beta.solana.com. The RPC sees the IP and public pool accounts. Amount and slippage stay local to the tool. Includes the pool fee. Excludes network fees and rent. No authorization, transaction or execution.',
+    inputSchema: mainnetQuoteInput, annotations: readOnly,
+  }, wrap(mainnetSwapQuote));
   server.registerTool('prepare_service_call', {
     description: 'Validate input and create a server-bound execution plan valid for up to five minutes. Show the user the input and quote for approval. This does not call the provider or authorize payment.',
     inputSchema: { serviceId: z.string().min(1), input: z.record(z.string(), z.unknown()), method: z.enum(['GET', 'POST']).optional() }, annotations: readOnly,

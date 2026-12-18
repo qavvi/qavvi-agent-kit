@@ -1,5 +1,5 @@
 import bs58 from "bs58";
-import { genesis } from "./devnet-rpc.js";
+import { genesis, mainnetGenesis } from "./devnet-rpc.js";
 import { createSwapMessage, normalizeSwapPolicy, reviewSwap } from "./swap.js";
 import {
   checkMint,
@@ -162,12 +162,20 @@ async function price(connection, swap, rate, includeTrader) {
       maxCredit: output,
     });
   }
-  return { slot, fee, output };
+  return { slot, fee, output, net, reserveIn: x };
 }
 
 // Shared unsigned price calculation. Only these seven public pool accounts
 // are read. No trader account, blockhash or unsigned transaction is needed.
-async function poolPrice(connection, terms, amountIn, slippageBps, feeRatePpm) {
+// Network selection comes from the calling SDK function, never the terms.
+async function poolPrice(
+  connection,
+  terms,
+  amountIn,
+  slippageBps,
+  feeRatePpm,
+  network = genesis,
+) {
   const expiresAt = Date.now() + maxAgeMs;
   check(
     Number.isInteger(slippageBps) && slippageBps >= 0 && slippageBps <= 500,
@@ -178,7 +186,11 @@ async function poolPrice(connection, terms, amountIn, slippageBps, feeRatePpm) {
     "Invalid Raydium fee rate.",
   );
   amount(amountIn);
-  const program = "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb";
+  check(network === genesis || network === mainnetGenesis, "Unknown cluster.");
+  const mainnet = network === mainnetGenesis;
+  const program = mainnet
+    ? "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
+    : "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb";
   const derive = (name, ...keys) =>
     pda([seed(name), ...keys.map((key) => bs58.decode(address(key)))], program);
   const { pool, inputMint, outputMint } = terms;
@@ -191,8 +203,20 @@ async function poolPrice(connection, terms, amountIn, slippageBps, feeRatePpm) {
     inputVault: derive("pool_vault", pool, inputMint),
     outputVault: derive("pool_vault", pool, outputMint),
   };
-  await devnet(connection);
-  const { slot, fee, output } = await price(
+  if (mainnet) {
+    // The mainnet reference is one-way, so WSOL is always token 0.
+    check(
+      pool === derive("pool", terms.ammConfig, inputMint, outputMint),
+      "Unexpected mainnet pool address.",
+    );
+    check(
+      (await connection.getGenesisHash()) === mainnetGenesis,
+      "A Solana mainnet connection is required.",
+    );
+  } else {
+    await devnet(connection);
+  }
+  const { slot, fee, output, net, reserveIn } = await price(
     connection,
     route,
     feeRatePpm,
@@ -212,7 +236,46 @@ async function poolPrice(connection, terms, amountIn, slippageBps, feeRatePpm) {
     ).toString(),
     feeAmount: fee.toString(),
     feeRatePpm,
+    // Reserve impact before token rounding, excluding the input trade fee.
+    ...(mainnet && {
+      program,
+      priceImpactBps: Number(
+        (net * 10_000n + reserveIn + net - 1n) / (reserveIn + net),
+      ),
+    }),
   };
+}
+
+// A small, fixed reference pool. No routing service, wallet or third-party
+// token list participates in a quote. This is not a best-execution search.
+export const mainnetPool = "47hq28mcL7q5GhBg7epyGF2dnuJd4MKFt8QhT7CzYUp4";
+export const mainnetAmmConfig = "BgxH5ifebqHDuiADWKhLjXGP5hWZeZLoCdmeWJLkRqLP";
+const mainnetTerms = Object.freeze({
+  pool: mainnetPool,
+  ammConfig: mainnetAmmConfig,
+  inputMint: "So11111111111111111111111111111111111111112",
+  outputMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  inputDecimals: 9,
+  outputDecimals: 6,
+});
+
+// Only the fixed profile can select mainnet. In particular, a devnet caller
+// cannot switch clusters through user-supplied quote parameters.
+export async function getMainnetPoolQuote({ connection, amountIn, slippageBps }) {
+  const estimate = await poolPrice(
+    connection,
+    mainnetTerms,
+    amountIn,
+    slippageBps,
+    3000, // Raydium CPMM config 5
+    mainnetGenesis,
+  );
+  return Object.freeze({
+    network: "mainnet-beta",
+    genesisHash: mainnetGenesis,
+    ...mainnetTerms,
+    ...estimate,
+  });
 }
 
 // Fixed devnet market shared by the wallet-free preview and the MCP tool.

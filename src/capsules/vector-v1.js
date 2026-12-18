@@ -56,8 +56,17 @@ function assertPayer(feePayer) {
     "Invalid fee payer.",
   );
 }
-function pack(feePayer, blockhash, ixs, compute) {
+// Internal only. A v1 envelope in which every instruction targets one
+// program and the only transaction-level signer is the fee payer.
+export function packSingleProgramV1(
+  program,
+  feePayer,
+  blockhash,
+  ixs,
+  compute,
+) {
   assertPayer(feePayer);
+  address(program);
   const writable = new Set([feePayer]),
     readonly = new Set();
   for (const ix of ixs) {
@@ -69,7 +78,8 @@ function pack(feePayer, blockhash, ixs, compute) {
       (key.writable ? writable : readonly).add(key.address);
     }
   }
-  readonly.add(vectorProgram);
+  requirePq(!writable.has(program), "Program must be read-only.");
+  readonly.add(program);
   for (const key of writable) readonly.delete(key);
   const keys = [...writable, ...readonly];
   const msg = concat(
@@ -81,10 +91,7 @@ function pack(feePayer, blockhash, ixs, compute) {
     u32(compute),
     u32(64 * 1024 * 1024),
     ...ixs.map((ix) =>
-      concat(
-        u8(keys.indexOf(vectorProgram), ix.keys.length),
-        u16(ix.data.length),
-      ),
+      concat(u8(keys.indexOf(program), ix.keys.length), u16(ix.data.length)),
     ),
     ...ixs.map((ix) =>
       concat(u8(...ix.keys.map((k) => keys.indexOf(k.address))), ix.data),
@@ -92,6 +99,9 @@ function pack(feePayer, blockhash, ixs, compute) {
   );
   requirePq(msg.length + 64 <= 4096, "Exceeded Solana v1 transaction limit.");
   return msg;
+}
+function pack(feePayer, blockhash, ixs, compute) {
+  return packSingleProgramV1(vectorProgram, feePayer, blockhash, ixs, compute);
 }
 export function createDevnetVectorRegistration({
   publicKey,

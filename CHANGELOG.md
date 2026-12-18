@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+- Read one mainnet Raydium WSOL/USDC pool through the SDK or local MCP bridge.
+- [Rehearse a vault swap](docs/mainnet-pilot.md) with disposable ML-DSA-44 and Ed25519 keys. The pilot has no live signing or submission path.
+- Check a signed test instruction against the experimental Rust vault, including the exact pool, recipient, minimum output, nonce and expiry.
+
 ## 0.17.0
 
 - Connect a Node app or local desktop client to GLM 5.3 Flash over hybrid TLS. The [direct client](docs/near-direct.md) checks the GPU, the served certificate and the encrypted reply signature.

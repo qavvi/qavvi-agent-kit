@@ -100,3 +100,15 @@ export function assertFreshDevnetQuote(
   quote: DevnetSwapQuote,
   connection: DevnetQuoteConnection,
 ): Promise<void>;
+
+export { mainnetPool, mainnetAmmConfig } from "./mainnet-quote.js";
+
+/** Read the fixed reference market through a trusted wallet RPC connection. */
+export function getMainnetPoolQuote(options: {
+  connection: Pick<
+    DevnetQuoteConnection,
+    "getGenesisHash" | "getMultipleAccountsInfoAndContext"
+  >;
+  amountIn: string;
+  slippageBps: number;
+}): Promise<import("./mainnet-quote.js").MainnetSwapQuote>;
