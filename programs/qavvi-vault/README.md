@@ -30,4 +30,6 @@ The fixed genesis value separates signing domains. It does not check the runtime
 
 Run `cargo test --locked --manifest-path programs/qavvi-vault/Cargo.toml` from the Agent Kit root. The tests use the same public fixture as the JavaScript SDK. They exercise key preparation, address derivation, signature verification, account substitution, nonce reuse, expiration and balance deltas on the host.
 
-Host tests do not execute the Solana runtime. Before any funded use, validate an SBF build in a local validator, measure compute budgets, exercise initialization, successful swaps and withdrawals, test rollback and recovery, review program upgrade controls and obtain an independent security review. The current design has no rotation, recovery key or account-close instruction. A valid signature also does not prove that confidential hardware reviewed the swap.
+The [Mollusk tests](../../docs/mainnet-pilot.md#reproduce-the-program-tests) execute the compiled vault and Raydium programs in a local Solana VM. They check registration, the signed swap, a drop in pool reserves after approval, withdrawals and rollback. The [SDK rehearsal](../../docs/mainnet-pilot.md) uses disposable keys and cannot broadcast.
+
+Before any funded use, validate the complete transaction with a validator, test recovery, review program upgrade controls and obtain an independent security review. The current design has no rotation, recovery key or account-close instruction. A valid signature also does not prove that confidential hardware reviewed the swap.

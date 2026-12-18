@@ -76,6 +76,21 @@ fn raydium_swap_with_signed_floor() {
         ProgramResult::Failure(ProgramError::MissingRequiredSignature)
     );
     assert_eq!(rejected.resulting_accounts, initial);
+
+    // A real market can move after approval. Keep the signature, minimum
+    // and accounts identical, but reduce the pool's USDC reserves by 5%.
+    // A failing CPI must roll back the vault nonce and every balance.
+    let mut moved = initial.clone();
+    let reserve = read(&moved, keys[7], 64);
+    let (_, output) = moved.iter_mut().find(|(key, _)| *key == keys[7]).unwrap();
+    output.data[64..72].copy_from_slice(&(reserve * 95 / 100).to_le_bytes());
+    let blocked = svm.process_instruction(&ix, &moved);
+    assert_eq!(
+        blocked.program_result,
+        ProgramResult::Failure(ProgramError::Custom(6005)) // Raydium ExceededSlippage
+    );
+    assert_eq!(blocked.resulting_accounts, moved);
+
     let result = svm.process_instruction(&ix, &initial);
     assert_eq!(result.raw_result, Ok(()));
     let after = result.resulting_accounts;
