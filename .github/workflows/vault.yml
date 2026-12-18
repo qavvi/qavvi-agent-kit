@@ -3,11 +3,13 @@ on:
   push:
     paths:
       - "programs/qavvi-vault/**"
+      - "programs/vault-tests/**"
       - "tests/fixtures/vault-*.json"
       - ".github/workflows/vault.yml"
   pull_request:
     paths:
       - "programs/qavvi-vault/**"
+      - "programs/vault-tests/**"
       - "tests/fixtures/vault-*.json"
       - ".github/workflows/vault.yml"
 permissions:
@@ -21,15 +23,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked --lib
+      - run: cargo test --manifest-path ../vault-tests/Cargo.toml --locked --no-run
   sbf:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        id: solana
+        with:
+          path: |
+            ~/.cargo/bin/cargo-build-sbf
+            ~/.cache/solana
+          key: sbf-linux-v4.6.0-v1
       - name: Install Solana build tools
+        if: steps.solana.outputs.cache-hit != 'true'
         run: cargo install cargo-build-sbf --version 4.6.0 --locked --bin cargo-build-sbf --debug
       - name: Build vault for the Solana VM
         run: |
-          cargo build-sbf --arch v3 -- --locked
+          set -o pipefail
+          cargo build-sbf --arch v3 -- --locked 2>&1 | tee build.log
+          ! grep -q 'overflows the maximum allowed frame space' build.log || exit 1
           test -s target/deploy/qavvi_vault.so
           sha256sum target/deploy/qavvi_vault.so
+      - name: Exercise the compiled vault and SPL withdrawals in Mollusk
+        run: |
+          export SBF_OUT_DIR="$PWD/target/deploy"
+          cargo test --locked --manifest-path ../vault-tests/Cargo.toml --test withdraw -- --nocapture
+      - name: Replay the Raydium pool in the VM
+        run: |
+          export SBF_OUT_DIR="$PWD/target/deploy"
+          node ../vault-tests/fetch-raydium.mjs
+          cargo test --locked --manifest-path ../vault-tests/Cargo.toml --test swap -- --nocapture

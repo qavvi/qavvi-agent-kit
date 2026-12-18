@@ -29,5 +29,11 @@ overflow-checks = true
 lto = "fat"
 codegen-units = 1
 
+# Match the verifier's upstream release profile. Adding a branch per
+# arithmetic operation exceeds the SBF branch range in its unrolled code.
+# The vault's own arithmetic retains overflow checks.
+[profile.release.package.solana-ml-dsa]
+overflow-checks = false
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

@@ -25,7 +25,25 @@ export async function mainnetSettlementRpc(method, params) {
   );
 }
 
-async function request(endpoint, fetcher, method, params) {
+// The pilot may only read the network identity and public accounts. It
+// deliberately has no transaction, wallet, or arbitrary endpoint interface.
+export function mainnetReadRpc(fetcher, method, params) {
+  requireValue(
+    method === "getGenesisHash" ||
+      method === "getAccountInfo" ||
+      method === "getMultipleAccounts",
+  );
+  return request(
+    "https://api.mainnet-beta.solana.com",
+    fetcher,
+    method,
+    params,
+    method === "getMultipleAccounts" ? 4 * 1024 * 1024 :
+      method === "getAccountInfo" ? 2 * 1024 * 1024 : 32 * 1024,
+  );
+}
+
+async function request(endpoint, fetcher, method, params, limit = 32 * 1024) {
   const id = crypto.randomUUID();
   const signal = AbortSignal.timeout(10_000);
   const response = await fetcher(endpoint, {
@@ -38,7 +56,7 @@ async function request(endpoint, fetcher, method, params) {
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
-  const bytes = new Uint8Array(32 * 1024);
+  const bytes = new Uint8Array(limit);
   if (
     response.status !== 200 ||
     response.redirected ||
