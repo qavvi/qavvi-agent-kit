@@ -43,8 +43,8 @@ export interface VaultRentEstimate {
   readonly deploymentLamports: string;
   /** One active vault and four token accounts, WSOL and USDC for both parties. */
   readonly setupLamports: string;
-  /** Conservative sum of deployment, setup and a temporary upload buffer.
-   * Excludes transaction fees, extra allocation and trade funds. */
+  /** Deployment and setup rent for one exact-size loader-v3 deployment.
+   * The temporary buffer is reused. Excludes fees, payer reserves and trade funds. */
   readonly peakLamports: string;
 }
 

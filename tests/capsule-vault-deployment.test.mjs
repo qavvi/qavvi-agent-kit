@@ -226,11 +226,19 @@ test("rent estimate accounts separately for transient funds, four token accounts
     tombstoneLamports: "370800",
     deploymentLamports: "515867775",
     setupLamports: "59667900",
-    peakLamports: "1090960550",
+    peakLamports: "575535675",
   });
 });
 
 test("malformed and cross-cluster rent quotes never produce partial totals", async () => {
+  const inconsistent = rpc((method, params) => {
+    if (method === "getGenesisHash") return genesis;
+    return params[0] === 256 + 37 ? 101 : 100;
+  });
+  await assert.rejects(
+    estimateVaultRent({ codeBytes: 256, fetch: inconsistent.fetch }),
+    /Inconsistent deployment rent/,
+  );
   for (const bad of [0, -4, 1.2, 2 ** 53, "100", null]) {
     const { calls, fetch } = rpc((m) =>
       m === "getGenesisHash" ? genesis : bad,

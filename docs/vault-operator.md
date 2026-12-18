@@ -40,6 +40,8 @@ Use `npm run vault -- addresses` to confirm the payer and vault. For an authoriz
 
 `minimumPilotPayerLamports` includes vault rent, four token accounts, the wrapped SOL input, five 5,000 lamport fees and the payer's rent reserve. It excludes program deployment and external funding costs. Read a fresh estimate before funding. The payer reserve stays in the account. The per-action debit limit below does not enforce a combined budget across separate commands.
 
+For a new exact-size deployment, add `rent.deploymentLamports` to `minimumPilotPayerLamports` and allow for deployment fees, external transfers and any separate deployer reserve. The [loader-v3 implementation](https://github.com/anza-xyz/agave/blob/v4.5.0/programs/bpf_loader/src/lib.rs#L315-L322) credits the upload buffer to the payer before creating ProgramData. Counting both reserves in full would overstate the funding needed. If deployment is interrupted, check the buffer balance before any further action.
+
 ## One action at a time
 
 ```text

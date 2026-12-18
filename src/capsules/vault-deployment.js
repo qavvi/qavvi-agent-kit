@@ -233,8 +233,9 @@ export async function estimateVaultRent(input) {
   );
   const deployment = program + data;
   const setup = vault + 4n * token;
-  // The tombstone replaces the full vault. The temporary buffer is counted
-  // separately as a conservative funding allowance, never as a fixed fee.
+  // Loader-v3 drains the upload buffer back to the payer before ProgramData
+  // creation. At exact allocation the buffer fits within the data reserve.
+  check(buffer <= data, "Inconsistent deployment rent quote.");
   return Object.freeze({
     network: "mainnet-beta",
     genesisHash: mainnetGenesis,
@@ -247,6 +248,6 @@ export async function estimateVaultRent(input) {
     tombstoneLamports: String(tombstone),
     deploymentLamports: String(deployment),
     setupLamports: String(setup),
-    peakLamports: String(deployment + setup + buffer),
+    peakLamports: String(deployment + setup),
   });
 }
