@@ -9,7 +9,7 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 Use Node.js 24.22.1 or later on macOS or Linux. Check the [archive checksum](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) and commit your lockfile.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.23.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -21,7 +21,7 @@ In the full Agent Kit checkout, run `npm run capsules:payment` and use `qavvi-ag
 
 You can independently check a completed [Qavvi Wallet payment](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/wallet.md#send-sol-on-mainnet). Save its public transaction signature from your wallet and choose **Save an encrypted copy** on the payment screen. Keep the encrypted review and passphrase private. You can also [check the payment in Wallet Explorer](https://wallet.qavvi.xyz/#payment).
 
-Use a current [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#install-the-agent-kit) with its dependencies installed. The standalone 0.22.0 archive predates this command. Use a password manager to create a temporary one-line UTF-8 passphrase file owned by you with permissions `0600` or `0400`. Set `SECRET_FILE` to its path and `SIGNATURE` to the public transaction signature. Never put the passphrase itself in a command or environment variable.
+Use a current [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#install-the-agent-kit) with its dependencies installed. This command requires the full Agent Kit checkout. Use a password manager to create a temporary one-line UTF-8 passphrase file owned by you with permissions `0600` or `0400`. Set `SECRET_FILE` to its path and `SIGNATURE` to the public transaction signature. Never put the passphrase itself in a command or environment variable.
 
 ```sh
 node cli/verify-solana-capsule.mjs "$HOME/Downloads/qavvi-review.encrypted.json" \

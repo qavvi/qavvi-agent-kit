@@ -1,0 +1,114 @@
+# Verify a post-quantum block proof
+
+Capsules can answer one question offline. Given a particular Solana block, authenticated validator records and a set of votes, do the signatures and stake meet the rules in [SIMD-0772](https://github.com/solana-foundation/solana-improvement-documents/pull/772)?
+
+This implementation targets [draft revision 2d40958](https://github.com/solana-foundation/solana-improvement-documents/blob/2d40958ce17c733d52a230d374ba1961734c3844/proposals/0772-post-quantum-consensus-safety.md). The included votes are synthetic. The SDK makes no network activation claim. Existing payment checks still use RPC settlement data. A successful block check alone cannot justify crediting a payment.
+
+## Run the demo
+
+Use Node.js 22.13 or later. Install once, then run the verifier offline.
+
+```sh
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.23.0.tgz
+npx --no-install qavvi-verify-finality --demo
+```
+
+From an installed Agent Kit checkout, use `npm run capsules:verify-finality -- --demo`. The [sample files](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/solana/finality-demo) contain public keys and signatures. Node's OpenSSL implementation generated the signatures. The SDK checks them with Noble. No private key, wallet or RPC is involved in verification.
+
+The command labels the result `synthetic-demo`. Read the trace in arrival order. Each epoch has 100 units of admitted stake in this example.
+
+| Proof epoch | Slot | Signing stake in E | Signing stake in E + 1 | Last verified slot | Reason |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 1050 | 60 | 60 | 1050 | Both thresholds met exactly |
+| 12 | 1250 | 61 | 68 | 1050 | Epoch 11 is missing |
+| 11 | 1150 | 65 | 62 | 1250 | The late proof closes the gap |
+
+The demo also changes one validator's key in epoch 12. Delete the proof for epoch 11 from a copy of the bundle and verification of slot 1250 will fail, even with both stake thresholds met.
+
+## Check an exact block
+
+Keep the expected slot and block ID separate from the supplied proof. Use the block ID committed to by the votes, a 32-byte double Merkle root encoded as base58. A recent blockhash, transaction ID or slot alone cannot identify this target.
+
+```sh
+npx --no-install qavvi-verify-finality --trust trusted.json --proof bundle.json --slot "$SLOT" --block-id "$BLOCK_ID"
+```
+
+The command exits unsuccessfully on missing or invalid evidence. It never switches to the demo or to an RPC. A successful caller-supplied check still reports `networkActivationVerified: false`. The operator supplies that trust separately.
+
+```js
+import { verifyFinalityBundle, replayFinalityBundle } from "@qavvi/capsules/finality"
+
+const target = { slot, blockId }
+const verified = verifyFinalityBundle(bundle, trust, target)
+// For diagnostics, use this alternative to include every reporting decision.
+const { result, trace } = replayFinalityBundle(bundle, trust, target)
+```
+
+The full checkout exposes the same API at `qavvi-agent-kit/solana/finality`. Both functions throw on failure. They report `scope: "block-only"` and `transactionInclusionVerified: false`. A transaction signed with ML-DSA-44 does not by itself establish consensus finality. A block proof does not establish transaction inclusion, execution success, balances, or wallet approval.
+
+## Establish trust before collecting votes
+
+1. Authenticate the cluster genesis hash, expected shred version and actual activation epoch and slot of **finalization voting** through your own verified chain state. Key registration and admission are separate features.
+2. For each epoch starting at voting activation through the target epoch plus one, obtain the complete admitted vote account set from authenticated validator replay. Include nonvoters, stake that enters or leaves the set, and the public key effective for each account in that epoch. A current account query cannot reconstruct this history.
+3. Pin `finalityEpochDigest(record)` only after authenticating each record. Retain these digests separately from untrusted proofs. A party that chooses both the trust file and the votes can invent an entire network. Matching a digest confirms only that the supplied record matches the one you pinned.
+4. Independently select the expected slot and block ID. If deriving the finality of an ancestor, authenticate every parent link by replaying the committed blocks.
+
+The SDK does not implement validator admission, Alpenglow replay or state synchronization. Its safety assumptions include a common trusted starting state, deterministic replay and less than 20% adversarial stake under the draft's cross-epoch model. It cannot guarantee liveness. An ordinary RPC response reporting a finalized transaction does not supply these proofs.
+
+### Registration and epoch records
+
+`deriveFinalityRegistration(voteAccount)` derives the canonical Vote Program PDA. `parseFinalityRegistration({ voteAccount, address, owner, data })` checks that address, its owner and the exact 1,316-byte PQF1 account layout before returning the 1,312-byte public key. The caller authenticates account state. An update in E is sampled at the start of E + 1 for E + 2. `decodeFinalityRegistrationInstruction(data)` decodes the proposed instruction 21, which alone cannot establish an effective key.
+
+The JSON trust file contains `genesisHash`, numeric `shredVersion`, `activationEpoch`, `activationSlot` and ordered `epochDigests`. Each epoch record contains `genesisHash`, `epoch`, inclusive `firstSlot` and `lastSlot`, and `validators`. Each validator has a base58 `voteAccount`, a `stake` and a `publicKey`. Use canonical unsigned 64-bit decimal strings for epochs, slots and stake. Epoch slot ranges must be contiguous.
+
+For interoperability, the Qavvi digest is lowercase SHA-256 hex of the following concatenation. This is a local pin format. Solana does not sign the digest.
+
+1. UTF-8 `qavvi.simd-0772.epoch.v1` followed by one zero byte.
+2. Decoded 32-byte genesis hash, then epoch, first slot and last slot as little-endian u64 values.
+3. Validator count as a little-endian u32.
+4. Rows sorted lexicographically by decoded vote account. Each row contains that 32-byte account, little-endian u64 stake and the raw 1,312-byte ML-DSA-44 key.
+
+## Stream votes and save evidence
+
+Supply complete QUIC datagram payloads from your own transport. The SDK never opens a socket. This example takes one target at a time. Use the same verifier across blocks to retain progress.
+
+```js
+import { createFinalityVerifier } from "@qavvi/capsules/finality"
+
+const verifier = createFinalityVerifier(trust)
+for (const record of authenticatedRecords) verifier.addEpoch(record)
+
+async function collect({ epoch, slot, blockId }, datagrams) {
+  const watcher = verifier.watchBlock({ epoch, slot, blockId })
+  for await (const bytes of datagrams) {
+    if (watcher.push(bytes) === "quorum") {
+      return { proof: watcher.exportProof(), status: verifier.status() }
+    }
+  }
+  throw new Error("Stream ended before quorum")
+}
+
+for (const { block, datagrams } of sources) {
+  const { proof, status } = await collect(block, datagrams)
+  await archive(proof)
+  if (status.missingEpoch) console.log("Waiting for epoch", status.missingEpoch)
+}
+
+// Only this call confirms a direct proof and all required preceding epochs.
+const verifiedBlock = verifier.verifyBlock({ slot, blockId })
+```
+
+Call `collect` for the required blocks before calling `verifyBlock`. The streaming API uses Uint8Array keys and datagrams. It filters unrelated targets and accounts before reassembly. It drops invalid data, allows retransmission and stops accepting input after quorum. Use transport-level rate limits, timeouts and limits on concurrent watchers. Discard watchers after use.
+
+- A vote has three v2 chunks with a 76-byte header and 1,080, 1,080 and 260 signature bytes. The local shred version must match. The signature covers the little-endian u64 slot followed by the block ID, using pure ML-DSA-44 with context `ALPENGLOW_PQF`.
+- Count a distinct vote account once if admitted in both epochs and its signature verifies under its E key. Sum its weight separately in each epoch. In both tallies, five times signing stake must reach three times **all** admitted stake. The SDK uses integer arithmetic.
+- `watcher.progress()` reports the tallies. A direct quorum can remain pending. `verifier.status()` reports the last verified block and first gap. A conflicting quorum at the same slot halts the verifier. Investigate the conflicting evidence before trusting further results.
+- `pinNextEpoch(epoch, digest)` appends a separately authenticated pin without replacing earlier ones. Load its record with `addEpoch`. Use `releaseEpoch(epoch)` to free an old record and reload it from the original pin if late votes arrive.
+- For strict batch checking, use `submitChunks({epoch, slot, blockId, chunks})` or `submitVotes({epoch, slot, blockId, votes})`. Inspect `directProofVerified` for quorum and always use `verifyBlock` for the final decision. Partial votes, duplicate accounts and bad signatures fail strict checking.
+- `await verifier.verifyAncestor(target, descendant, authenticatedParent)` starts with a verified descendant. The callback must authenticate each child and return its immediate committed parent as `{slot, blockId}`. Supplying unverified RPC links defeats this check. Slots may skip, but they must decrease and the path must agree with any intervening direct proofs.
+
+## Archive format and limits
+
+A portable bundle contains exactly `revision` (the full pinned Git commit), `epochs` (ordered from activation) and `proofs` (one per recorded slot). Use canonical padded base64 for public keys and datagrams in JSON. Each exported proof includes `epoch`, `slot`, `blockId` and `chunks`. Retain at least one direct proof per earlier epoch and a direct proof for the exact target. Save all supporting epoch records and keep the independent trust file separate. Replay these on restart.
+
+The SDK accepts up to 4,096 accounts per epoch and requires distinct public keys within an epoch to avoid ambiguous vote attribution. It caps pins, loaded validator rows, recorded slots and parent traversal at 65,536 each. The CLI caps proofs at 64 MiB and trust files at 5 MiB. These are SDK limits. For longer histories, use the streaming verifier, retain evidence on disk and release old records. Do not reset activation to skip missing evidence.

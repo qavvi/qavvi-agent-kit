@@ -21,11 +21,12 @@ const sdk = {
   private: true,
   type: "module",
   description:
-    "Encrypted SOL, SPL and swap reviews and pre-signing checks for Solana wallets.",
+    "Encrypted Solana transaction reviews and offline SIMD-0772 draft block verification.",
   repository: kit.repository,
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
   bin: {
+    "qavvi-verify-finality": "cli/verify-finality.mjs",
     "qavvi-check-payment": "cli/check-payment.mjs",
     "qavvi-verify-edgenet-swap": "examples/solana/edgenet-swap.mjs",
     "qavvi-verify-edgenet": "examples/solana/verify-edgenet.mjs",
@@ -37,6 +38,7 @@ const sdk = {
     "qavvi-capsule-worker": "cli/capsule-tdx-worker.mjs",
   },
   exports: {
+    "./finality": kit.exports["./solana/finality"],
     ".": kit.exports["./solana"],
     "./http": kit.exports["./solana/http"],
     "./hosted": kit.exports["./solana/hosted"],
@@ -75,6 +77,17 @@ const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
   for (const name of [
     "LICENSE",
+    "src/capsules/finality.js",
+    "src/capsules/finality.d.ts",
+    "src/capsules/finality-wire.js",
+    "src/capsules/finality-wire.d.ts",
+    "src/capsules/finality-stake.js",
+    "src/capsules/finality-stake.d.ts",
+    "cli/verify-finality.mjs",
+    "docs/finality.md",
+    "examples/solana/finality-demo/bundle.json",
+    "examples/solana/finality-demo/trust.json",
+    "examples/solana/finality-demo/target.json",
     "src/capsules/payment.js",
     "src/capsules/payment.d.ts",
     "src/capsules/payment-guard.js",

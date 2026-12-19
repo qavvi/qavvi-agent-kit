@@ -5,7 +5,7 @@
 A wallet can check exactly what it is about to sign. A merchant can verify that the same payment settled before crediting an order. [Follow the payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for the wallet callbacks and a SQLite checkout.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.23.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -20,6 +20,10 @@ const guard = await reviewMainnetPayment({
 ```
 
 Use an unsigned v0 message, independently trusted checkout terms and a fresh 32-byte challenge encoded in lowercase hex. This path accepts one native SOL transfer. Intel TDX protects the review and the worker signs it with ML-DSA-65. Your wallet signs with Ed25519. Simulation discloses the transaction to the RPC and settlement is public.
+
+## Verify post-quantum block votes offline
+
+Run `npx --no-install qavvi-verify-finality --demo` to check synthetic ML-DSA-44 votes, dual stake thresholds and a missing epoch. The [SIMD-0772 guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality.md) covers streaming votes and replaying exported proofs with `@qavvi/capsules/finality`. This draft verifier requires independently authenticated epoch records. It does not change payment settlement or verify transaction inclusion.
 
 ## Other integrations
 
@@ -89,7 +93,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 For the Edgenet modules, [build the standalone package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.23.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.0
+
+- [Verify SIMD-0772 draft block proofs](docs/finality.md) in Node.js and browsers. Check ML-DSA-44 votes against independent epoch pins, require both stake thresholds and hold back later blocks across missing epochs.
+- Decode registration accounts, collect v2 datagrams, export verified vote sets and replay portable bundles. Ancestor checks require authenticated parent links from the application.
+- Run `qavvi-verify-finality --demo` to inspect a synthetic three-epoch replay offline. Payment settlement continues to use RPC.
+
 ## 0.22.0
 
 - [Review a mainnet SOL payment](docs/mainnet-payments.md) against the exact amount, sender and recipient. The SDK verifies an Intel TDX worker and its ML-DSA-65 review before handing the message to a Wallet Standard wallet for Ed25519 signing.

@@ -14,6 +14,10 @@ npm ci --ignore-scripts
 
 Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana` use the checkout’s own package name. The standalone SDK uses `@qavvi/capsules` after you install the archive. Neither package is published on the npm registry.
 
+## Solana block finality
+
+- [Verify SIMD-0772 draft proofs offline](finality.md). Test synthetic votes, stream datagrams and check quorum across epochs.
+
 ## Solana payments
 
 - [Send real SOL with a connected wallet and check settlement](wallet.md#send-sol-on-mainnet)

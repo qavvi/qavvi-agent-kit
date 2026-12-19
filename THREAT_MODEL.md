@@ -31,3 +31,9 @@ The [offline checks and review package](docs/private-inference.md) cover local t
 On `qavvi-zdr`, the Qavvi worker, gateway and selected provider process the submitted text. Provider policy, logging, training and deletion depend on operators. A worker signature cannot establish downstream compliance. The client cannot undo a dispatch when reply verification fails.
 
 The NEAR AI client checks reviewed GLM and Qwen deployments. Its trust depends on the SDK, hardware vendors, original measurements, allowed software and model worker. Pinning cannot detect software defects already present at first observation. Traffic metadata remains observable. This path uses classical cryptography. Live verification contacts evidence services. Offline checks alone cannot establish current hardware status.
+
+## SIMD-0772 draft block verification
+
+The [finality verifier](docs/finality.md) treats datagrams and proof bundles as untrusted. Its caller must independently authenticate voting activation, cluster identity, each complete admitted stake and key record, and the target block. An attacker who supplies these trust inputs can construct a consistent fictional history. Ancestry also requires an authenticated replay source for every parent link. Apply rate limits to live traffic and bound concurrent collectors. Missing epochs suspend subsequent reports. Conflicting direct proofs at one slot halt the verifier.
+
+These checks concern block finality only. They cannot independently establish activation, transaction inclusion, successful payment execution or permission to release funds.

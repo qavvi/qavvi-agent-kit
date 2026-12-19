@@ -1,0 +1,12 @@
+{
+  "genesisHash": "3DB6gtCPe31bqDCjuvifmj27NktDkuMVCMcSak5G4mvc",
+  "shredVersion": 4242,
+  "activationEpoch": "10",
+  "activationSlot": "1010",
+  "epochDigests": [
+    "ee328f7f1666095c612619db9d3e82d8dcc5c86db69124d06100811eb049643d",
+    "dd5b7b5611d7870a22b55429a5b8c0070ba67e12f06010f958fd96c0f8234c82",
+    "529261e329c4d7a92c390b3d5b41c17fc8175df931bfad73f39eb4bf406e116e",
+    "b5c1c2c7cb4b620b225ec1f9b9c25ddc25bdc74b3d22c558eca15587bdda4bc6"
+  ]
+}

@@ -4,6 +4,7 @@
 
 ## Qavvi Capsules
 
+- [Post-quantum block finality](docs/finality.md). Run `npm run capsules:verify-finality -- --demo` for an offline SIMD-0772 draft example. This verifies synthetic block votes, without asserting network activation or transaction inclusion.
 - [Mainnet SOL integration](docs/mainnet-payments.md). Run `npm run capsules:payment` from the [installed kit](docs/README.md#install-the-agent-kit) to verify a real Intel TDX review with example accounts. This check never signs or sends SOL.
 - [Qavvi Wallet](docs/wallet.md). The hardware worker signs the review with ML-DSA-65. Your connected wallet authorizes the public mainnet payment with Ed25519. Fee checks and simulation share payment details with the RPC provider.
 - [Verify a Wallet payment](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal). Check an encrypted review against a finalized SOL transfer. Keep the archive and passphrase private.
