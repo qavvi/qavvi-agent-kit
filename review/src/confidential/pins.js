@@ -1,6 +1,6 @@
 import { deepseekId, getGpuModel, gpuId } from "../../shared/gpu-models.js";
 
-// Deployment allowlist, reviewed 2026-12-17 UTC from separately verified public
+// Deployment allowlist, reviewed 2026-12-19 UTC from separately verified public
 // Intel/NVIDIA evidence. This is trust on first verification. The hashes lock
 // the observed deployments, not a claim of an independent code audit.
 const gateway = {
@@ -251,7 +251,7 @@ const beforeFluxRemoval = new Map([
 
 // December 17. The shared worker removed FLUX. Only the final nginx
 // startup and the exact seven-day expirations of events 6 to 22 are valid.
-const workers = new Map([
+const beforeProxyUpdate = new Map([
   ...beforeFluxRemoval,
   [qwenDeployment, new Map([
     ["efeffc308f1caf05ba964803f940b1ed285f231843bdd6665d376ef10e9139da", Date.parse("2026-12-17T07:13:53Z")],
@@ -272,6 +272,101 @@ const workers = new Map([
     ["44110a7dce546d2419b9c70ac90aa7bee4e5d6cd2c97604920914af641ebe1b4", Date.parse("2026-12-23T22:12:23Z")],
     ["9460ba58e9eacb3b895d22cc718bfa3f0a57a2ff9d527bd6f5dc6a17396d0452", Date.parse("2026-12-24T07:13:42Z")],
     ["bd73ddd80246962d91654517e7cc76dead429d0dae5e1204d0e4a8fae147b40c", Date.parse("2026-12-24T07:13:43Z")],
+  ])],
+]);
+
+// December 17 and 18. Each measured worker deployed the new proxy.
+// Match the full reviewed log or an exact seven-day retention state.
+// See tests/fixtures/near-dec18-update.json and docs/gpu-receipts.md.
+const workers = new Map([
+  [qwenDeployment, new Map([
+    ["da2ad03bb4de2c3e23d8b4d5bffc6ac374f06f59b7731cbfe268b697e48b665e", Date.parse("2026-12-18T22:12:19Z")],
+    ["72216ffb77eadb6d81d26590b77905ce9b4b4ff411e7264cdc1af36ab0f2cd82", Date.parse("2026-12-22T17:30:33Z")],
+    ["ce6834fac48230fce32dce8850521fbbc5fcce05608ad40126979e1bedd23458", Date.parse("2026-12-22T17:31:35Z")],
+    ["45ff89c5fb5ebd5c288701ddbae73da2d64bebd2ea570021efb044bd7c07ad32", Date.parse("2026-12-22T17:31:52Z")],
+    ["c31ddb54d8a6da6ba3d11266ff659ad4f9cfc0efb1a1b18556622c3bfc8f0233", Date.parse("2026-12-23T06:22:12Z")],
+    ["9a7e0d4b1350b8641bf1fa2094b8c6ec2c36c57e1a2f1278cc9c57ae88a1a219", Date.parse("2026-12-23T06:29:33Z")],
+    ["6a99b2110f0c66615a3fc9f2f5095f7dadf41978a7a1e5690697f3018978ad88", Date.parse("2026-12-23T06:31:21Z")],
+    ["6d618da65a1249c2d638d64e8c138149568dd217f7f0f7d8a2c4e5e5eed3acb2", Date.parse("2026-12-23T06:40:31Z")],
+    ["84add0717e106a8e723ee12bed65503c1b30c1967bc450a47034fea6767496eb", Date.parse("2026-12-23T06:42:24Z")],
+    ["4bbf35af17e59919fc2eb230189272eae3b660d274ca27d9ed14a91a63da3db2", Date.parse("2026-12-23T06:44:06Z")],
+    ["0bccc254cc74f74d97ab091efd21a5fa7f864c36b25f6759964b10940c727d81", Date.parse("2026-12-23T07:04:26Z")],
+    ["cdbff786b110653ca8974a76ddbc4078996ab132e6dba4c5d953240de30a1f20", Date.parse("2026-12-23T07:10:31Z")],
+    ["0a618e49c27ad79bd3451fe57d8c879cc29c2927f0a881fcc2b5210922302980", Date.parse("2026-12-23T07:18:02Z")],
+    ["9c4e7934dc256c2690cf67e46467a9416edb1e7b879688ea8dae662f476f0172", Date.parse("2026-12-23T07:21:17Z")],
+    ["3d581536aa48678f23268193c4c807c08d7671d2ff4f5b01bba3dfe00b57dadc", Date.parse("2026-12-23T20:08:07Z")],
+    ["5e0117d56013fb92971421a2a9d3c98f649e1be72421abe8e1e8244bfbab576a", Date.parse("2026-12-23T20:08:23Z")],
+    ["6c2503e7b8b87387b4979e72f1c1349e9501325e2ef2ef4353d7a05fa39c2ba4", Date.parse("2026-12-23T22:09:42Z")],
+    ["36a08d7c48c9e1b721e93dbc71baf2dd4b2b66c2437d187a6dab5f7c2a0c0b59", Date.parse("2026-12-23T22:12:23Z")],
+    ["ee7bba92706aec52a8790740ff3410a54b42ff3a0e4ccd307755f3a8e07344a5", Date.parse("2026-12-24T07:13:42Z")],
+    ["6aa5624cf0ec0124f692b9095fd7f3378c689110643be35f6e8bce18d5f23680", Date.parse("2026-12-24T07:13:43Z")],
+    ["cb1a43d4573cf581aa2d21693eeb18d37f7f8ff6ead8d2b7dea58080b5fe7113", Date.parse("2026-12-24T07:13:53Z")],
+    ["d5eb9d376a29dcd324482151ff6ddb7ea3419e546a79e628163e0fa89d25404c", Date.parse("2026-12-24T18:54:54Z")],
+    ["ef0f9428e6206bbe693bacbdd1f3709c183ca314afce5b12bde34b9286e08326", Date.parse("2026-12-24T19:01:33Z")],
+    ["66273a6b7d3b0e36d87e81fe7d6e570bde48f877a13a50a40167d23bfd892ab3", Date.parse("2026-12-24T19:09:20Z")],
+    ["900bbae36b828e02a20d198839d411f62233ef134158bd3ced59be9ae61232f7", Date.parse("2026-12-24T19:19:06Z")],
+    ["e38a2376eddd72091ee72c5c8f5816b615d00bade2a68d5ec2e74a1a37686495", Date.parse("2026-12-24T20:20:02Z")],
+    ["4f35f70bb0c2c7d6a88c0f83fd1e7efc2713f124448af29c9b8f8c8d9cd5392c", Date.parse("2026-12-24T20:32:27Z")],
+    ["e72235ceabf1a1bc4f7dbe1824586708d9408cb17c43cf3affc3733da2247ecd", Date.parse("2026-12-24T20:46:25Z")],
+    ["4dda34e053230b09ba3939ff12d0457bb6f9acf99ba1dd18eae18205381f8414", Date.parse("2026-12-24T20:51:43Z")],
+    ["3d106f944748162cba3f99bae906ed2295c9e47b22477e74cd912f206b4fe48a", Date.parse("2026-12-25T04:07:39Z")],
+    ["0a9794232f5ca29a58e2bc00623800e98b3309b5cd8d1e2935ce038346d43206", Date.parse("2026-12-25T18:25:56Z")],
+    ["d973d5f7c16e4b47f3482d14fb529a68fe4de4dc9eafe89caa298b98bceb3f16", Date.parse("2026-12-25T19:48:53Z")],
+    ["c19cb004b6a06dafb3422248b328e5917c1003472b95a143080bec1c8806e7f6", Date.parse("2026-12-25T19:53:22Z")],
+    ["89eea1d635e6b2c3cd11c7dd2df9295d05153beefa20719794597fe51cdd3e09", Date.parse("2026-12-25T19:57:25Z")],
+    ["37187e265851b49efc60967057435f73c809525cba29393a21606bc10e2179fb", Date.parse("2026-12-25T20:05:48Z")],
+  ])],
+  [glmDeployment, new Map([
+    ["048bf84eabc5d75bd829b33f36c6a48de68092d2ff4e9f7bdea5f1aff4ae28ef", Date.parse("2026-12-18T19:40:22Z")],
+    ["214d56d06334f8b5516fc5626a894c697e4288345bf1f55fde51f19f7876d15a", Date.parse("2026-12-23T05:17:40Z")],
+    ["c4b4bc6ffe8f4b2c5a8e584a86563d01a15a5d37a4de079fe86b67df9b96bdac", Date.parse("2026-12-23T05:22:13Z")],
+    ["69729d011cd452cc0afdf7ee60770938d7c1fa00b451fe8c56abd320c3aa4f52", Date.parse("2026-12-23T06:02:57Z")],
+    ["3267446949bb541a48b3fd50a7e6dd449e269b215b4df31987b1e7c1ef63d993", Date.parse("2026-12-23T06:02:58Z")],
+    ["325c33933f6608534f50d1c45872f9856b3d2026caba004f24b3ad09bcdda5a6", Date.parse("2026-12-23T06:03:46Z")],
+    ["b77189ea01cfc587d310d14498dec16fecf74f41d7158be7a9934575ef5619cc", Date.parse("2026-12-23T06:04:02Z")],
+    ["a9cb3fbe3d3d8126dc778d99db00343f426697525956b9d20e5956144882272c", Date.parse("2026-12-23T07:35:00Z")],
+    ["5f0c2eaa290dba5d6f9092025dd6a67458db7124dfbcbc811a194d42ace44c46", Date.parse("2026-12-23T19:38:09Z")],
+    ["ed43a0bfcb3a0bdc385da682ed8d33521729d872bbeb750882d617a1f508850e", Date.parse("2026-12-23T19:42:19Z")],
+    ["0b28f0be2562ed3dcaacb9ad46c512e1b1cd7c72346fb2a8203c47394bec4a6a", Date.parse("2026-12-23T19:42:25Z")],
+    ["2c9343ad53e388b89cfb3587e85230203691725f821fd79cc924c3f5918639c1", Date.parse("2026-12-23T19:43:42Z")],
+    ["107961fc4b9f66552c9fb6d4ff62fb6561ed752dabed9acc8cf24ada21c40d65", Date.parse("2026-12-25T19:37:46Z")],
+  ])],
+  [qwen38Deployment, new Map([
+    ["fa83463f363643b367041b774135e74d7d74dfc9e88a2ac41fa705705aec72db", Date.parse("2026-12-17T18:42:42Z")],
+    ["10b5226d5375ecc8f0f1e66f58e72ca50de28d055653dd84dfc5d98d1e7a63ae", Date.parse("2026-12-19T18:49:57Z")],
+    ["57cb94cff7948fc22c60f058f82d5ecca6dfdbfaba7167e8e78d3c52b49ad970", Date.parse("2026-12-19T18:56:12Z")],
+    ["0692e5b5d2be3e86f05074367dbb52185b51add4fc76af5f626ddcdc25228e28", Date.parse("2026-12-19T18:56:23Z")],
+    ["542f367ffd248bd17c9bfd47ff5a5d76505507dd95ad48a852866b0224a10a15", Date.parse("2026-12-19T18:56:55Z")],
+    ["6a3c8c1c01afb946f8a31bd2ff051eecd0918bd93a22adf5bdf81ab7ddb81c73", Date.parse("2026-12-23T02:05:19Z")],
+    ["a9b6bdd93ab8e06279f51ff9ec744e3d100ea455b78e277f6f59efcc924b5949", Date.parse("2026-12-23T02:05:46Z")],
+    ["5355c4e8a850a135e6150cb10c8205635b25abc8b365d4f61b9cf4983e8941bb", Date.parse("2026-12-23T02:05:50Z")],
+    ["54c744b541973c2ffb50905ad35066545bdb95d847863efd243578133a79cd0e", Date.parse("2026-12-23T02:07:01Z")],
+    ["28c02d6336e892f3ac1eca4a55fb9e64cff00438d3c39bb17ee5aec9e9220bf6", Date.parse("2026-12-24T18:37:20Z")],
+  ])],
+  [deepseekDeployments[0], new Map([
+    ["2b193ea7f484cc43fb5dc5e8e2c4137aaf3ac924af72f3055b5aec46332ee3ae", Date.parse("2026-12-17T21:11:12Z")],
+    ["51bfcae683aff3e1d1be8f2db0e5d105d18562c8472da22922ea927f7a6d7a8f", Date.parse("2026-12-23T04:41:19Z")],
+    ["35c4d5bb855daaa75481b89e62ba623379d6533bb9bb90aba2649506bff4a6f8", Date.parse("2026-12-23T04:45:23Z")],
+    ["544c623ea03b1def3adfc1ec7db4a57d7795701872f470b1d56d2f11d20590be", Date.parse("2026-12-23T04:55:36Z")],
+    ["d6573e09119509a308964439e5dada93a4a41cc530fe600e066ca8f14cdff761", Date.parse("2026-12-24T21:10:04Z")],
+  ])],
+  [deepseekDeployments[1], new Map([
+    ["fd9d4c452c917bb64ed0ba3963d09c009e5c5ccf77da85c9a7e2410bc5f83ce8", Date.parse("2026-12-17T21:04:08Z")],
+    ["ddf1cb3bf26309a9b26f61b600e8c8ad4c7a9df1ee86e1c2b60c24ddec1f0410", Date.parse("2026-12-23T04:11:25Z")],
+    ["fcb6bb2acc25d8431e84363cba6a2931bb1a20c42fe9061bd731a7d0a15414b4", Date.parse("2026-12-23T04:14:45Z")],
+    ["218b285c7a9ba6fb401b1a8dfa9e0d94e96a2633827156b8530002584a719dbf", Date.parse("2026-12-23T04:28:28Z")],
+    ["14f735968817ddaa89086d0b20befc55e5b024b032b66725c6f1be5472eb3ac8", Date.parse("2026-12-24T21:02:48Z")],
+  ])],
+  [deepseekDeployments[2], new Map([
+    ["7333a0a5f47b620ae78301a4dca6aa73d3ddcd6f857acd5d8fd0eb1f4b12e868", Date.parse("2026-12-17T20:56:52Z")],
+    ["e7053e1ddfe87c33fcac930f4ae34b7d5e29e1587b1692023df4482f6a70b936", Date.parse("2026-12-23T02:18:45Z")],
+    ["53286534e7665eea01c58852f236a4a5504086b8337cd49d7386e1b4fa327ba0", Date.parse("2026-12-23T02:18:55Z")],
+    ["43c5ca29fb5a8e9333186055bef066a941954617d9b797d801a31157509d4141", Date.parse("2026-12-23T02:23:58Z")],
+    ["d3f1596d2b21b8003b8104f98d81f929297a78e182413b0fb2e12a4ba8688c58", Date.parse("2026-12-23T02:37:22Z")],
+    ["005f15205a0b1c33f9570cf24360fa0223c0fb55831b47953df70ef29c42a3fb", Date.parse("2026-12-23T02:58:34Z")],
+    ["2ce9c3ff2119e7f5839f2156aeb16bea735bc5a8459ee31d8dcd50cc629b7894", Date.parse("2026-12-23T03:26:34Z")],
+    ["ca26336446190991272ba34e041478fa87ce23b00e8b9ff751ace2cc77e6e335", Date.parse("2026-12-23T03:32:48Z")],
+    ["504cfd2626cea1f98f2a93daf3e9cf7e837beeb36e7769fd259565d64e22fcae", Date.parse("2026-12-24T20:55:00Z")],
   ])],
 ]);
 
@@ -417,6 +512,7 @@ function requireWorkers(models, expected) {
 // recompute it from the full log before any report can be trusted.
 const receiptPolicies = new Map([
   ["current", workers],
+  ["before-proxy-update", beforeProxyUpdate],
   ["before-flux-removal", beforeFluxRemoval],
   ["before-qwen-restart", beforeQwenRestart],
   ["morning", morningWorkers],

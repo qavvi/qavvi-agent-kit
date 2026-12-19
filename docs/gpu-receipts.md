@@ -50,6 +50,32 @@ Full verification checks each worker’s Intel TDX report, the claimed signing k
 
 The report includes the worker key, an attestation nonce, measurement logs, deployment configuration and action history. Sharing the file can reveal which model was used and link repeated copies of the receipt or evidence. The original browser provided a fresh challenge. Rechecking a stored challenge proves consistency with the saved evidence and cannot establish current worker liveness or when the exchange occurred. No receipt independently establishes the model weights, response accuracy, data deletion, or post-quantum protection.
 
+### Proxy and model worker review, December 18, 2026
+
+The replayable [December 17 and 18 events](../tests/fixtures/near-dec18-update.json) extend the previous worker histories. Fresh Intel TDX and NVIDIA checks directly through NEAR and through the Qavvi relay matched the same five routes. The gateway, launcher and OS measurements stayed the same. GLM and DeepSeek retained their expected signing keys. These checks used no prompts or inference credits.
+
+The measured file hashes matched eight files in four signed NEAR Compose commits. The [proxy and SGLang rollout](https://github.com/nearai/cvm-compose-files/commit/c3a26e27002382372367563766c0b45414bcb525) disabled unsupported proxy routes and added container privilege restrictions for the Qwen engines. The shared worker briefly used [the earlier proxy](https://github.com/nearai/cvm-compose-files/commit/5ef0caa4f90239cb2ec4aef6f6af597b9b90fe2d), then restored the new proxy. Its history also records nginx and Sage restarts, an audio engine change, a [Sage image pull, GLM proxy and FLUX update](https://github.com/nearai/cvm-compose-files/commit/4995487837a54772d915aa66263f9c49c5773a8f) and [per-request FLUX media directories](https://github.com/nearai/cvm-compose-files/commit/dd62d73d600dab828a9cacf6e7dfeb0caddda4d7).
+
+We checked the following build attestations with the [NEAR SDK's Sigstore verifier](https://github.com/nearai/inference-sdk/blob/main/js/docs/verification-guide.md#optional-image-build-provenance). The checks establish build identities for these images. They do not audit the application code, authenticate model weights or establish the source of every co-hosted image.
+
+| Image | SHA-256 prefix | Verified source commit |
+| --- | --- | --- |
+| Inference proxy | `976f147a` | [0143b9e](https://github.com/nearai/inference-proxy/commit/0143b9ed93f6848b21b897d14bd94d8505758e15) |
+| Earlier proxy | `b1b4ae8e` | [23ab190](https://github.com/nearai/inference-proxy/commit/23ab1909f5dc45f4149a71e9ebf9d5d08316a05b) |
+| SGLang secure r5 | `10878688` | [b94e986](https://github.com/nearai/cvm-compose-files/commit/b94e986a2caed6f68faf7a9601fc961d25cabd72) |
+| Sage pull helper | `91fdff3c` | [8e07c35](https://github.com/nearai/compose-manager/commit/8e07c3583909c9ab9da94d883e87add1ae90832d) |
+
+The [verification tests](../tests/gpu-receipt.test.mjs) reconstruct the complete logs. For each DeepSeek deployment, three superseded actions had already expired. The verifier accepts only the reviewed digest or a specific later digest after the [manager's seven-day retention period](https://github.com/nearai/compose-manager/blob/77abaec8bd6822462714855e1a39c33bf0ff542d/src/main.rs#L1175-L1248). Event numbers below start at one. Older generations can verify saved receipts but cannot authorize new requests.
+
+| Worker | Current events | Events eligible for expiry in order |
+| --- | ---: | --- |
+| Shared | 40 | 4 to 32, 35 to 39 |
+| GLM | 108 | 96 to 107 |
+| Qwen 3.8 | 11 | 2 to 10 |
+| DeepSeek `b18b8dbe` | 6 | 2 to 5 |
+| DeepSeek `e3902667` | 48 | 44 to 47 |
+| DeepSeek `edabf803` | 12 | 4 to 11 |
+
 ### Gateway and shared worker review, December 17, 2026 UTC
 
 Fresh public challenges through Qavvi and directly to NEAR verified all five model routes with the same gateway measurements and worker logs. The operating systems, worker launchers and expected signing keys were unchanged. The gateway Compose hash is `f8d01d5b5d8ba4b1f594a7bb92a9283f339435fd1da044860febaa9dc4a95e5d`. The only change in its measured configuration was three references to the cloud API image. Its Sigstore build attestation binds image SHA-256 `60e0abbc7d01d200341277fc6198280cf3d419f7a4e0a1422472be346e0cbf22` to [NEAR’s build](https://github.com/nearai/cloud-api/actions/runs/49956606969/attempts/1) at [commit 0b9a375](https://github.com/nearai/cloud-api/commit/0b9a3756b1f2247f729f3ccc6fab275067422b22). This checks build provenance. The code has not been independently audited.

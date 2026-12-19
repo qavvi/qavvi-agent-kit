@@ -161,7 +161,7 @@ test("receipt verification cannot mix historical and current reports", () => {
   const shared = record("2a32dbac2c707575156e8e50859d71f963c9e3acea8665769efdea957a620fbc");
   const glm = record("d96c4dcc75d050108654bea9204b985a442e948aabd50d6aee0c9b496556f983");
   const updatedShared = record("62847e518b4282f3618da889416ecf395bbf5cd6f66c31803707b6d61a5ee2b5");
-  const latestShared = record("efeffc308f1caf05ba964803f940b1ed285f231843bdd6665d376ef10e9139da");
+  const beforeProxy = record("efeffc308f1caf05ba964803f940b1ed285f231843bdd6665d376ef10e9139da");
   const restartedShared = record("7e78fb94e485787e456f1213c12ef99e090a5d7996032677e9a57a76294e8217");
   const updatedGlm = record("a6b45d97b4c003b40a592d01dc992685ca7ea44b4ec0181aeb076e9e4c820be4");
   const unchanged = record("93debb066dc1aac3cc48187a9cff25a31662cc0f8c58b2485b969c20b2aa340a");
@@ -174,10 +174,19 @@ test("receipt verification cannot mix historical and current reports", () => {
   assert.equal(receiptGeneration([updatedShared, unchanged]), "before-qwen-restart");
   assert.equal(receiptGeneration([restartedShared, updatedGlm]), "before-flux-removal");
   assert.equal(receiptGeneration([restartedShared, unchanged]), "before-flux-removal");
-  assert.throws(() => receiptGeneration([latestShared, restartedShared]));
-  assert.equal(receiptGeneration([latestShared, updatedGlm]), "current");
-  assert.equal(receiptGeneration([latestShared, unchanged]), "current");
-  assert.throws(() => receiptGeneration([latestShared, glm]));
+  assert.throws(() => receiptGeneration([beforeProxy, restartedShared]));
+  assert.equal(receiptGeneration([beforeProxy, updatedGlm]), "before-proxy-update");
+  assert.equal(receiptGeneration([beforeProxy, unchanged]), "before-proxy-update");
+  const currentShared = record("da2ad03bb4de2c3e23d8b4d5bffc6ac374f06f59b7731cbfe268b697e48b665e");
+  const currentGlm = record("048bf84eabc5d75bd829b33f36c6a48de68092d2ff4e9f7bdea5f1aff4ae28ef");
+  const currentQwen = record("fa83463f363643b367041b774135e74d7d74dfc9e88a2ac41fa705705aec72db");
+  assert.equal(receiptGeneration([currentShared, currentGlm]), "current");
+  assert.equal(receiptGeneration([currentShared, currentQwen]), "current");
+  for (const pair of [[beforeProxy, currentGlm], [currentShared, updatedGlm],
+    [beforeProxy, currentQwen], [currentShared, unchanged]]) {
+    assert.throws(() => receiptGeneration(pair));
+  }
+  assert.throws(() => receiptGeneration([beforeProxy, glm]));
   assert.throws(() => receiptGeneration([updatedShared, glm]));
   assert.throws(() => receiptGeneration([shared, updatedGlm]));
   for (const set of [[], [oldShared, glm], [earlyShared, glm], [shared, earlyGlm], [oldShared, earlyGlm]]) {
@@ -185,7 +194,7 @@ test("receipt verification cannot mix historical and current reports", () => {
   }
 });
 
-test("current workers require the complete measured log, exact OS and current manager", async (t) => {
+test("archived worker logs and their expiration states only verify saved receipts", async (t) => {
   const morning = JSON.parse(await readFile(new URL("./fixtures/near-dec16-actions.json", import.meta.url), "utf8"));
   const update = JSON.parse(await readFile(new URL("./fixtures/near-dec16-update.json", import.meta.url), "utf8"));
   const dec17 = JSON.parse(await readFile(new URL("./fixtures/near-dec17-update.json", import.meta.url), "utf8"));
@@ -215,7 +224,7 @@ test("current workers require the complete measured log, exact OS and current ma
       runtimeMeasurements: measurements,
       composeManager: { runtimeMeasurements: measurements, actions, tcbStatus: "UpToDate", ...manager },
     });
-    const verify = (actions, manager) => checkPins(report(actions, manager), "model", id);
+    const verify = (actions, manager) => checkReceiptPins(report(actions, manager), id, "before-proxy-update");
     now = Date.parse("2026-12-16T07:35:00Z");
     if (log === actions.shared) {
       now = Date.parse("2026-12-17T07:14:00Z");
@@ -245,7 +254,7 @@ test("current workers require the complete measured log, exact OS and current ma
       now++;
     }
     await verify(log);
-    await checkReceiptPins(report(log), id, "current");
+    await assert.rejects(checkReceiptPins(report(log), id, "current"));
     await assert.rejects(checkReceiptPins(report(log), id, "legacy"));
     await assert.rejects(verify(log, { tcbStatus: "OutOfDate" }));
     await assert.rejects(verify(log, { runtimeMeasurements: { ...measurements, osImageHash: "f".repeat(64) } }));
@@ -259,10 +268,68 @@ test("current workers require the complete measured log, exact OS and current ma
         now++;
       }
       await verify(retained);
+      await assert.rejects(checkPins(report(retained), "model", id));
       await assert.rejects(verify([...retained].reverse()));
       await assert.rejects(verify([...retained, retained[0]]));
       await assert.rejects(verify(retained.slice(0, -1)));
       await assert.rejects(verify([{ ...retained[0], image: "modified" }, ...retained.slice(1)]));
+    }
+  }
+});
+
+test("active workers require the full proxy update or exact time-gated retention states", async (t) => {
+  const fixture = async (name) => JSON.parse(await readFile(
+    new URL("./fixtures/" + name + ".json", import.meta.url), "utf8",
+  ));
+  const { runtimeMeasurements: shared } = await fixture("near-actions");
+  const glm = { ...shared, composeHash: "d7871cce53c04f1ceae14ec277e2c33b83d275ce0ee8158bac3362113d67f19b" };
+  const morning = await fixture("near-dec16-actions");
+  const update = await fixture("near-dec16-update");
+  const dec17 = await fixture("near-dec17-update");
+  const dec18 = await fixture("near-dec18-update");
+  const sharedLog = [...morning.shared, ...update.shared, ...update.qwenRestart, ...dec17.shared];
+  const range = (start, end) => Array.from({ length: end - start + 1 }, (_, i) => i + start);
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  for (const [measurements, before, delta, ids, expire] of [
+    [shared, sharedLog, dec18.shared, [model, qwen38, ...qwenModels], [...range(3, 31), ...range(34, 38)]],
+    [glm, [...morning.glm, ...update.glm], dec18.glm, [model], range(95, 106)],
+    [qwen38Measurements, morning.qwen38, dec18.qwen38, [qwen38], range(1, 9)],
+    // Three superseded events per DeepSeek worker had already expired.
+    [{ ...shared, composeHash: deepseekDeployments[0] }, update.deepseekA.slice(3), dec18.deepseekA, [deepseek], range(1, 4)],
+    [{ ...shared, composeHash: deepseekDeployments[1] }, update.deepseekB.filter((_, i) => i < 43 || i > 45), dec18.deepseekB, [deepseek], range(43, 46)],
+    [{ ...shared, composeHash: deepseekDeployments[2] }, update.deepseekC.filter((_, i) => i < 3 || i > 5), dec18.deepseekC, [deepseek], range(3, 10)],
+  ]) {
+    const log = [...before, ...delta];
+    const report = (actions, manager = {}) => ({
+      runtimeMeasurements: measurements,
+      composeManager: { runtimeMeasurements: measurements, actions, tcbStatus: "UpToDate", ...manager },
+    });
+    for (const id of ids) {
+      const verify = (actions, manager) => checkPins(report(actions, manager), "model", id);
+      now = Date.parse("2026-12-19T05:00:00Z");
+      await checkReceiptPins(report(before), id, "before-proxy-update");
+      await assert.rejects(checkReceiptPins(report(log), id, "before-proxy-update"));
+      for (let i = 0; i < delta.length; i++)
+        await assert.rejects(verify([...before, ...delta.slice(0, i)]));
+      await assert.rejects(verify(log, { tcbStatus: "OutOfDate" }));
+      await assert.rejects(verify(log, { runtimeMeasurements: { ...measurements, osImageHash: "f".repeat(64) } }));
+      const removed = new Set();
+      for (const index of [null, ...expire]) {
+        if (index !== null) removed.add(index);
+        const retained = log.filter((_, i) => !removed.has(i));
+        const event = index === null ? log.at(-1) : log[index];
+        const age = index === null ? 0 : 7 * 86_400_000;
+        now = Math.ceil(Date.parse(event.timestamp) / 1000) * 1000 + age - 1;
+        await assert.rejects(verify(retained));
+        now++;
+        await verify(retained);
+        await checkReceiptPins(report(retained), id, "current");
+        await assert.rejects(verify([...retained].reverse()));
+        await assert.rejects(verify([...retained, retained[0]]));
+        await assert.rejects(verify(retained.slice(0, -1)));
+        await assert.rejects(verify([{ ...retained[0], image: "modified" }, ...retained.slice(1)]));
+      }
     }
   }
 });

@@ -1,0 +1,341 @@
+{
+  "shared": [
+    {
+      "timestamp": "2026-12-17T18:54:53.926483843+00:00",
+      "action": "compose_stage",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "36a08e9474baed7d52a973d4016897637f143b8e605382d81593ea9520c144e4",
+      "services": [
+        "model-sg-qwen38-27b-fp8-tp1-coloc",
+        "model-sg-qwen36-35b-a3b-fp8-tp1-r1",
+        "model-vllm-whisper-large-v3-tp1",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated",
+        "proxy-qwen36-35b-a3b",
+        "proxy-whisper-large-v3",
+        "proxy-qwen3-embedding-0.6b",
+        "proxy-qwen3-reranker-0.6b",
+        "proxy-qwen3vl-30b-a3b",
+        "proxy-privacy-filter"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T19:01:32.630072021+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "36a08e9474baed7d52a973d4016897637f143b8e605382d81593ea9520c144e4",
+      "services": [
+        "model-sg-qwen38-27b-fp8-tp1-coloc",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated",
+        "nginx-qwen38",
+        "engine-egress-probe"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T19:09:19.050302053+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "36a08e9474baed7d52a973d4016897637f143b8e605382d81593ea9520c144e4",
+      "services": [
+        "model-sg-qwen36-35b-a3b-fp8-tp1-r1",
+        "proxy-qwen36-35b-a3b"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T19:19:05.860935265+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "36a08e9474baed7d52a973d4016897637f143b8e605382d81593ea9520c144e4",
+      "services": [
+        "model-vllm-whisper-large-v3-tp1",
+        "proxy-whisper-large-v3"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T20:20:01.331145549+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "36a08e9474baed7d52a973d4016897637f143b8e605382d81593ea9520c144e4",
+      "services": [
+        "proxy-qwen3vl-30b-a3b",
+        "proxy-qwen3-embedding-0.6b",
+        "proxy-qwen3-reranker-0.6b",
+        "proxy-privacy-filter"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T20:32:26.592673273+00:00",
+      "action": "docker_restart",
+      "container": "nginx"
+    },
+    {
+      "timestamp": "2026-12-17T20:46:24.241601750+00:00",
+      "action": "compose_up",
+      "tag": "5ef0caa4f90239cb2ec4aef6f6af597b9b90fe2d",
+      "commit": "5ef0caa4f90239cb2ec4aef6f6af597b9b90fe2d",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "9bf4aa2b6a16a513fdf7adfc0277fb1f7293d6ec2906bd8037d3911bec469843",
+      "services": [
+        "nginx",
+        "proxy-qwen36-35b-a3b",
+        "proxy-qwen3vl-30b-a3b",
+        "proxy-qwen3-embedding-0.6b",
+        "proxy-qwen3-reranker-0.6b",
+        "proxy-whisper-large-v3",
+        "proxy-privacy-filter"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T20:51:42.099817633+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "36a08e9474baed7d52a973d4016897637f143b8e605382d81593ea9520c144e4",
+      "services": [
+        "proxy-qwen36-35b-a3b",
+        "proxy-qwen3vl-30b-a3b",
+        "proxy-qwen3-embedding-0.6b",
+        "proxy-qwen3-reranker-0.6b",
+        "proxy-whisper-large-v3",
+        "proxy-privacy-filter"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T04:07:38.190593976+00:00",
+      "action": "docker_restart",
+      "container": "sage"
+    },
+    {
+      "timestamp": "2026-12-18T18:25:04.674433360+00:00",
+      "action": "compose_up",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/util-pull-sage.yaml",
+      "file_sha256": "f8a08a62309d2a0f9ba835c334a7684e4cc865b6cfc4302142ee46e3bdf9a45f",
+      "services": [
+        "sage-pull"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T18:25:39.372718447+00:00",
+      "action": "compose_down",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/util-pull-sage.yaml",
+      "services": [
+        "sage-pull"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T18:25:55.895456655+00:00",
+      "action": "compose_up",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "c4a86e3a5a9d6339806a3f9f6f8a3e7f88beac2af39702872b3702a2a11d56b3",
+      "services": [
+        "sage"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T19:48:52.932401859+00:00",
+      "action": "compose_up",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "c4a86e3a5a9d6339806a3f9f6f8a3e7f88beac2af39702872b3702a2a11d56b3",
+      "services": [
+        "model-downloader-flux2"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T19:53:21.442385697+00:00",
+      "action": "compose_stage",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "c4a86e3a5a9d6339806a3f9f6f8a3e7f88beac2af39702872b3702a2a11d56b3",
+      "services": [
+        "proxy-glm53"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T19:57:24.960573871+00:00",
+      "action": "compose_up",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "c4a86e3a5a9d6339806a3f9f6f8a3e7f88beac2af39702872b3702a2a11d56b3",
+      "services": [
+        "proxy-glm53",
+        "engine-egress-probe"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T20:05:47.133752047+00:00",
+      "action": "compose_up",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "c4a86e3a5a9d6339806a3f9f6f8a3e7f88beac2af39702872b3702a2a11d56b3",
+      "services": [
+        "model-sg-flux2-klein-4b-tp1",
+        "proxy-flux2-klein-4b",
+        "model-downloader-flux2"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T22:12:18.293727354+00:00",
+      "action": "compose_up",
+      "tag": "dd62d73d600dab828a9cacf6e7dfeb0caddda4d7",
+      "commit": "dd62d73d600dab828a9cacf6e7dfeb0caddda4d7",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "b36684bd0642f00f548fbcda3ef94265206880dede1db08081bc51062d6e23c1",
+      "services": [
+        "model-sg-flux2-klein-4b-tp1"
+      ]
+    }
+  ],
+  "glm": [
+    {
+      "timestamp": "2026-12-18T19:37:45.350720274+00:00",
+      "action": "compose_stage",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/glm-5.3-flash-vllm-pd2x2.yaml",
+      "file_sha256": "41e6a743c1632eedd51f509f64cd35d84079bf77468f5662bb7fff5d80548869",
+      "services": [
+        "proxy-glm53"
+      ]
+    },
+    {
+      "timestamp": "2026-12-18T19:40:21.875218575+00:00",
+      "action": "compose_up",
+      "tag": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "commit": "4995487837a54772d915aa66263f9c49c5773a8f",
+      "file": "prod/glm-5.3-flash-vllm-pd2x2.yaml",
+      "file_sha256": "41e6a743c1632eedd51f509f64cd35d84079bf77468f5662bb7fff5d80548869",
+      "services": [
+        "proxy-glm53"
+      ]
+    }
+  ],
+  "qwen38": [
+    {
+      "timestamp": "2026-12-17T18:37:19.844940168+00:00",
+      "action": "compose_stage",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "file_sha256": "32061c62d5487fd4629c65b18bc186b7654ec190a452bb2e4221ee2bf55dd4a8",
+      "services": [
+        "model-sg-qwen38-27b-fp8-tp1-lora",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T18:42:41.164236532+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/qwen3.8-27b-sglang-tp1.yaml",
+      "file_sha256": "32061c62d5487fd4629c65b18bc186b7654ec190a452bb2e4221ee2bf55dd4a8",
+      "services": [
+        "model-sg-qwen38-27b-fp8-tp1-lora",
+        "proxy-qwen38-27b",
+        "proxy-qwen38-27b-abliterated"
+      ]
+    }
+  ],
+  "deepseekA": [
+    {
+      "timestamp": "2026-12-17T21:10:03.979253342+00:00",
+      "action": "compose_stage",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+      "file_sha256": "e1a3d5582ee4ffce5f49d40c5b4e9d91c36af4667d0c5ab80ae702da74c60e3f",
+      "services": [
+        "proxy-dsv41",
+        "proxy-dsv41-abliterated"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T21:11:11.374120532+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+      "file_sha256": "e1a3d5582ee4ffce5f49d40c5b4e9d91c36af4667d0c5ab80ae702da74c60e3f",
+      "services": [
+        "proxy-dsv41",
+        "proxy-dsv41-abliterated"
+      ]
+    }
+  ],
+  "deepseekB": [
+    {
+      "timestamp": "2026-12-17T21:02:47.536734871+00:00",
+      "action": "compose_stage",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+      "file_sha256": "e1a3d5582ee4ffce5f49d40c5b4e9d91c36af4667d0c5ab80ae702da74c60e3f",
+      "services": [
+        "proxy-dsv41",
+        "proxy-dsv41-abliterated"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T21:04:07.119810174+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+      "file_sha256": "e1a3d5582ee4ffce5f49d40c5b4e9d91c36af4667d0c5ab80ae702da74c60e3f",
+      "services": [
+        "proxy-dsv41",
+        "proxy-dsv41-abliterated"
+      ]
+    }
+  ],
+  "deepseekC": [
+    {
+      "timestamp": "2026-12-17T20:54:59.147379537+00:00",
+      "action": "compose_stage",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+      "file_sha256": "e1a3d5582ee4ffce5f49d40c5b4e9d91c36af4667d0c5ab80ae702da74c60e3f",
+      "services": [
+        "proxy-dsv41",
+        "proxy-dsv41-abliterated"
+      ]
+    },
+    {
+      "timestamp": "2026-12-17T20:56:51.327653647+00:00",
+      "action": "compose_up",
+      "tag": "c3a26e27002382372367563766c0b45414bcb525",
+      "commit": "c3a26e27002382372367563766c0b45414bcb525",
+      "file": "prod/deepseek-v4.1-flash-1017-vllm-pd4.yaml",
+      "file_sha256": "e1a3d5582ee4ffce5f49d40c5b4e9d91c36af4667d0c5ab80ae702da74c60e3f",
+      "services": [
+        "proxy-dsv41",
+        "proxy-dsv41-abliterated"
+      ]
+    }
+  ]
+}
