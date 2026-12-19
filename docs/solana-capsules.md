@@ -1,5 +1,7 @@
 # Qavvi Capsules for Solana
 
+**Direct exchange in 0.21.0.** Verify two ML-DSA-44 signatures and both test asset transfers with `npx --no-install qavvi-verify-edgenet-swap --settlement`. [Read the example](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet-swap.md).
+
 **Native Edgenet transfer in 0.20.0.** One ML-DSA-44 signature authorized a 0.001 test SOL transfer and the sender paid the 5,000 lamport fee. [Verify slot 555506](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md) with `npx --no-install qavvi-verify-edgenet` after installing this build. Add `--settlement` to request finalized records from the temporary cluster.
 
 **Mainnet inspection in 0.19.0.** Run `npx --no-install qavvi-vault-preview` to check a public pool and sign locally with disposable test keys. The [read-only SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/vault-operator.md) can check a release, account state and settlement. It has no submission API.
@@ -61,7 +63,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 
 ## Install
 
-For the Edgenet modules, [build the standalone 0.20.0 package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). The following older wallet example uses 0.16.0. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
+For the Edgenet modules, [build the standalone 0.21.0 package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). The following older wallet example uses 0.16.0. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
 npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz

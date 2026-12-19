@@ -73,3 +73,44 @@ The worker does not parse native v2 framing, verify the payer's signature, query
 Keep `review` (including its opening), `policy` and `message` private. The first two support JSON storage. Restore message bytes as a `Uint8Array`. Historical verification checks the binding under current Intel collateral and the pinned worker identity. It cannot authorize a new payment or renew an expired review.
 
 `evidence.receiptSha256` identifies the signed receipt using SHA-256 over UTF-8 JSON with sorted top-level receipt keys. Publishing this digest and the worker fingerprint alone gives readers a reference. They need the private evidence to verify the review.
+
+## Native v2 candidate
+
+The opt-in `@qavvi/capsules/edgenet-native` client requires a **separately enrolled native guest**. The production endpoint above still runs the projection profile. Neither client falls back to the other. The native guest accepts only the unsigned 164-byte v2 System transfer. It parses and reconstructs every byte inside the guest and checks the wallet's Edgenet genesis, sender, recipient and maximum lamports. Changes to the header, permissions, compute settings, System instruction or account indices fail the review.
+
+Use `reviewNativeEdgenetTransfer` for a fresh check and `verifyNativeEdgenetTransfer` for historical verification. In a secure browser context, provide an independent worker fingerprint and measurements, a trusted Edgenet RPC adapter and an atomic one-use store. The store may be asynchronous. Issue a fresh 32-byte lowercase hex nonce for each review and enforce the earlier of its own expiry and the receipt deadline. Keep the relay bearer on a server. Use a trusted **native** relay URL, separate from the projection endpoint.
+
+```js
+import { capsuleHttpTransport } from "@qavvi/capsules/http";
+import { createTdxVerifier } from "@qavvi/capsules/tdx/verify";
+import {
+  reviewNativeEdgenetTransfer,
+  verifyNativeEdgenetTransfer,
+} from "@qavvi/capsules/edgenet-native";
+
+export async function inspectNativePayment({
+  message, policy, connection, store, relayUrl, workerPin, measurements, loadCollateral,
+}) {
+  const verifyHardware = createTdxVerifier({ measurements, loadCollateral });
+  const input = { message, policy, workerPin, verifyHardware };
+  const { review, evidence } = await reviewNativeEdgenetTransfer({
+    ...input,
+    connection,
+    store,
+    transport: capsuleHttpTransport({ url: relayUrl }),
+  });
+  return { review, evidence };
+}
+```
+
+The caller chooses a wallet policy as in the earlier example. The connection supplies `getGenesisHash()` and `isBlockhashValid(blockhash, { commitment, minContextSlot })`. The SDK checks genesis and blockhash on each side of the review, and rejects stale slots or changed wallet inputs. For an archived record call `verifyNativeEdgenetTransfer({ message, policy, review, workerPin, verifyHardware })`. This rechecks the quote, worker signature and exact transfer binding. Neither method signs, simulates or broadcasts a transaction. Continue to require approval, fresh fee and blockhash checks, signature verification and finalized settlement separately.
+
+The native review version is `qavvi.edgenet.v2.system-transfer.review.v2` and the evidence scope is `system-transfer-v2-native`. Both guests use the padded wallet relay format. The public manifest model alone cannot distinguish their review scopes. Check the pinned guest measurements, worker key and private review with the matching verifier.
+
+The native challenge and commitment are separate SHA-256 hashes of UTF-8 JSON arrays in this exact order.
+
+```js
+[purpose, version, nonce, opening, genesisHash, sender, recipient, maxLamports, messageBase64]
+```
+
+The purpose strings are `tdx-challenge` and `commitment`. The guest compares the first digest to the challenge it quoted for that one-use manifest and signs the second digest together with the receipt signature. The wallet checks both. The native payload includes the version, nonce, opening, policy and original base64-encoded v2 message, padded to 6144 bytes before encryption. Keep the opening and full review private. A receipt digest alone cannot prove which transfer was reviewed.

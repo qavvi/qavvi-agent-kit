@@ -19,6 +19,9 @@ export function edgenetReadRpc(fetcher, method, params) {
   requireValue(
     method === "getGenesisHash" ||
       method === "isBlockhashValid" ||
+      method === "getMultipleAccounts" ||
+      method === "getLatestBlockhash" ||
+      method === "getFeeForMessage" ||
       method === "getTransaction",
   );
   return request("https://edgenet.solana.com", fetcher, method, params);

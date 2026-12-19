@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.0
+
+- Verify a [direct Edgenet exchange](docs/edgenet-swap.md) of test SOL for an SPL test token. Two ML-DSA-44 accounts signed one transaction. The buyer paid the fee.
+- Add a separate native v2 [Capsule worker candidate](docs/edgenet-review.md). Its deployment requires independent hardware enrollment. Existing workers still review the equivalent transfer terms.
+
 ## 0.20.0
 
 - Verify a [finalized native transfer on Edgenet](docs/edgenet.md). A single ML-DSA-44 signer sent the test SOL and paid the fee.

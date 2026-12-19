@@ -40,3 +40,23 @@ In review mode a fresh boot quote must pass DCAP, platform status, non-debug and
 The only review routes are `POST /capsules/attest` (96 bytes maximum) and `POST /capsules/review` (24 KiB maximum). Both require the bearer, exact route, JSON content type and a content length. Never give a browser the backend bearer. A TLS-terminating gateway can see the bearer and traffic metadata. The bearer controls service access only. It cannot authorize wallet signatures or open the encrypted transaction. Timing, request size, denial of service, and transactions later published on Solana remain outside this privacy boundary.
 
 Hardware verification depends on the enrolled software, wallet integrity, Intel's attestation chain and the guest isolation assumptions. Publish measured-release claims only after independent enrollment and a wallet test against that specific deployment.
+
+## Separate Edgenet v2 candidate
+
+The [native Edgenet profile](../../docs/edgenet-review.md#native-v2-candidate) has its own [candidate artifact hashes](edgenet-candidate.json). The default build and enrollment commands continue to use the original guest. The native build uses the same boot checks and relay envelope, with a dedicated factory that accepts only native Edgenet transfers. The hashes identify build artifacts. They do not establish deployment or a successful hardware review.
+
+```sh
+umask 077
+release="$(mktemp -d)"
+node deploy/capsule-tdx/check-release.mjs --edgenet-native
+node --test tests/capsule-edgenet-native.test.mjs
+python3 deploy/capsule-tdx/build.py --edgenet-native "$release"
+```
+
+For an authorized staging deployment, publish only the verified hash-named archive and follow the [enrollment guide](../../docs/capsule-dstack-enrollment.md) with a new dedicated guest, distinct application name, independent bearer and separate relay. Leave the production guest, relay and pins in place. Use the following enrollment invocation for the native guest after checking its authenticated launch record.
+
+```sh
+node deploy/capsule-tdx/enroll.mjs --edgenet-native "$release/launch.json"
+```
+
+Complete the second boot with those verified measurements. Pin the fresh worker identity using `enrollTdxWalletWorker` and an independent `createTdxVerifier` configured with those measurements. Check the native endpoint using `reviewNativeEdgenetTransfer` and `verifyNativeEdgenetTransfer` with a fresh Edgenet blockhash, an unsigned test transfer and a one-use store. The devnet transfer probe in the general enrollment guide is incompatible with the native-only guest. Publish a native endpoint or client pins only after independently verifying this deployment.

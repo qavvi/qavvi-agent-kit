@@ -308,16 +308,19 @@ async function fetchEvidence(url, token, nonce) {
 }
 
 async function run() {
+  const native = process.argv[2] === "--edgenet-native";
   check(
-    process.argv.length === 3,
-    "Usage: node deploy/capsule-tdx/enroll.mjs /private/build/launch.json",
+    process.argv.length === (native ? 4 : 3),
+    "Usage: node deploy/capsule-tdx/enroll.mjs [--edgenet-native] /private/build/launch.json",
   );
-  const dir = dirname(process.argv[2]);
-  const launch = JSON.parse(await readFile(process.argv[2], "utf8"));
+  const launchPath = process.argv.at(-1);
+  const dir = dirname(launchPath);
+  const launch = JSON.parse(await readFile(launchPath, "utf8"));
   checkLaunch(launch);
   const compose = await readFile(join(dir, "compose.yml"), "utf8");
+  const artifactFile = native ? "./edgenet-candidate.json" : "./artifact-pins.json";
   const artifact = JSON.parse(
-    await readFile(new URL("./artifact-pins.json", import.meta.url), "utf8"),
+    await readFile(new URL(artifactFile, import.meta.url), "utf8"),
   );
   check(
     hex(digest("sha256", compose)) === artifact.composeFileSha256,

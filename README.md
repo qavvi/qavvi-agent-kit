@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.20.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.20.0" />
+  <img src="https://img.shields.io/badge/version-0.21.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.21.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -30,6 +30,8 @@
 On Solana Edgenet, one **ML-DSA-44** signer sent **0.001 test SOL** and paid the **5,000 lamport fee** at slot **555506**. A separate Ed25519 transfer funded the account at slot 555480. Both transactions are available as [signed bytes and RPC records](examples/solana/edgenet-ml-dsa-transfer.json).
 
 Run `npm run capsules:verify-edgenet` after installing dependencies to check both signatures and the recorded balance changes offline. Add `-- --settlement` to query finalized Edgenet records while the test cluster is available. No wallet is required.
+
+Two test accounts also [exchanged test SOL for a test token](docs/edgenet-swap.md) at slot **607920**. Both accounts signed with ML-DSA-44. Check the recorded swap with `npm run capsules:verify-edgenet-swap` or add `-- --settlement` to check Edgenet. Qavvi controlled both sides of this direct exchange.
 
 [Verify the payment](docs/edgenet.md) · [Review in Intel TDX](docs/edgenet-review.md) · [Migrate test SOL](docs/migration.md) · [Inspect typed signers](docs/typed-signers.md)
 
@@ -65,7 +67,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 
 [Check a transaction](https://qavvi.xyz/capsule-check) · [Wallet Standard](docs/capsule-wallet.md) · [Try the browser demo](https://qavvi.xyz/docs?topic=solana) · [Integrate a wallet](docs/solana-capsules.md) · [Run the local example](examples/solana/demo.mjs)
 
-For Edgenet, [build the 0.20.0 SDK from this checkout](docs/edgenet.md#integrate-the-sdk). For the earlier wallet example below, use the [0.16.0 archive checksum](docs/solana-capsules.sha256).
+For Edgenet, [build the 0.21.0 SDK from this checkout](docs/edgenet.md#integrate-the-sdk). For the earlier wallet example below, use the [0.16.0 archive checksum](docs/solana-capsules.sha256).
 
 ```sh
 npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz

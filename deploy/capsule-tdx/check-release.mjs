@@ -10,11 +10,16 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 const dir = fileURLToPath(new URL(".", import.meta.url));
-const release = JSON.parse(await readFile(join(dir, "artifact-pins.json"), "utf8"));
+const native = process.argv[2] === "--edgenet-native";
+assert.equal(process.argv.length, native ? 3 : 2);
+const pins = native ? "edgenet-candidate.json" : "artifact-pins.json";
+const release = JSON.parse(await readFile(join(dir, pins), "utf8"));
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const out = await mkdtemp(join(tmpdir(), "qavvi-release-"));
 try {
-  execFileSync("python3", [join(dir, "build.py"), out], { stdio: "inherit" });
+  const build = [join(dir, "build.py"), out];
+  if (native) build.push("--edgenet-native");
+  execFileSync("python3", build, { stdio: "inherit" });
   const bundle = "qavvi-tdx-worker-" + release.archiveSha256 + ".tgz";
   const bytes = await readFile(join(out, bundle));
   assert.equal(hash(bytes), release.archiveSha256);
@@ -54,6 +59,9 @@ try {
       assert.match(result.stderr, /Capsule guest refused startup/);
     }
   }
+  const factory = native ? "edgenet-native.js" : "solana.js";
+  const launcher = await readFile(join(guest, "cli/capsule-dstack.mjs"), "utf8");
+  assert.ok(launcher.includes(`createSolanaWorker } from "../src/capsules/${factory}"`));
   console.log(
     "Matched release pins, rejected altered worker and refused unconfigured reviews.",
   );

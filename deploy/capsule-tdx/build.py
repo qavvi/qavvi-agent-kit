@@ -60,8 +60,21 @@ def closure(packages):
     return sorted(selected)
 
 
-def files():
+def files(edgenet_native=False):
     data = {name: (ROOT / name).read_bytes() for name in SOURCES}
+    if edgenet_native:
+        for name in ("edgenet.js", "edgenet-native.js", "typed-signers.js"):
+            source = "src/capsules/" + name
+            data[source] = (ROOT / source).read_bytes()
+        # Keep the production guest byte-for-byte reproducible. The candidate
+        # uses identical boot and enrollment gates with a native-only factory.
+        entry = "cli/capsule-dstack.mjs"
+        old = b'import { createSolanaWorker } from "../src/capsules/solana.js";'
+        new = (b'import { createNativeEdgenetWorker as createSolanaWorker } '
+               b'from "../src/capsules/edgenet-native.js";')
+        if data[entry].count(old) != 1:
+            raise ValueError("Review the native guest entrypoint")
+        data[entry] = data[entry].replace(old, new)
     data["package.json"] = b'{"private":true,"type":"module"}\n'
     # A clean install validates the tarball integrity in the release lockfile.
     # Only runtime JS, metadata and attribution for the selected tree ship.
@@ -87,12 +100,12 @@ def files():
     return data
 
 
-def build(destination):
+def build(destination, edgenet_native=False):
     if ROOT in (destination.resolve(), *destination.resolve().parents):
         raise ValueError("Keep the private deployment directory outside the checkout.")
     payload = io.BytesIO()
     with tarfile.open(fileobj=payload, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        for name, content in sorted(files().items()):
+        for name, content in sorted(files(edgenet_native).items()):
             entry = tarfile.TarInfo(name)
             entry.mode = 0o444
             entry.size = len(content)
@@ -118,4 +131,7 @@ def build(destination):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Build directory outside the repository")
-    build(parser.parse_args().output)
+    parser.add_argument("--edgenet-native", action="store_true",
+                        help="Build the separate Edgenet v2 candidate")
+    args = parser.parse_args()
+    build(args.output, args.edgenet_native)
