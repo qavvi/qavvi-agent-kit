@@ -25,6 +25,12 @@
 
 ---
 
+## Qavvi Wallet
+
+[Create a wallet](https://wallet.qavvi.xyz/) · [Verify the live test payment](https://wallet.qavvi.xyz/#explorer/6186a91e0b7999a67d817ffa98890e85d71b6afe996a3ba1b931ffd3645658fa) · [Send test SOL and check the private review](docs/wallet.md)
+
+Send test SOL on Edgenet with a native ML-DSA-44 account. The signing key stays in your browser. The wallet can request a separate hardware review before you sign. The transaction is public.
+
 ## Verify a native post-quantum Solana payment
 
 On Solana Edgenet, one **ML-DSA-44** signer sent **0.001 test SOL** and paid the **5,000 lamport fee** at slot **555506**. A separate Ed25519 transfer funded the account at slot 555480. Both transactions are available as [signed bytes and RPC records](examples/solana/edgenet-ml-dsa-transfer.json).
@@ -67,7 +73,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 
 [Check a transaction](https://qavvi.xyz/capsule-check) · [Wallet Standard](docs/capsule-wallet.md) · [Try the browser demo](https://qavvi.xyz/docs?topic=solana) · [Integrate a wallet](docs/solana-capsules.md) · [Run the local example](examples/solana/demo.mjs)
 
-For Edgenet, [build the 0.21.0 SDK from this checkout](docs/edgenet.md#integrate-the-sdk). For the earlier wallet example below, use the [0.16.0 archive checksum](docs/solana-capsules.sha256).
+For Edgenet, [download the 0.21.0 SDK](https://qavvi.xyz/sdk/qavvi-capsules-0.21.0.tgz) and [check its SHA-256](docs/solana-capsules.sha256), or [build it from this checkout](docs/edgenet.md#integrate-the-sdk). For the earlier wallet example below, use the [0.16.0 archive checksum](docs/solana-capsules.sha256).
 
 ```sh
 npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz
