@@ -20,6 +20,8 @@ Enter a public wallet address in [Explorer](https://wallet.qavvi.xyz/#payment) f
 
 To check the hardware review as well, select **Match an encrypted Capsule review**, choose the saved file and enter its passphrase. The browser opens the file locally and checks the exact signed transaction against the attested review. The public transaction alone cannot show whether a worker reviewed it.
 
+To repeat both checks without using Wallet Explorer, [verify the encrypted review and payment in the Agent Kit](mainnet-payments.md#verify-a-wallet-payment-from-the-terminal).
+
 ## Try Edgenet with test SOL
 
 [Open the Edgenet wallet](https://wallet.qavvi.xyz/#wallet) · [Edgenet Explorer](https://wallet.qavvi.xyz/#explorer) · [Inspect a recorded transfer](https://wallet.qavvi.xyz/#explorer/6186a91e0b7999a67d817ffa98890e85d71b6afe996a3ba1b931ffd3645658fa)

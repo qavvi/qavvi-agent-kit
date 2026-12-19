@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isGpuModel } from "../../review/shared/gpu-models.js";
 
-export const base = "https://chat.qavvi.xyz/api/confidential/v1/";
+export const base = "https://qavvi.xyz/api/confidential/v1/";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const hex = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-zA-Z0-9_-]{8,180}$/;

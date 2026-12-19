@@ -1,6 +1,14 @@
 # Architecture
 
-The Agent Kit runs in your app, on your computer or on a worker you operate. Qavvi hosts the public API, confidential inference relay, sealed gateway, service registry and checkout. [Moss](https://chat.qavvi.xyz/) is one client of these services. Start with [the integration guide](what-is-qavvi.md) to choose a route.
+The Agent Kit runs in your app, on your computer or on a worker you operate. [Qavvi Wallet](wallet.md) uses Capsules to review Solana payments. [Moss](https://qavvi.xyz/chat) uses Qavvi’s AI services. Start with [the integration guide](what-is-qavvi.md) to choose a route.
+
+## Solana Capsules
+
+The [Capsules SDK](solana-capsules.md) encrypts a transaction message and policy for a review worker. The [mainnet SOL integration](mainnet-payments.md) checks the worker’s identity and [Intel TDX evidence](capsule-tdx.md) against the release pins before encryption. The worker reviews the transfer and signs a receipt with ML-DSA-65.
+
+The [wallet adapter](capsule-wallet.md) checks the review against the exact message, policy and fresh challenge. The user approves the payment and the connected wallet signs with Ed25519. Simulation shares the transfer with the RPC provider. Settlement is public.
+
+Your app submits the signed bytes and can [compare the finalized payment](capsule-settlement.md) with the original review. Only a trusted verifier should receive a private review. The public transaction alone cannot establish what the worker reviewed.
 
 ## AI inference
 
@@ -16,12 +24,6 @@ For a desktop client that supports OpenAI Chat Completions, choose a relay and c
 For a hosted integration, [the sealed client](sealed-client.md) encrypts each request to a pinned Qavvi gateway key and checks the gateway’s ML-DSA-65 receipt. The gateway decrypts the request before forwarding it to the provider. A [receipt](sealed-protocol.md) authenticates the gateway’s account of the encrypted exchange. It cannot establish the provider’s identity, hardware or data retention.
 
 The [standard streaming API](https://qavvi.xyz/docs?topic=models) at `https://qavvi.xyz/api/ai/v1` accepts ordinary text requests over HTTPS. Qavvi and the upstream provider can read the text. This API issues no signed inference receipt.
-
-## Solana Capsules
-
-The [Capsules SDK](solana-capsules.md) encrypts a transaction message for a review worker. An app can require [Intel TDX evidence](capsule-tdx.md) in addition to the pinned worker identity. The wallet checks the signed review against the exact message, current accounts, policy and fresh challenge before asking for consent.
-
-The [wallet adapter](capsule-wallet.md) returns signed bytes to your app. The separate [devnet test](capsule-devnet.md) can submit a test transfer with explicit approval and verify finality. The review protects the decision to sign. Solana still uses its native transaction signatures.
 
 ## Agent tools and checkout
 

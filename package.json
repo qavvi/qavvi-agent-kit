@@ -3,7 +3,7 @@
   "version": "0.22.0",
   "license": "MIT",
   "private": true,
-  "description": "Private AI infrastructure for apps and agents. Encrypt inference requests, verify signed replies and review tool calls.",
+  "description": "Qavvi Capsules for Solana. Encrypt transaction reviews with hybrid post-quantum keys, verify hardware and check settlement. Includes confidential AI and agent tools.",
   "type": "module",
   "bin": {
     "qavvi": "bin/qavvi.mjs",

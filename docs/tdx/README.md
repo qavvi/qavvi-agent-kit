@@ -1,9 +1,24 @@
 # Verify a Qavvi Capsule review
 
-Use a trusted checkout of the Agent Kit, Node 24.22.1 or later, and macOS or Linux. From the repository root run
+Use a [trusted checkout of the Agent Kit](../README.md#install-the-agent-kit), Node.js 24.22.1 or later and macOS or Linux. Run these commands from the repository root after installing dependencies.
+
+## Verify a proof from the homepage
+
+Under [Inside a Capsule](https://qavvi.xyz/#capsules), choose **Run a live review** and then **Save proof**. The sample uses example accounts and a fresh mainnet blockhash. No wallet signs and no SOL moves.
+
+Use the worker fingerprint and measurements from this release. Adjust the path if you saved the file outside Downloads.
 
 ```sh
-npm ci --ignore-scripts
+pin=eacac8db5f10a43e95c1f9dd3a399b934e0aa57cfc6ccdbd9877c537599e7bc3
+node cli/verify-solana-capsule.mjs "$HOME/Downloads/qavvi-hardware-proof.json" \
+  --pin "$pin" --tdx "docs/tdx/qavvi-tdx-measurements-$pin.json"
+```
+
+The command checks the worker’s signed receipt and hardware quote locally using current Intel verification data. Look for `verified: true`, `hardwareVerified: true` and scope `signed-evidence-and-tdx`. An expired review can still be checked as a historical record. The public proof grants no signing authority and cannot establish the payment details or settlement. For an actual transfer, [match your private review to the finalized payment](../mainnet-payments.md#verify-a-wallet-payment-from-the-terminal).
+
+## Run a separate devnet probe
+
+```sh
 npm run capsules:probe
 ```
 

@@ -32,6 +32,8 @@ npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
+You can also [run a live review in your browser](https://qavvi.xyz/#capsules) and [verify the downloaded proof in the Agent Kit](docs/tdx/README.md#verify-a-proof-from-the-homepage).
+
 ## How a Capsule protects a SOL payment
 
 ![The app encrypts the transfer locally, the Intel TDX worker reviews it, and the user approves it in their wallet.](assets/capsule-review.svg)
@@ -42,7 +44,7 @@ npx --no-install qavvi-check-payment
 
 Simulation shares the transaction with the RPC provider. Settlement is public. Your app can [match the finalized payment to the review](docs/mainnet-payments.md#4-verify-and-credit-the-order-once).
 
-[Open Qavvi Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Wallet guide](docs/wallet.md) · [How attestation works](docs/capsule-tdx.md#what-the-proof-covers)
+[Open Qavvi Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Verify in the terminal](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) · [Wallet guide](docs/wallet.md) · [How attestation works](docs/capsule-tdx.md#what-the-proof-covers)
 
 ## Verify a native post-quantum payment on Edgenet
 
@@ -68,15 +70,15 @@ A Vector account authorized a Raydium devnet swap with **ML-DSA-44**. An Ed25519
 
 ## Qavvi Capsules for Solana
 
-[Swap test tokens in Moss](https://chat.qavvi.xyz/#swap) or [integrate a verified devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md). The hardware review is encrypted. Simulation sends transaction details to the RPC, and settlement is public.
+[Swap test tokens in Moss](https://qavvi.xyz/chat#swap) or [integrate a verified devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md). The hardware review is encrypted. Simulation sends transaction details to the RPC, and settlement is public.
 
 A wallet can block a payment to a different recipient or a swap with a lower minimum return, even when both versions fit the spending limit. Capsules bind each encrypted review to the exact Solana message. The wallet checks the final bytes, current accounts and consent before signing. The wallet adapter returns signed bytes. Moss can submit a reviewed devnet swap after explicit wallet approval.
 
 Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap.
 
-**Watch a swap privately.** [Open the price watch in Moss](https://chat.qavvi.xyz/#watch) or run `npm run capsules:watch -- WSOL-USDC 500000 1 --seconds 90` from the installed kit. The [CLI](docs/watch-swap.md) uses a test address. It reads public pool reserves, checks your target locally, then requests an encrypted, hardware-verified review on a match. It never connects to a wallet or submits a swap.
+**Watch a swap privately.** [Open the price watch in Moss](https://qavvi.xyz/chat#watch) or run `npm run capsules:watch -- WSOL-USDC 500000 1 --seconds 90` from the installed kit. The [CLI](docs/watch-swap.md) uses a test address. It reads public pool reserves, checks your target locally, then requests an encrypted, hardware-verified review on a match. It never connects to a wallet or submits a swap.
 
-**Try a hardware review.** [Open Moss](https://chat.qavvi.xyz/#transaction) or run `npm run capsules:probe` from an installed checkout. The [probe](examples/solana/hardware.mjs) verifies a fresh Intel quote against the key and measurements shipped here. It changes the amount by one lamport to test the signed review. No wallet or funds required. [Inspect the release and devnet test](docs/tdx/README.md).
+**Try a hardware review.** [Open Moss](https://qavvi.xyz/chat#transaction) or run `npm run capsules:probe` from an installed checkout. The [probe](examples/solana/hardware.mjs) verifies a fresh Intel quote against the key and measurements shipped here. It changes the amount by one lamport to test the signed review. No wallet or funds required. [Inspect the release and devnet test](docs/tdx/README.md).
 
 [Deploy a wallet-policy TDX worker](docs/capsule-dstack-enrollment.md) to check different policies without sharing transaction details with the relay. The app verifies a fresh Intel quote against the approved release and pinned worker key before sending the encrypted message and limits. A failed check stops the review. Broadcast transactions remain public.
 
@@ -168,7 +170,7 @@ Choose a preset in [Agent Studio](https://qavvi.xyz/studio) or create your own. 
 
 ## Verify a confidential GPU reply
 
-[Open confidential chat](https://chat.qavvi.xyz/?route=confidential) or run a [shared task](https://qavvi.xyz/tasks) on a confidential GPU. Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.
+[Open confidential chat](https://qavvi.xyz/chat?route=confidential) or run a [shared task](https://qavvi.xyz/tasks) on a confidential GPU. Download the GPU receipt from the answer. From a trusted checkout with Node.js 24.22.1 or later, run the verifier.
 
 ```sh
 npm ci --ignore-scripts

@@ -22,6 +22,8 @@ import {
   reviewSolanaTransaction,
 } from "qavvi-agent-kit/solana";
 import { createSolanaReview } from "../src/capsules/review.js";
+import { encryptSolanaReview } from "../src/capsules/archive.js";
+import { mainnetGenesis } from "../src/capsules/devnet-rpc.js";
 
 const cli = fileURLToPath(
   new URL("../cli/verify-solana-capsule.mjs", import.meta.url),
@@ -31,7 +33,7 @@ const address = () => bs58.encode(randomBytes(32));
 
 async function setup(
   t,
-  { expired = false, hardware = false, devnet = false } = {},
+  { expired = false, hardware = false, devnet = false, mainnet = false } = {},
 ) {
   if (expired) {
     const past = Date.now() - 1_000_000;
@@ -43,12 +45,14 @@ async function setup(
     writeFile(join(dir, name), data, { mode: 0o600 });
   const secret = randomBytes(32);
   const policy = {
-    genesisHash: devnet
-      ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
-      : address(),
+    genesisHash: mainnet
+      ? mainnetGenesis
+      : devnet
+        ? "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+        : address(),
     sender: bs58.encode(ed25519.getPublicKey(secret)),
-    recipient: address(),
-    maxLamports: "900000000",
+    recipient: bs58.encode(ed25519.getPublicKey(randomBytes(32))),
+    maxLamports: mainnet ? "815732649" : "900000000",
   };
   const transfer = {
     sender: policy.sender,
@@ -60,7 +64,7 @@ async function setup(
   const message = createTransferMessage(transfer);
   const worker = await createSolanaWorker({
     seed: randomBytes(32),
-    policy,
+    ...(mainnet ? { walletPolicy: true } : { policy }),
     ...(hardware ? { attest: () => Uint8Array.of(1) } : {}),
   });
   t.after(() => worker.close());
@@ -74,6 +78,7 @@ async function setup(
   };
   const disclosure = await reviewSolanaTransaction({
     ...context,
+    walletPolicy: mainnet,
     transport: worker,
   });
   const review = await createSolanaReview({ ...context, ...disclosure });
@@ -349,4 +354,112 @@ test("explicit devnet lookup authenticates first, redacts output and separates u
   );
   record.meta.postBalances[1]--;
   rejected(await lookup(record), /settlement verification failed/);
+});
+
+test("Wallet payment lookup requires an encrypted archive, fixed trust and finalized mainnet bytes", async (t) => {
+  const { dir, run, save, review, message, workerPin, wire } = await setup(t, {
+    mainnet: true,
+    hardware: true,
+  });
+  const signed = wire(message);
+  const signature = bs58.encode(signed.subarray(1, 65));
+  const passphrase = hex();
+  const archive = await encryptSolanaReview({
+    review,
+    workerPin,
+    verifyHardware: () => true,
+    passphrase,
+  });
+  await save("locked.json", JSON.stringify(archive));
+  await save("pw", passphrase);
+  const args = ["--mainnet-payment", signature, "--passphrase-file", "pw"];
+  rejected(run("review.json", ...args), /only for/);
+  rejected(run("locked.json", "--mainnet-payment", signature), /Usage/);
+  rejected(run("locked.json", ...args, "--pin", workerPin), /Usage/);
+  rejected(run("locked.json", ...args, "--tdx", "measurements"), /Usage/);
+  rejected(
+    run("locked.json", ...args, "--devnet-settlement", signature),
+    /Usage/,
+  );
+  // The real SDK rejects our local worker even though the archive is valid.
+  rejected(run("locked.json", ...args), /Cannot open/);
+
+  const record = {
+    slot: 919,
+    version: 0,
+    transaction: [signed.toString("base64"), "base64"],
+    meta: {
+      err: null,
+      fee: 5000,
+      preBalances: [1000000000, 0, 1],
+      postBalances: [184262351, 815732649, 1],
+    },
+  };
+  // Supply local TDX evidence and an in-memory RPC only in this test process.
+  const trustURL =
+    "data:text/javascript," +
+    encodeURIComponent(
+      `export function paymentTrust() { return { workerPin: "${workerPin}", verifyHardware: () => true } }`,
+    );
+  async function lookup(value, sig = signature) {
+    await save(
+      "test-rpc.mjs",
+      `
+      import { registerHooks } from 'node:module';
+      registerHooks({resolve(name, context, next) {
+        if (name === "../src/capsules/payment-trust.js")
+          return { shortCircuit: true, url: ${JSON.stringify(trustURL)} };
+        return next(name, context);
+      }});
+      globalThis.fetch = async (url, options) => {
+        const { id, method, params } = JSON.parse(options.body);
+        if (url !== "https://api.mainnet.solana.com" ||
+            !["getGenesisHash", "getTransaction"].includes(method) ||
+            "${sig}" !== "${signature}") process.exit(91);
+        if (method === "getTransaction" &&
+           (params[0] !== "${signature}" || params[1].commitment !== "finalized"))
+          process.exit(92);
+        return Response.json({ jsonrpc: "2.0", id,
+          result: method === "getGenesisHash" ? "${mainnetGenesis}" : ${JSON.stringify(value)} });
+      };
+    `,
+    );
+    return spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "./test-rpc.mjs",
+        cli,
+        "locked.json",
+        "--mainnet-payment",
+        sig,
+        "--passphrase-file",
+        "pw",
+      ],
+      { cwd: dir, encoding: "utf8" },
+    );
+  }
+  const pass = await lookup(record);
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.equal(pass.stderr, "");
+  assert.deepEqual(JSON.parse(pass.stdout), {
+    verified: true,
+    scope: "mainnet-payment",
+    kind: "sol-transfer",
+    slot: 919,
+    feeLamports: 5000,
+    hardwareVerified: true,
+    authorizesSigning: false,
+  });
+  const pending = await lookup(null);
+  assert.equal(pending.status, 2);
+  assert.match(pending.stderr, /QAVVI_NOT_FINALIZED/);
+  rejected(
+    await lookup(record, bs58.encode(randomBytes(64))),
+    /settlement verification failed/,
+  );
+  record.meta.postBalances[1]--;
+  rejected(await lookup(record), /settlement verification failed/);
+  await save("pw", hex());
+  rejected(await lookup(record), /Cannot open/);
 });

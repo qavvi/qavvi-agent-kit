@@ -1,16 +1,27 @@
 # Qavvi Agent Kit
 
-> Private inference for local apps and agents, signed receipts, and MCP tools for discovery, quotes and service calls.
+> Qavvi Capsules provide post-quantum infrastructure for Solana. The SDK encrypts a payment for review inside verified hardware. The wallet checks the signed review against the exact transaction before asking the user to sign.
 
+## Qavvi Capsules
+
+- [Mainnet SOL integration](docs/mainnet-payments.md). Run `npm run capsules:payment` from the [installed kit](docs/README.md#install-the-agent-kit) to verify a real Intel TDX review with example accounts. This check never signs or sends SOL.
+- [Qavvi Wallet](docs/wallet.md). The hardware worker signs the review with ML-DSA-65. Your connected wallet authorizes the public mainnet payment with Ed25519. Fee checks and simulation share payment details with the RPC provider.
+- [Verify a Wallet payment](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal). Check an encrypted review against a finalized SOL transfer. Keep the archive and passphrase private.
+- [Edgenet transfer](docs/edgenet.md). Verify an example in which an ML-DSA-44 account signed the payment and paid the fee on a test network.
+- [Qavvi Capsules for Solana](docs/solana-capsules.md). Check encrypted reviews of native SOL, classic SPL transfers and direct Raydium CPMM swaps before signing. [Require hardware evidence](docs/capsule-tdx.md) with a self-hosted Intel TDX worker. Try the [transfer demo](https://qavvi.xyz/docs?topic=solana) or run `npm run capsules:demo`.
 - [Hardware-only Solana devnet test](docs/capsule-devnet.md). [Deploy a worker](docs/capsule-tdx-worker.md), probe its measurements and verify a finalized transfer.
-- [Direct confidential Node client](docs/confidential-client.md). Verify a pinned model deployment and send encrypted text directly from an app. Includes typed GPU receipts.
 - [Hosted Solana review](docs/solana-capsules.md#hosted-review). Encrypt one transaction and its policy to a pinned software reviewer, then independently compare the final wallet message. This route does not provide hardware attestation.
 - [Capsule Check](https://qavvi.xyz/capsule-check). Compare an archived [private review](docs/capsule-check.md) with a Solana message or transaction. [Wallet Standard adapter](docs/capsule-wallet.md).
-- [Qavvi Capsules for Solana](docs/solana-capsules.md). Check encrypted reviews of native SOL, classic SPL transfers and direct Raydium CPMM swaps before signing. [Require hardware evidence](docs/capsule-tdx.md) with a self-hosted Intel TDX worker. Try the [transfer demo](https://qavvi.xyz/docs?topic=solana) or run `npm run capsules:demo`.
+
+## Confidential AI
+
+- [Direct confidential Node client](docs/confidential-client.md). Verify a pinned model deployment and send encrypted text directly from an app. Includes typed GPU receipts.
 - [Confidential GPU relay](docs/private-relay.md). Verify hardware before use. Configure a single allowed model with `npm run private:serve -- --model Qwen/Qwen3.8-27B --limit 10`. Attempts are per process. This route uses conventional encryption.
 - [Paired worker](docs/private-worker.md). Use hybrid post-quantum encryption to a machine you control. Compare the worker fingerprint independently.
 - [GPU receipt verification](docs/gpu-receipts.md)
 - [Model routes, request limits and examples](https://qavvi.xyz/llms.txt)
+
+## Agent tools and reference
 
 - [Setup](docs/client-setup/README.md)
 - [Tools](docs/mcp-tools-reference.md)

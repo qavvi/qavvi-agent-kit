@@ -404,7 +404,9 @@ test("Plaintext requests, wrong origins, missing or misbound receipt tokens and 
   const { wire } = privateTransport(model, AbortSignal.timeout(5000), () =>
     assert.fail(),
   );
+  assert.equal(base, "https://qavvi.xyz/api/confidential/v1/");
   await assert.rejects(wire("https://example.test/chat/completions", init));
+  await assert.rejects(wire("https://chat.qavvi.xyz/api/confidential/v1/chat/completions", init));
   await assert.rejects(
     wire(completion, { ...init, body: JSON.stringify(prompt) }),
   );

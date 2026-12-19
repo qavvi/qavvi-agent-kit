@@ -638,5 +638,5 @@ test("direct Node chat verifies each reply and withholds text on a mismatched re
   assert.equal(client.remaining, 0);
   assert.deepEqual(seen, [id, id, id]);
   assert.equal(submitted.length, 2);
-  assert.deepEqual(requests, Array(2).fill("https://chat.qavvi.xyz/api/confidential/v1/status?model=" + encodeURIComponent(id)));
+  assert.deepEqual(requests, Array(2).fill("https://qavvi.xyz/api/confidential/v1/status?model=" + encodeURIComponent(id)));
 });

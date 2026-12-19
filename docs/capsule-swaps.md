@@ -6,7 +6,7 @@ Use `@qavvi/capsules` version 0.16.0 or the matching checkout of the Agent Kit. 
 
 ## Test it in Moss
 
-[Open the devnet swap](https://chat.qavvi.xyz/#swap) or type `/swap 0.0005 WSOL for USDC` in Moss. Preview a price without a wallet. The SDK uses `getDevnetPoolQuote` for this step. The MCP tool `quote_devnet_swap` requires explicit consent to read the public devnet pool. Neither creates a transaction.
+[Open the devnet swap](https://qavvi.xyz/chat#swap) or type `/swap 0.0005 WSOL for USDC` in Moss. Preview a price without a wallet. The SDK uses `getDevnetPoolQuote` for this step. The MCP tool `quote_devnet_swap` requires explicit consent to read the public devnet pool. Neither creates a transaction.
 
 With a devnet wallet connected, save the encrypted Capsule review before signing. To check a completed swap later, open **Verify a saved swap** with the wallet disconnected. Select the encrypted review and enter its passphrase and the public transaction signature. The browser verifies the proof and compares it with finalized devnet records.
 

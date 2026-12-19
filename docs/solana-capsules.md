@@ -31,7 +31,7 @@ Use an unsigned v0 message, independently trusted checkout terms and a fresh 32-
 
 **Post-quantum swap authorization on devnet.** [Verify the ML-DSA-44 swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/pq-swaps.md) with `npx --no-install qavvi-verify-pq-swap --settlement`. This separate SDK path uses a Vector account, a standard Ed25519 fee payer and a Solana v1 envelope. The direct wallet path below uses legacy or v0 messages.
 
-[Swap test tokens in Moss](https://chat.qavvi.xyz/#swap) or [integrate a verified devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md). The hardware review is encrypted. Simulation sends transaction details to the RPC, and settlement is public.
+[Swap test tokens in Moss](https://qavvi.xyz/chat#swap) or [integrate a verified devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md). The hardware review is encrypted. Simulation sends transaction details to the RPC, and settlement is public.
 
 Check that the transaction reaching a wallet matches the message your worker reviewed. The wallet verifies the worker signature, checks every message byte, asks for consent and consumes one challenge. The wallet adapter returns signed bytes to your app. The adapter does not broadcast. Moss can submit a reviewed devnet swap after explicit wallet approval.
 

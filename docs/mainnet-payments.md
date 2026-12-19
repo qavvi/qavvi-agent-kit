@@ -17,6 +17,23 @@ This requests a real hardware review using synthetic accounts and a current main
 
 In the full Agent Kit checkout, run `npm run capsules:payment` and use `qavvi-agent-kit/solana` and `qavvi-agent-kit/solana/payment` for the imports below.
 
+## Verify a Wallet payment from the terminal
+
+You can independently check a completed [Qavvi Wallet payment](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/wallet.md#send-sol-on-mainnet). Save its public transaction signature from your wallet and choose **Save an encrypted copy** on the payment screen. Keep the encrypted review and passphrase private. You can also [check the payment in Wallet Explorer](https://wallet.qavvi.xyz/#payment).
+
+Use a current [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#install-the-agent-kit) with its dependencies installed. The standalone 0.22.0 archive predates this command. Use a password manager to create a temporary one-line UTF-8 passphrase file owned by you with permissions `0600` or `0400`. Set `SECRET_FILE` to its path and `SIGNATURE` to the public transaction signature. Never put the passphrase itself in a command or environment variable.
+
+```sh
+node cli/verify-solana-capsule.mjs "$HOME/Downloads/qavvi-review.encrypted.json" \
+  --mainnet-payment "$SIGNATURE" --passphrase-file "$SECRET_FILE"
+```
+
+The verifier opens the archive locally, checks Intel TDX evidence against the release pins and verifies the ML-DSA-65 review. It checks the Ed25519 wallet signature over the same v0 SOL transfer and compares the complete signed bytes, the 5,000 lamport fee and balance changes with the [finalized Solana record](https://solana.com/docs/rpc/http/gettransaction). It requests public Intel verification data from Qavvi and sends the public signature to Solana mainnet RPC. Neither receives the archive or passphrase.
+
+Exit code `0` means the payment matched. The JSON summary includes the slot, fee and hardware verification result. It omits the signature, addresses, amount and review. Exit code `2` means the RPC found no finalized record. Repeat only this read-only check later. Code `1` means verification failed. Remove the temporary passphrase file after use.
+
+The summary alone cannot prove a match to someone else. Each verifier needs the original evidence. This check establishes a historical match and relies on RPC for finality and balances. It cannot prove when a review took place relative to signing or which order the payment covered. Merchants should use the independent checkout terms and challenge below.
+
 ## 1. Issue a unique checkout on your server
 
 Use the selected payer, your order’s recipient and amount, and a fresh mainnet blockhash. Express amounts and fee limits as positive decimal strings in lamports.

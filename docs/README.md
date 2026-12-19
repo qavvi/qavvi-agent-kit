@@ -17,6 +17,7 @@ Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana
 ## Solana payments
 
 - [Send real SOL with a connected wallet and check settlement](wallet.md#send-sol-on-mainnet)
+- [Match a saved Wallet review to a finalized payment from the terminal](mainnet-payments.md#verify-a-wallet-payment-from-the-terminal)
 - [Integrate a hardware review, wallet approval and server-side payment claim](mainnet-payments.md)
 - [Run the SQLite checkout example](../examples/solana/payment-checkout.mjs)
 - [Create an Edgenet wallet and send test SOL with ML-DSA-44](wallet.md#try-edgenet-with-test-sol)

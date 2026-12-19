@@ -7,18 +7,24 @@ import {
   decryptSolanaReview,
   encryptSolanaReview,
 } from "../src/capsules/archive.js";
-import { verifyDevnetSettlement } from "../src/capsules/settlement.js";
+import {
+  verifyDevnetSettlement,
+  verifyMainnetSettlement,
+} from "../src/capsules/settlement.js";
 const actions = [
   "--message",
   "--transaction",
   "--encrypt-to",
   "--devnet-settlement",
+  "--mainnet-payment",
 ];
 const usage = [
   "Usage: qavvi-verify-capsule capsule.json --pin <trusted-worker-fingerprint> [--tdx trusted-measurements.json]",
   "       qavvi-verify-capsule private-review.json --pin <trusted-worker-fingerprint> (--message message.bin | --transaction transaction.bin) [--tdx trusted-measurements.json] [--passphrase-file secret]",
   "       qavvi-verify-capsule review.json --pin <pin> --encrypt-to locked.json --passphrase-file secret [--tdx measurements.json]",
   "       qavvi-verify-capsule review.json --pin <pin> --devnet-settlement <signature> [--passphrase-file secret] [--tdx measurements.json]",
+  "       qavvi-verify-capsule encrypted.json --mainnet-payment <signature> --passphrase-file secret",
+  "--mainnet-payment uses release pins, public Intel verification data and the public Solana mainnet RPC.",
   "--devnet-settlement shares the public transaction ID with Solana devnet RPC.",
   "--tdx fetches Intel verification data. Software review comparisons run offline.",
 ].join("\n");
@@ -38,10 +44,13 @@ function options([path, ...args]) {
     flags.set(flag, value);
   }
   const workerPin = flags.get("--pin");
+  const mainnet = flags.has("--mainnet-payment");
   if (
     !path ||
     path.startsWith("--") ||
-    !/^[0-9a-f]{64}$/.test(workerPin) ||
+    (mainnet
+      ? flags.size !== 2 || !flags.has("--passphrase-file")
+      : !/^[0-9a-f]{64}$/.test(workerPin)) ||
     actions.filter((name) => flags.has(name)).length > 1 ||
     (flags.has("--encrypt-to") && !flags.has("--passphrase-file"))
   )
@@ -52,10 +61,35 @@ function options([path, ...args]) {
     tdx: flags.get("--tdx"),
     passFile: flags.get("--passphrase-file"),
     destination: flags.get("--encrypt-to"),
-    signature: flags.get("--devnet-settlement"),
+    mainnet,
+    signature:
+      flags.get("--devnet-settlement") ?? flags.get("--mainnet-payment"),
     candidatePath: flags.get("--message") ?? flags.get("--transaction"),
     format: flags.has("--message") ? "message" : "transaction",
   };
+}
+
+// An archive can demonstrate a historical match, never authorize a payment
+// or establish that the sender satisfied a particular merchant order.
+async function verifyWalletPayment(review, expectedSignature, trust) {
+  const { paymentTerms } = await import("../src/capsules/payment-terms.js");
+  const { sender, recipient, maxLamports } = review.policy;
+  paymentTerms(
+    Uint8Array.from(atob(review.message), (c) => c.charCodeAt(0)),
+    review.challenge,
+    sender,
+    recipient,
+    maxLamports,
+  );
+  const result = await verifyMainnetSettlement({
+    review,
+    ...trust,
+    expectedSignature,
+    maxFeeLamports: "5000",
+  });
+  if (result.kind !== "sol-transfer" || result.fee !== 5000)
+    throw Error("Unexpected Wallet payment.");
+  return result;
 }
 
 async function main() {
@@ -68,6 +102,7 @@ async function main() {
     passFile,
     destination,
     signature,
+    mainnet,
   } = options(process.argv.slice(2));
   let input = await readJson(path, true);
   const locked = input?.version === encryptedReviewVersion;
@@ -94,7 +129,9 @@ async function main() {
     const measurements = await readJson(tdx);
     verifyHardware = createTdxVerifier({ measurements });
   }
-  const trust = { workerPin, verifyHardware };
+  const trust = mainnet
+    ? (await import("../src/capsules/payment-trust.js")).paymentTrust()
+    : { workerPin, verifyHardware };
   if (passFile) {
     const passphrase = await readPassphrase(passFile);
     if (destination) {
@@ -131,25 +168,25 @@ async function main() {
     input = await decryptSolanaReview({ archive: input, ...trust, passphrase });
   }
   if (signature) {
-    const result = await verifyDevnetSettlement({
-      review: input,
-      ...trust,
-      signature,
-    }).catch((error) => {
+    const network = mainnet ? "mainnet" : "devnet";
+    const lookup = mainnet
+      ? verifyWalletPayment(input, signature, trust)
+      : verifyDevnetSettlement({ review: input, ...trust, signature });
+    const result = await lookup.catch((error) => {
       if (error.code === "QAVVI_NOT_FINALIZED") {
         process.exitCode = 2;
         throw Error(
-          "QAVVI_NOT_FINALIZED: No finalized transaction found on devnet.",
+          `QAVVI_NOT_FINALIZED: No finalized transaction found on ${network}.`,
         );
       }
       throw Error(
-        "Devnet settlement verification failed. Check the signed review, wallet signature and RPC record.",
+        `${mainnet ? "Mainnet" : "Devnet"} settlement verification failed. Check the signed review, wallet signature and RPC record.`,
       );
     });
     console.log(
       JSON.stringify({
         verified: true,
-        scope: "devnet-settlement",
+        scope: mainnet ? "mainnet-payment" : "devnet-settlement",
         kind: result.kind,
         slot: result.slot,
         feeLamports: result.fee,
