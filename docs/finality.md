@@ -4,12 +4,14 @@ Capsules can answer one question offline. Given a particular Solana block, authe
 
 This implementation targets [draft revision 2d40958](https://github.com/solana-foundation/solana-improvement-documents/blob/2d40958ce17c733d52a230d374ba1961734c3844/proposals/0772-post-quantum-consensus-safety.md). The included votes are synthetic. The SDK makes no network activation claim. Existing payment checks still use RPC settlement data. A successful block check alone cannot justify crediting a payment.
 
+For an exact payment, [check transaction inclusion and SOL settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality-settlement.md) with additional shred and execution evidence. The block-only results below remain unchanged.
+
 ## Run the demo
 
 Use Node.js 22.13 or later. Install once, then run the verifier offline.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.26.0.tgz
 npx --no-install qavvi-verify-finality --demo
 ```
 

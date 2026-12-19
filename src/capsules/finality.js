@@ -21,3 +21,12 @@ export { createFinalityObserver } from "./finality-observer.js";
 export { encodeFinalityFrame, readFinalityFrames } from "./finality-capture.js";
 
 export { fetchVerifiedFinality } from "./finality-client.js";
+
+export { verifyTransactionInclusion } from "./finality-inclusion.js";
+export { createTransactionInclusion } from "./finality-builder.js";
+export {
+  verifyFinalizedTransaction,
+  verifyFinalizedTransfer,
+  issueFinalityReceipt,
+  verifySettlementArchive,
+} from "./finality-transaction.js";

@@ -1,0 +1,10 @@
+{
+  "genesisHash": "4GDHbqPDWb4fKX3cf3wrvH6ssRjDThJHRL1N6hbQrDBF",
+  "shredVersion": 4242,
+  "activationEpoch": "12",
+  "activationSlot": "1200",
+  "epochDigests": [
+    "56cf8d6413762e50457794d4b33361f8c60c4385ba91101a981bb11d2ba25a8e",
+    "f8931664c35070c40650b3e2e053387bee1c9366dcd2829232e1f48c6d64a1ec"
+  ]
+}

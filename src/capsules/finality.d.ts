@@ -171,3 +171,6 @@ export function createFinalityObserver(
 ): FinalityObserver;
 
 export * from "./finality-client.js";
+export * from "./finality-inclusion.js";
+export * from "./finality-builder.js";
+export * from "./finality-transaction.js";

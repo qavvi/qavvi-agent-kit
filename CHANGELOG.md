@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.0
+
+- [Verify transaction inclusion and SOL settlement](docs/finality-settlement.md) against SIMD-0772 draft votes and Agave double Merkle block IDs. Build portable proofs from ordered data shreds.
+- Check the exact signed transaction, replay location, expected recipient, amount, fees and balance changes. Supply trusted local execution or a separately pinned ML-DSA-44 replay receipt. Optionally check the original private Capsule review.
+- Run `qavvi-verify-settlement --demo` for a synthetic block with a recorded LiteSVM transfer. Add `--replay` with the optional local VM installed to independently execute the transfer. Existing mainnet checks are unchanged.
+
 ## 0.25.0
 
 - [Serve draft block proofs locally](docs/finality.md#run-a-local-proof-service). The Node service saves each accepted vote in SQLite before publishing its tally. It rechecks the entire journal on restart and stops on conflicting quorums.

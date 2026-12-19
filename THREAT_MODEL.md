@@ -32,6 +32,12 @@ On `qavvi-zdr`, the Qavvi worker, gateway and selected provider process the subm
 
 The NEAR AI client checks reviewed GLM and Qwen deployments. Its trust depends on the SDK, hardware vendors, original measurements, allowed software and model worker. Pinning cannot detect software defects already present at first observation. Traffic metadata remains observable. This path uses classical cryptography. Live verification contacts evidence services. Offline checks alone cannot establish current hardware status.
 
+## SOL transaction inclusion and execution
+
+The [settlement verifier](docs/finality-settlement.md) checks bytes in a committed batch. Failed or discarded payments can still appear there. Authenticate network activation, block targets, exact signed bytes and order terms independently. A transaction ID alone cannot prove the recipient was credited.
+
+Execution requires your own trusted validator replay or an independently pinned replay operator. A compromised operator can sign false balances. A receipt authenticates its statement, and the block vote does not authenticate execution metadata. Treat the replay key as a separate authority. Reject discarded paths, enforce expiry and atomically prevent duplicate credit. The optional worker attestation covers review only. Keep private openings and operator keys out of proof archives.
+
 ## SIMD-0772 draft block verification
 
 The [finality verifier](docs/finality.md) treats datagrams and proof bundles as untrusted. Its caller must independently authenticate voting activation, cluster identity, each complete admitted stake and key record, and the target block. An attacker who supplies these trust inputs can construct a consistent fictional history. Ancestry also requires an authenticated replay source for every parent link. Apply rate limits to live traffic and bound concurrent collectors. Missing epochs suspend subsequent reports. Conflicting direct proofs at one slot halt the verifier.

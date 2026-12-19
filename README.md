@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.25.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.25.0" />
+  <img src="https://img.shields.io/badge/version-0.26.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.26.0" />
   <a href="docs/sealed-protocol.md"><img src="https://img.shields.io/badge/Encryption-ML--KEM--768_%2B_X25519-d9ff80?style=flat-square&amp;labelColor=243321" alt="Encryption key exchange with ML-KEM-768 and X25519" /></a>
   <a href="docs/mainnet-payments.md"><img src="https://img.shields.io/badge/Review-ML--DSA--65-d9ff80?style=flat-square&amp;labelColor=243321" alt="Review signatures with ML-DSA-65" /></a>
   <a href="docs/capsule-tdx.md"><img src="https://img.shields.io/badge/Hardware-Intel_TDX-d9ff80?style=flat-square&amp;labelColor=243321" alt="Intel TDX hardware attestation" /></a>
@@ -28,7 +28,7 @@
 Run a hardware review of an unsigned SOL transfer with example accounts and a fresh mainnet blockhash. Use Node.js 24.22.1 or later in a new project. No wallet or funds required.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.26.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -45,6 +45,14 @@ You can also [run a live review in your browser](https://qavvi.xyz/#capsules) an
 Simulation shares the transaction with the RPC provider. Settlement is public. Your app can [match the finalized payment to the review](docs/mainnet-payments.md#4-verify-and-credit-the-order-once).
 
 [Open Qavvi Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Verify in the terminal](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) · [Wallet guide](docs/wallet.md) · [How attestation works](docs/capsule-tdx.md#what-the-proof-covers)
+
+## Verify a transfer inside a block
+
+```sh
+npx --no-install qavvi-verify-settlement --demo
+```
+
+[Follow a 0.01 SOL transfer from block votes to account balances](docs/finality-settlement.md). Capsules checks the exact signed transaction against the block ID and verifies the fee and recipient credit against a separately signed replay record. The demo uses synthetic validator votes and a local LiteSVM transfer. You can run the transfer again with the optional VM. Live deployment requires authenticated network records and replay evidence.
 
 ## Check post-quantum block finality
 
@@ -105,7 +113,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 [Check the SDK archive checksum](docs/solana-capsules.sha256) or [build it from this checkout](docs/edgenet.md#integrate-the-sdk).
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.26.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 
