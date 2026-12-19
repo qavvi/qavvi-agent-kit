@@ -1,0 +1,65 @@
+export interface SignerBudget {
+  readonly messageBytes: number;
+  readonly mlDsa44: number;
+  readonly ed25519: number;
+  readonly signerBytes: number;
+  readonly wireBytes: number;
+  readonly limitBytes: number;
+  readonly remainingBytes: number;
+  readonly fitsSizeLimit: boolean;
+}
+/** Arithmetic v2 size estimate only. No message construction or chain validation. */
+export function planSignerBudget(input: {
+  messageBytes: number; mlDsa44: number; ed25519?: number;
+}): SignerBudget;
+/** Checks v2 signatures locally, without contacting a network or validating instruction intent. */
+export function inspectSignerBudget(wire: Uint8Array): {
+  readonly current: SignerBudget;
+  readonly signaturesVerified: true;
+  readonly feePayerScheme: "ML-DSA-44" | "Ed25519";
+  readonly allMlDsa44AtSameMessageSize: SignerBudget;
+};
+export type BenchmarkScheme = "mlDsa44" | "ed25519";
+export type BenchmarkStage = "processed" | "confirmed" | "finalized";
+export type BenchmarkMetric = "signMs" | "verifyMs" | "acceptMs" | "processedMs" |
+  "confirmedMs" | "finalizedMs" | "wireBytes" | "base64Bytes" | "messageBytes" |
+  "signatureBytes" | "feeLamports" | "computeUnitsConsumed";
+export type BenchmarkAttempt = Record<BenchmarkMetric, number | null> & {
+  pair: number; order: number; scheme: BenchmarkScheme; sender: string;
+  recipient: string; lamports: number; transactionId: string | null; wireBase64: string | null;
+  observations: {ms: number; status: BenchmarkStage | null; slot: number | null}[];
+  sentAt: string | null; slot: number | null; status: "finalized" | "failed";
+  error: string | null; record: unknown; firstStatus: BenchmarkStage | null;
+};
+export interface BenchmarkRun {
+  schema: "qavvi.edgenet.benchmark.v1"; network: "edgenet"; genesisHash: string;
+  rpc: "https://edgenet.solana.com"; startedAt: string; finishedAt: string;
+  pairs: number; lamports: number; pollMs: number; timeoutMs: number;
+  minSpacingMs: number; warmupIterations: number; error: string | null;
+  rpcVersion: {"solana-core": string; "feature-set": number} | null;
+  node: string; platform: string; arch: string; senders: Record<BenchmarkScheme, string>;
+  recipient: string; funding: unknown; attempts: BenchmarkAttempt[];
+}
+export type BenchmarkMeasures = Record<BenchmarkMetric, {
+  n: number; median: number | null; p95: number | null; min: number | null; max: number | null;
+}>;
+export type BenchmarkSummary = Record<BenchmarkScheme, BenchmarkMeasures & {
+  attempts: number; finalized: number; failed: number; missing: number;
+  firstStatus: Record<BenchmarkStage, number>;
+}> & {
+  pairs: number; completePairs: number; incompletePairs: number;
+  delta: BenchmarkMeasures; deltaEdFirst: BenchmarkMeasures; deltaMlFirst: BenchmarkMeasures;
+};
+/** Checks the measurement schema. Use verifyBenchmark for signed evidence. */
+export function validateBenchmark(run: unknown): BenchmarkRun;
+export function summarizeBenchmark(run: unknown): BenchmarkSummary;
+/** Checks finalized transfers in the supplied archive. RPC mode reads only the pinned cluster. */
+export function verifyBenchmark(run: unknown, options?: {
+  rpc?: boolean; onProgress?: (verified: number, total: number) => void;
+}): Promise<{
+  verification: "offline-snapshot" | "finalized-rpc";
+  network: "edgenet"; genesisHash: string;
+  verifiedTransfers: number; rpcFinalizedTransfers: number; failedAttempts: number;
+  verifiedFundingTransfer: true; rpcFinalizedFundingTransfer: boolean;
+  summary: BenchmarkSummary; limits: string[];
+}>;

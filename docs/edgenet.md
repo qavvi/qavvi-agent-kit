@@ -48,7 +48,7 @@ An operator holding the original opening can run `node examples/solana/verify-ed
 
 ## Integrate the SDK
 
-Build the standalone package from this checkout with `npm run capsules:pack`. Install the resulting `qavvi-capsules-0.26.0.tgz` in your app. Its read-only command is `npx --no-install qavvi-verify-edgenet`. The disposable signing pilot is excluded from this package.
+Build the standalone package from this checkout with `npm run capsules:pack`. Install the resulting `qavvi-capsules-0.27.0.tgz` in your app. Its read-only command is `npx --no-install qavvi-verify-edgenet`. The disposable signing pilot is excluded from this package.
 
 ```js
 import { inspectEdgenetTransfer } from "@qavvi/capsules/edgenet";

@@ -1,0 +1,312 @@
+// Read-only verification shared by the browser and CLI. A signature covers
+// the message. Slots, fees, balances and local timings have separate sources.
+import { ed25519 } from "@noble/curves/ed25519.js";
+import bs58 from "bs58";
+import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
+import {
+  edgenetFee,
+  edgenetGenesis,
+  inspectEdgenetTransfer,
+} from "../../src/capsules/edgenet.js";
+import { createTransferMessage } from "../../src/capsules/transfer.js";
+import { fields } from "../../src/capsules/wire.js";
+import { summarizeBenchmark, validateBenchmark } from "./benchmark-stats.mjs";
+
+function check(ok, reason) {
+  if (!ok) throw Error(reason);
+}
+
+function verifyWire({
+  scheme,
+  wireBase64,
+  sender,
+  recipient,
+  lamports,
+  transactionId,
+}) {
+  const native = scheme === "mlDsa44";
+  const size = native ? 3898 : 215;
+  check(
+    typeof wireBase64 === "string" &&
+      wireBase64.length === 4 * Math.ceil(size / 3),
+    "Unexpected transfer size.",
+  );
+  const raw = atob(wireBase64);
+  check(
+    raw.length === size && btoa(raw) === wireBase64,
+    "Invalid transfer encoding.",
+  );
+  const wire = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  if (native) {
+    // Canonical typed payer, address context, signature, exact instruction,
+    // compute settings and Edgenet's message-derived transaction ID.
+    const signed = inspectEdgenetTransfer(wire);
+    check(
+      signed.sender === sender &&
+        signed.recipient === recipient &&
+        signed.lamports === String(lamports) &&
+        signed.transactionId === transactionId,
+      "Native transfer mismatch.",
+    );
+    return;
+  }
+  const signature = wire.subarray(1, 65);
+  const message = wire.subarray(65);
+  const expected = createTransferMessage({
+    sender,
+    recipient,
+    lamports: String(lamports),
+    recentBlockhash: bs58.encode(message.subarray(100, 132)),
+    format: "legacy",
+  });
+  check(
+    scheme === "ed25519" &&
+      wire[0] === 1 &&
+      bs58.encode(signature) === transactionId &&
+      expected.every((byte, i) => byte === message[i]),
+    "Legacy transfer mismatch.",
+  );
+  const key = bs58.decode(sender);
+  for (const bytes of [key, signature.subarray(0, 32)]) {
+    const point = ed25519.Point.fromBytes(bytes, false);
+    check(
+      !point.isSmallOrder() && point.isTorsionFree(),
+      "Invalid Ed25519 point.",
+    );
+  }
+  check(
+    ed25519.verify(signature, message, key, { zip215: false }),
+    "Invalid Ed25519 signature.",
+  );
+}
+
+function balances(values, payer, recipient) {
+  return (
+    Array.isArray(values) &&
+    values.length === 3 &&
+    Object.is(values[0], payer) &&
+    Object.is(values[1], recipient) &&
+    values[2] === 1
+  );
+}
+const empty = (value) => Array.isArray(value) && value.length === 0;
+
+function verifyRecord(record, expected) {
+  const {
+    scheme,
+    wireBase64,
+    slot,
+    computeUnitsConsumed,
+    payerBefore,
+    recipientBefore,
+    lamports,
+  } = expected;
+  check(
+    record?.version === (scheme === "ed25519" ? "legacy" : 2) &&
+      Number.isSafeInteger(slot) &&
+      slot > 0 &&
+      record.slot === slot &&
+      Array.isArray(record.transaction) &&
+      record.transaction.length === 2 &&
+      record.transaction[0] === wireBase64 &&
+      record.transaction[1] === "base64",
+    "Recorded slot, version or signed bytes differ.",
+  );
+  const { meta } = record;
+  check(
+    meta?.err === null &&
+      meta.status?.Ok === null &&
+      Object.keys(meta.status).length === 1 &&
+      meta.fee === edgenetFee &&
+      (meta.computeUnitsConsumed ?? null) === computeUnitsConsumed &&
+      (computeUnitsConsumed === null ||
+        (Number.isSafeInteger(computeUnitsConsumed) &&
+          computeUnitsConsumed > 0)) &&
+      balances(meta.preBalances, payerBefore, recipientBefore) &&
+      balances(
+        meta.postBalances,
+        payerBefore - lamports - edgenetFee,
+        recipientBefore + lamports,
+      ),
+    "Execution status, fee, compute units or running balances differ.",
+  );
+  check(
+    empty(meta.loadedAddresses?.readonly) &&
+      empty(meta.loadedAddresses?.writable) &&
+      Object.keys(meta.loadedAddresses).length === 2 &&
+      (meta.innerInstructions === null || empty(meta.innerInstructions)) &&
+      empty(meta.preTokenBalances) &&
+      empty(meta.postTokenBalances) &&
+      empty(meta.rewards) &&
+      meta.returnData == null,
+    "Unexpected transaction effects.",
+  );
+}
+
+function snapshot(transfer, payerBefore, recipientBefore) {
+  const {
+    scheme,
+    wireBase64,
+    transactionId,
+    slot,
+    computeUnitsConsumed,
+    lamports,
+  } = transfer;
+  const expected = {
+    scheme,
+    wireBase64,
+    transactionId,
+    slot,
+    computeUnitsConsumed,
+    payerBefore,
+    recipientBefore,
+    lamports,
+  };
+  verifyRecord(transfer.record, expected);
+  return expected;
+}
+
+// Verify a fresh pair of payers with equal starting balances. The funding
+// signature authorizes only the split. The faucet ID is a reference.
+function inspectRun(run) {
+  const { senders, funding, pairs, lamports } = run;
+  const { airdrop, faucetLamports, transferLamports, transactionId, record } =
+    fields(funding, [
+      "airdrop",
+      "faucetLamports",
+      "transferLamports",
+      "transactionId",
+      "record",
+    ]);
+  check(
+    typeof airdrop === "string" &&
+      airdrop.length <= 88 &&
+      bs58.decodeUnsafe(airdrop)?.length === 64 &&
+      airdrop !== "1".repeat(64) &&
+      airdrop !== transactionId &&
+      transferLamports === 1_000_000 + pairs * (lamports + edgenetFee) &&
+      faucetLamports === 2 * transferLamports + edgenetFee,
+    "Unexpected funding.",
+  );
+  const setup = {
+    scheme: "ed25519",
+    sender: senders.ed25519,
+    recipient: senders.mlDsa44,
+    lamports: transferLamports,
+    transactionId,
+    record,
+    slot: record?.slot,
+    computeUnitsConsumed: record?.meta?.computeUnitsConsumed ?? null,
+    wireBase64: record?.transaction?.[0],
+  };
+  verifyWire(setup);
+  const records = [snapshot(setup, faucetLamports, 0)];
+  const balance = { ed25519: transferLamports, mlDsa44: transferLamports };
+  let received = 0;
+  for (const attempt of run.attempts) {
+    // The runner checkpoints the prepared wire, ID, sizes and local timings together.
+    const prepared = [
+      "transactionId",
+      "wireBytes",
+      "base64Bytes",
+      "messageBytes",
+      "signatureBytes",
+      "signMs",
+      "verifyMs",
+    ];
+    if (attempt.wireBase64 !== null) {
+      check(
+        prepared.every((key) => attempt[key] !== null),
+        "Incomplete signed transfer.",
+      );
+      verifyWire(attempt);
+      check(
+        attempt.transactionId !== transactionId &&
+          attempt.transactionId !== airdrop,
+        "Reused funding ID.",
+      );
+    } else {
+      check(
+        attempt.status === "failed" &&
+          attempt.sentAt === null &&
+          prepared.every((key) => attempt[key] === null),
+        "Missing signed bytes.",
+      );
+    }
+    if (attempt.status === "failed") {
+      check(
+        attempt.record === null &&
+          attempt.slot === null &&
+          attempt.feeLamports === null &&
+          attempt.computeUnitsConsumed === null,
+        "Unexpected settlement on a failed attempt.",
+      );
+      continue;
+    }
+    const { scheme, slot, feeLamports } = attempt;
+    check(
+      slot > records.at(-1).slot && feeLamports === edgenetFee,
+      "Unexpected transfer order or fee.",
+    );
+    records.push(snapshot(attempt, balance[scheme], received));
+    balance[scheme] -= lamports + edgenetFee;
+    received += lamports;
+  }
+  return records;
+}
+
+async function recheck(records, onProgress) {
+  const read = (method, params) =>
+    edgenetReadRpc(globalThis.fetch, method, params);
+  check(
+    (await read("getGenesisHash", [])) === edgenetGenesis,
+    "Edgenet genesis mismatch.",
+  );
+  let checked = 0;
+  for (const expected of records) {
+    const current = await read("getTransaction", [
+      expected.transactionId,
+      {
+        encoding: "base64",
+        maxSupportedTransactionVersion: 2,
+        commitment: "finalized",
+      },
+    ]);
+    check(current !== null, "Finalized Edgenet transaction unavailable.");
+    verifyRecord(current, expected);
+    checked++;
+    onProgress?.(checked, records.length);
+  }
+}
+
+export async function verifyBenchmark(input, { rpc = false, onProgress } = {}) {
+  check(
+    typeof rpc === "boolean" &&
+      (onProgress === undefined || typeof onProgress === "function"),
+    "Invalid verification options.",
+  );
+  const run = validateBenchmark(structuredClone(input));
+  const records = inspectRun(run);
+  const summary = summarizeBenchmark(run);
+  const verifiedTransfers = records.length - 1;
+  const failedAttempts = run.attempts.length - verifiedTransfers;
+  // All expected record fields are local primitives before the first await.
+  if (rpc) await recheck(records, onProgress);
+  return {
+    verification: rpc ? "finalized-rpc" : "offline-snapshot",
+    network: "edgenet",
+    genesisHash: edgenetGenesis,
+    verifiedFundingTransfer: true,
+    rpcFinalizedFundingTransfer: rpc,
+    verifiedTransfers,
+    rpcFinalizedTransfers: rpc ? verifiedTransfers : 0,
+    failedAttempts,
+    summary,
+    limits: [
+      rpc
+        ? "Finality and execution rely on the pinned Edgenet RPC."
+        : "Recorded slots and execution are snapshots. No live finality check was performed.",
+      "Timings, failed attempts, faucet origin and completeness are runner reports.",
+    ],
+  };
+}

@@ -1,11 +1,13 @@
 # Qavvi Capsules for Solana
 
+[Compare 64 real test transfers](https://qavvi.xyz/benchmark) or [use the benchmark verifier and v2 byte budget](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/benchmark.md).
+
 ## Accept SOL in your app
 
 A wallet can check exactly what it is about to sign. A merchant can verify that the same payment settled before crediting an order. [Follow the payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for the wallet callbacks and a SQLite checkout.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.26.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.27.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -105,7 +107,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 For the Edgenet modules, [build the standalone package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.26.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.27.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

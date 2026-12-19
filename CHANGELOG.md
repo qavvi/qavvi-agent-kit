@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.0
+
+- Publish 32 pairs of Solana Edgenet transfers with signed bytes, recorded execution, poll observations and a digest. The repository-only runner uses disposable faucet wallets.
+- Add a read-only benchmark verifier, paired statistics, and a signed v2 size inspector to the Capsules SDK. See the [method and trust limits](docs/benchmark.md).
+
 ## 0.26.0
 
 - [Verify transaction inclusion and SOL settlement](docs/finality-settlement.md) against SIMD-0772 draft votes and Agave double Merkle block IDs. Build portable proofs from ordered data shreds.

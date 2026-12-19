@@ -27,6 +27,7 @@ const sdk = {
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
   bin: {
+    "qavvi-verify-benchmark": "examples/solana/benchmark-verify.mjs",
     "qavvi-verify-settlement": "cli/verify-settlement.mjs",
     "qavvi-serve-finality": "cli/serve-finality.mjs",
     "qavvi-observe-finality": "cli/observe-finality.mjs",
@@ -42,6 +43,7 @@ const sdk = {
     "qavvi-capsule-worker": "cli/capsule-tdx-worker.mjs",
   },
   exports: {
+    "./benchmark": kit.exports["./solana/benchmark"],
     "./finality/review": kit.exports["./solana/finality/review"],
     "./finality/service": kit.exports["./solana/finality/service"],
     "./finality/files": kit.exports["./solana/finality/files"],
@@ -84,6 +86,12 @@ const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
   for (const name of [
     "LICENSE",
+    "examples/solana/benchmark-stats.mjs",
+    "examples/solana/benchmark-verify-core.mjs",
+    "examples/solana/benchmark-verify.mjs",
+    "src/capsules/benchmark.js",
+    "src/capsules/benchmark.d.ts",
+    "docs/benchmark.md",
     "cli/serve-finality.mjs",
     "cli/finality-token.mjs",
     "src/capsules/finality-index.js",

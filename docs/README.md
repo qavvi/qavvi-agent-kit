@@ -14,6 +14,10 @@ npm ci --ignore-scripts
 
 Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana` use the checkout’s own package name. The standalone SDK uses `@qavvi/capsules` after you install the archive. Neither package is published on the npm registry.
 
+## Post-Quantum Benchmark
+
+- [Reproduce the Edgenet measurements and check a v2 transaction budget](benchmark.md). [Open the public dashboard](https://qavvi.xyz/benchmark).
+
 ## Solana block finality
 
 - [Verify transaction inclusion and SOL settlement](finality-settlement.md). Run `npm run capsules:verify-settlement -- --demo` for a synthetic block and a transfer executed locally in LiteSVM.
