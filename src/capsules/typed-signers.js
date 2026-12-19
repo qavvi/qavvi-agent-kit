@@ -4,17 +4,19 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 
-// Isolated offline wire-format preview. No signer, wallet, transport or
-// settlement imports. Changing the revision requires reviewing both SIMDs.
-export const SIMD_0759_PREVIEW = Object.freeze({
+// Offline inspector for the merged SIMD-0759 format. The size bound is for
+// Edgenet. A successful inspection says nothing about network activation.
+export const SIMD_0759 = Object.freeze({
   proposal: "SIMD-0759",
-  revision: "7058bab1f6cdce3dd1e33a7f7b1e9e3175daa7d5",
+  revision: "74c50984158b8fd7271cd4af95e274aa9b0e96e7",
   layoutRevision: "1974773ff2279699b534e41934248c40a1413bfa",
   versionByte: 130,
   maxBytes: 8192,
   previewOnly: true,
   broadcastSupported: false,
 });
+// Compatibility for existing offline clients.
+export const SIMD_0759_PREVIEW = SIMD_0759;
 
 const system = new Uint8Array(32);
 const seed = new TextEncoder().encode("typed-signer");
@@ -58,7 +60,7 @@ export function deriveMlDsa44Address(publicKey, bump) {
   for (let i = 255; i >= 0; i--) {
     const canonical = candidate(digest, i);
     if (canonical === null) continue;
-    // Wallets should choose the highest off-curve bump. The pinned draft
+    // Wallets should choose the highest off-curve bump. The merged format
     // accepts other off-curve bumps bound to their corresponding addresses.
     const chosen = bump ?? i;
     const address = chosen === i ? canonical : candidate(digest, chosen);
@@ -113,7 +115,7 @@ function readConfig(reader, mask) {
 // marker. All instruction headers precede the concatenated payloads.
 function readMessage(reader) {
   check(
-    reader.byte() === SIMD_0759_PREVIEW.versionByte,
+    reader.byte() === SIMD_0759.versionByte,
     "Expected a version 2 transaction.",
   );
   const required = reader.byte(),
@@ -197,9 +199,12 @@ function readSigner(reader, message, account, writable) {
     signer.address === account,
     "ML-DSA-44 key or bump does not match the signer address.",
   );
-  // Pure FIPS 204, empty context, no prehash. The signed bytes include 0x82.
+  // SIMD-0759 uses the raw 32-byte signer address as the FIPS 204 context.
+  // Each signer in a multi-signature message has its own context.
   check(
-    ml_dsa44.verify(signature, message, publicKey),
+    ml_dsa44.verify(signature, message, publicKey, {
+      context: bs58.decode(account),
+    }),
     "Invalid ML-DSA-44 signature.",
   );
   return Object.freeze({ scheme: "ML-DSA-44", ...signer, writable });
@@ -209,7 +214,7 @@ export function inspectTypedTransaction(wire) {
   check(
     wire instanceof Uint8Array &&
       wire.length > 0 &&
-      wire.length <= SIMD_0759_PREVIEW.maxBytes,
+      wire.length <= SIMD_0759.maxBytes,
     "Expected up to 8192 bytes of a typed transaction.",
   );
   const bytes = new Uint8Array(wire);
@@ -227,7 +232,7 @@ export function inspectTypedTransaction(wire) {
     "Trailing data after typed signatures.",
   );
   return Object.freeze({
-    ...SIMD_0759_PREVIEW,
+    ...SIMD_0759,
     messageBytes: message.length,
     transactionBytes: bytes.length,
     messageSha256: bytesToHex(sha256(message)),

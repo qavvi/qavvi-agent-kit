@@ -11,6 +11,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import bs58 from "bs58";
 import {
+  SIMD_0759,
   SIMD_0759_PREVIEW,
   deriveMlDsa44Address,
   inspectTypedTransaction,
@@ -39,7 +40,7 @@ function lattice(keys = first, bump, context) {
         keys.publicKey,
         ml_dsa44.sign(bytes, keys.secretKey, {
           extraEntropy: false,
-          ...(context ? { context } : {}),
+          context: context ?? bs58.decode(pda.address),
         }),
       ]),
   };
@@ -112,8 +113,11 @@ test("typed signer address matches independently derived System Program PDAs and
 
 test("pinned offline inspection verifies exact v2 framing, pure ML-DSA-44 and config without assigning a transaction ID", () => {
   const result = inspectTypedTransaction(wire);
-  assert.equal(result.revision, "7058bab1f6cdce3dd1e33a7f7b1e9e3175daa7d5");
+  assert.equal(SIMD_0759_PREVIEW, SIMD_0759);
+  assert.equal(result.revision, "74c50984158b8fd7271cd4af95e274aa9b0e96e7");
   assert.equal(result.feePayer.address, canonical);
+  assert.equal(result.signers[0], result.feePayer);
+  assert.equal(result.signers[0].canonical, true);
   assert.equal(result.allMlDsa44, true);
   assert.equal(result.signaturesVerified, true);
   assert.equal(result.previewOnly, true);
@@ -137,9 +141,21 @@ test("pinned offline inspection verifies exact v2 framing, pure ML-DSA-44 and co
   );
   const noncanonical = inspectTypedTransaction(build([lattice(first, 252)]));
   assert.equal(noncanonical.feePayer.canonical, false);
+});
+
+test("ML-DSA-44 requires each signer's raw address as its own context", () => {
+  for (const context of [
+    Buffer.alloc(0), // superseded empty-context draft
+    Buffer.from(canonical), // base58 text
+    bs58.decode(deriveMlDsa44Address(first.publicKey, 252).address),
+  ])
+    assert.throws(
+      () => inspectTypedTransaction(build([lattice(first, 253, context)])),
+      /Invalid ML-DSA-44/,
+    );
+  const wrongSecond = lattice(second, undefined, bs58.decode(canonical));
   assert.throws(
-    () =>
-      inspectTypedTransaction(build([lattice(first, undefined, Buffer.of(7))])),
+    () => inspectTypedTransaction(build([lattice(), wrongSecond])),
     /Invalid ML-DSA-44/,
   );
 });
@@ -264,10 +280,65 @@ if (major > 24 || (major === 24 && minor >= 7)) {
           Buffer.concat([
             Buffer.of(1, bump),
             raw,
-            nativeSign(null, msg, privateKey),
+            nativeSign(null, msg, {
+              key: privateKey,
+              context: bs58.decode(address),
+            }),
           ]),
       },
     ]);
     assert.equal(inspectTypedTransaction(tx).feePayer.address, address);
   });
 }
+
+// Read a pre-existing public sample only on explicit opt-in. Edgenet may
+// reset, so both the original genesis hash and exact transaction are pinned.
+test(
+  "verify an independent ML-DSA-44 fee payer from finalized Edgenet slot 544769",
+  { skip: process.env.QAVVI_TEST_EDGENET_SIGNER !== "1" },
+  async () => {
+    async function read(method, params) {
+      const response = await fetch("https://edgenet.solana.com/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.id, 1);
+      assert.equal(body.error, undefined);
+      return body.result;
+    }
+    assert.equal(
+      await read("getGenesisHash", []),
+      "wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk",
+    );
+    const block = await read("getBlock", [
+      544769,
+      {
+        maxSupportedTransactionVersion: 2,
+        commitment: "finalized",
+        encoding: "base64",
+        rewards: false,
+      },
+    ]);
+    assert.equal(block.transactions.length, 1);
+    const [{ version, transaction, meta }] = block.transactions;
+    assert.equal(version, 2);
+    assert.equal(transaction[1], "base64");
+    const bytes = Buffer.from(transaction[0], "base64");
+    assert.equal(
+      createHash("sha256").update(bytes).digest("hex"),
+      "1998efef2a2d1740e6d1f839e0880aeab07751a16ef06dcd5dbca859fc8830d0",
+    );
+    const info = inspectTypedTransaction(bytes);
+    assert.equal(info.feePayer.scheme, "ML-DSA-44");
+    assert.equal(info.allMlDsa44, true);
+    assert.equal(info.signaturesVerified, true);
+    assert.equal(meta.err, null);
+    assert.equal(meta.fee, 5000);
+    assert.equal(meta.preBalances[0] - meta.postBalances[0], meta.fee);
+  },
+);

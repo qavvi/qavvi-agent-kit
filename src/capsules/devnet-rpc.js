@@ -13,6 +13,17 @@ export async function devnetRpc(fetcher, method, params) {
   return request(endpoint, fetcher, method, params);
 }
 
+// Edgenet is a separate, temporary test cluster. Never send a transaction
+// through the review and settlement reader.
+export function edgenetReadRpc(fetcher, method, params) {
+  requireValue(
+    method === "getGenesisHash" ||
+      method === "isBlockhashValid" ||
+      method === "getTransaction",
+  );
+  return request("https://edgenet.solana.com", fetcher, method, params);
+}
+
 // The mainnet reader is deliberately separate from the devnet command.
 // Only two fixed reads are available. No URL or method comes from the review.
 export async function mainnetSettlementRpc(method, params) {

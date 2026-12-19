@@ -1,8 +1,8 @@
 # Inspect a Solana typed signature offline
 
-Wallet and SDK developers can check whether an experimental transaction uses the right signer address and exactly which bytes its signatures cover. The inspector runs locally in a browser or Node. It takes public transaction bytes and has no RPC, wallet, signing or broadcast interface.
+Wallet and SDK developers can check who signed a Solana v2 transaction, which scheme the fee payer used and exactly which bytes the signatures cover. The inspector runs locally in a browser or Node. It takes signed transaction bytes and has no RPC, wallet, signing or broadcast interface.
 
-**Offline preview only.** [SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/pull/759) is at the Idea stage in the revision tested here. Do not send assets to preview addresses. Qavvi's live swap flow still requires an Ed25519 wallet signature. The ML-DSA-65 signature on a Capsule review authenticates the review separately.
+The Solana Foundation [merged SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/pull/759) on December 17, 2026. [Edgenet](https://edgenet.solana.com/) runs the new format on a separate test cluster. Check [Solana's activation status](https://solana.com/upgrades/post-quantum-transaction-signing) before relying on support elsewhere. The [v1 devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/pq-swaps.md) uses an Ed25519 fee payer and a program that verifies the trade authorization. The ML-DSA-65 signature on a Capsule review authenticates the review separately.
 
 ## Run a test
 
@@ -21,6 +21,16 @@ node examples/solana/typed-signers.mjs --stdin < signed-fixture.bin
 ```
 
 The CLI exits with code 1 on failure. On success it prints a short JSON summary without addresses, keys, signatures or instruction data. Keep fixtures private. Signed messages can still reveal account addresses, amounts and other details.
+
+## Check a public Edgenet sample
+
+The following optional test in an Agent Kit checkout reads an existing transaction from finalized slot `544769`. It pins the cluster genesis and the transaction's SHA-256 digest, verifies the ML-DSA-44 signature locally and checks the RPC record for a successful transaction with a 5,000 lamport fee and matching payer debit.
+
+```sh
+QAVVI_TEST_EDGENET_SIGNER=1 node --test tests/capsule-typed-signers.test.mjs
+```
+
+The test reads public data and never submits a transaction. The sample was produced independently of Qavvi. The RPC supplies the execution record and finality. If the cluster resets or the block is pruned, the test fails instead of picking another transaction.
 
 ## Check a fixture in your app
 
@@ -47,7 +57,8 @@ The inspector does not interpret program behavior, check account state, validate
 
 ## Pinned format
 
-- [SIMD-0759 at 7058bab](https://github.com/blueshift-gg/solana-improvement-documents/blob/7058bab1f6cdce3dd1e33a7f7b1e9e3175daa7d5/proposals/0759-typed-transaction-signers.md) specifies version byte `0x82` and a typed entry for each required signer. Scheme `0x00` uses Ed25519. This inspector restricts Ed25519 public keys and signature points to canonical, non-identity prime-order points. Scheme `0x01` includes a bump byte, a 1,312-byte public key and a 2,420-byte ML-DSA-44 signature. Verification uses [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) with an empty context and no prehash.
+- [SIMD-0759 at 74c5098](https://github.com/solana-foundation/solana-improvement-documents/blob/74c50984158b8fd7271cd4af95e274aa9b0e96e7/proposals/0759-typed-transaction-signers.md) specifies version byte `0x82` and a typed entry for each required signer. Scheme `0x00` uses Ed25519. This inspector restricts Ed25519 public keys and signature points to canonical, non-identity prime-order points. Scheme `0x01` includes a bump byte, a 1,312-byte public key and a 2,420-byte ML-DSA-44 signature.
+- ML-DSA-44 uses [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) over the full message with each signer's own raw 32-byte address as the signing context. Decode the address from base58 before passing it to the signature library. Signatures created with the earlier draft's empty context fail verification.
 - [SIMD-0385 at 1974773](https://github.com/solana-foundation/solana-improvement-documents/blob/1974773ff2279699b534e41934248c40a1413bfa/proposals/0385-transaction-v1.md) supplies the message layout. The parser reads all instruction headers before their payloads. Every signature covers the message from its version byte through the last payload byte. The inspector checks selected structural limits and does not emulate a validator.
 
-The SDK exposes both revision pins in `SIMD_0759_PREVIEW` and each successful result. Recheck both documents before testing newer draft formats.
+The SDK exposes both revision pins in `SIMD_0759` and each successful result. `SIMD_0759_PREVIEW` remains an alias for existing clients. The flags `previewOnly` and `broadcastSupported` describe this offline inspector. They do not indicate whether a given cluster accepts the format.

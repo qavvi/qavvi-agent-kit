@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0
+
+- Verify a [finalized native transfer on Edgenet](docs/edgenet.md). A single ML-DSA-44 signer sent the test SOL and paid the fee.
+- Bind typed signatures to the address under the merged SIMD-0759 format. Earlier draft signatures require a new signature.
+- Check native transfer bytes locally and bind them to an [Intel TDX review](docs/edgenet-review.md) of the same transfer terms.
+- Plan and verify a [test SOL migration](docs/migration.md) with destination proof of control. Report cluster readiness separately for Edgenet and mainnet.
+
 ## 0.19.0
 
 - Verify the deployed vault binary, upgrade authority, finalized accounts and Raydium settlement with the read-only SDK.

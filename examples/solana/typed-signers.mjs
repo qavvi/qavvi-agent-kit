@@ -6,7 +6,7 @@ import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import {
   deriveMlDsa44Address,
   inspectTypedTransaction,
-  SIMD_0759_PREVIEW,
+  SIMD_0759,
 } from "../../src/capsules/typed-signers.js";
 
 function example() {
@@ -37,7 +37,7 @@ function example() {
       message,
       Uint8Array.of(1, bump),
       publicKey,
-      ml_dsa44.sign(message, secretKey),
+      ml_dsa44.sign(message, secretKey, { context: bs58.decode(address) }),
     );
   } finally {
     secretKey.fill(0);
@@ -45,7 +45,7 @@ function example() {
 }
 
 async function readStdin() {
-  const wire = new Uint8Array(SIMD_0759_PREVIEW.maxBytes);
+  const wire = new Uint8Array(SIMD_0759.maxBytes);
   let size = 0;
   for await (const chunk of process.stdin) {
     if (chunk.length > wire.length - size) throw Error("Too many bytes.");
