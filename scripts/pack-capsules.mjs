@@ -1,5 +1,6 @@
 // Build the small, installable SDK from an explicit allowlist of Agent Kit sources.
 import {
+  chmod,
   copyFile,
   mkdir,
   mkdtemp,
@@ -205,12 +206,17 @@ try {
   ]) {
     await mkdir(join(dir, dirname(name)), { recursive: true });
     await copyFile(join(root, name), join(dir, name));
+    // npm pack preserves source permissions. Normalize only these temporary
+    // public copies so a local umask cannot change the release checksum.
+    await chmod(join(dir, name), Object.values(sdk.bin).includes(name) ? 0o755 : 0o644);
   }
   await writeFile(
     join(dir, "package.json"),
     JSON.stringify(sdk, null, 2) + "\n",
   );
   await copyFile(join(root, "docs/solana-capsules.md"), join(dir, "README.md"));
+  await chmod(join(dir, "package.json"), 0o644);
+  await chmod(join(dir, "README.md"), 0o644);
   execFileSync(
     "npm",
     ["pack", "--ignore-scripts", "--pack-destination", root],
