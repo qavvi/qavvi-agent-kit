@@ -1,5 +1,28 @@
 # Qavvi Capsules for Solana
 
+## Accept SOL in your app
+
+A wallet can check exactly what it is about to sign. A merchant can verify that the same payment settled before crediting an order. [Follow the payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for the wallet callbacks and a SQLite checkout.
+
+```sh
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
+npx --no-install qavvi-check-payment
+```
+
+Try the live hardware review with example accounts and a fresh mainnet blockhash. The command never connects a wallet or sends funds.
+
+```js
+import { reviewMainnetPayment } from "@qavvi/capsules/payment"
+
+const guard = await reviewMainnetPayment({
+  message, sender, recipient, lamports, challenge
+})
+```
+
+Use an unsigned v0 message, independently trusted checkout terms and a fresh 32-byte challenge encoded in lowercase hex. This path accepts one native SOL transfer. Intel TDX protects the review and the worker signs it with ML-DSA-65. Your wallet signs with Ed25519. Simulation discloses the transaction to the RPC and settlement is public.
+
+## Other integrations
+
 **Direct exchange in 0.21.0.** Verify two ML-DSA-44 signatures and both test asset transfers with `npx --no-install qavvi-verify-edgenet-swap --settlement`. [Read the example](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet-swap.md).
 
 **Native Edgenet transfer in 0.20.0.** One ML-DSA-44 signature authorized a 0.001 test SOL transfer and the sender paid the 5,000 lamport fee. [Verify slot 555506](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md) with `npx --no-install qavvi-verify-edgenet` after installing this build. Add `--settlement` to request finalized records from the temporary cluster.
@@ -63,10 +86,10 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 
 ## Install
 
-For the Edgenet modules, [build the standalone 0.21.0 package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). The following older wallet example uses 0.16.0. Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
+For the Edgenet modules, [build the standalone package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

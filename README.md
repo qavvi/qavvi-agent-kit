@@ -4,11 +4,11 @@
 
 <h1 align="center">Qavvi Agent Kit</h1>
 <p align="center"><strong>Encrypted in. Verified out.</strong></p>
-<p align="center">Private AI infrastructure for apps and agents. Encrypt model requests, check signed replies and review tool calls before they run.</p>
+<p align="center">Review Solana payments in verified hardware, check final settlement and run confidential AI from your app.</p>
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.21.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.21.0" />
+  <img src="https://img.shields.io/badge/version-0.22.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.22.0" />
   <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
   <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
   <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
@@ -27,11 +27,18 @@
 
 ## Qavvi Wallet
 
-[Create a wallet](https://wallet.qavvi.xyz/) · [Verify the live test payment](https://wallet.qavvi.xyz/#explorer/6186a91e0b7999a67d817ffa98890e85d71b6afe996a3ba1b931ffd3645658fa) · [Send test SOL and check the private review](docs/wallet.md)
+[Open Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Wallet guide](docs/wallet.md) · [Integrate mainnet payments](docs/mainnet-payments.md)
 
-Send test SOL on Edgenet with a native ML-DSA-44 account. The signing key stays in your browser. The wallet can request a separate hardware review before you sign. The transaction is public.
+Send SOL on **Solana mainnet** with a connected wallet. A worker in Intel TDX signs the review with ML-DSA-65. Your wallet signs the public transaction with Ed25519. Match the saved review to the finalized payment in Explorer or check it on your server.
 
-## Verify a native post-quantum Solana payment
+Try the SDK in a fresh project using Node.js 24.22.1 or later. It verifies a hardware review with synthetic accounts and a real mainnet blockhash. No wallet or funds required.
+
+```sh
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
+npx --no-install qavvi-check-payment
+```
+
+## Verify a native post-quantum payment on Edgenet
 
 On Solana Edgenet, one **ML-DSA-44** signer sent **0.001 test SOL** and paid the **5,000 lamport fee** at slot **555506**. A separate Ed25519 transfer funded the account at slot 555480. Both transactions are available as [signed bytes and RPC records](examples/solana/edgenet-ml-dsa-transfer.json).
 
@@ -73,10 +80,10 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 
 [Check a transaction](https://qavvi.xyz/capsule-check) · [Wallet Standard](docs/capsule-wallet.md) · [Try the browser demo](https://qavvi.xyz/docs?topic=solana) · [Integrate a wallet](docs/solana-capsules.md) · [Run the local example](examples/solana/demo.mjs)
 
-For Edgenet, [download the 0.21.0 SDK](https://qavvi.xyz/sdk/qavvi-capsules-0.21.0.tgz) and [check its SHA-256](docs/solana-capsules.sha256), or [build it from this checkout](docs/edgenet.md#integrate-the-sdk). For the earlier wallet example below, use the [0.16.0 archive checksum](docs/solana-capsules.sha256).
+[Check the SDK archive checksum](docs/solana-capsules.sha256) or [build it from this checkout](docs/edgenet.md#integrate-the-sdk).
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

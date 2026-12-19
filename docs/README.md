@@ -4,7 +4,7 @@
 
 ## Install the Agent Kit
 
-Use Node.js 24.22.1 or later for the relays and hardware checks. The core CLI and MCP bridge support Node.js 22 or later. The full kit is distributed through GitHub. To install only the Solana SDK in your app, use the [standalone download](solana-capsules.md#install).
+Use Node.js 24.22.1 or later for the relays and hardware checks. The core CLI and MCP bridge support Node.js 22 or later. The full kit is distributed through GitHub. To install only the Solana SDK in your app, follow the [standalone payment SDK guide](mainnet-payments.md#check-the-integration).
 
 ```sh
 git clone https://github.com/qavvi/qavvi-agent-kit.git
@@ -13,6 +13,13 @@ npm ci --ignore-scripts
 ```
 
 Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana` use the checkout’s own package name. The standalone SDK uses `@qavvi/capsules` after you install the archive. Neither package is published on the npm registry.
+
+## Solana payments
+
+- [Send real SOL with a connected wallet and check settlement](wallet.md#send-sol-on-mainnet)
+- [Integrate a hardware review, wallet approval and server-side payment claim](mainnet-payments.md)
+- [Run the SQLite checkout example](../examples/solana/payment-checkout.mjs)
+- [Create an Edgenet wallet and send test SOL with ML-DSA-44](wallet.md#try-edgenet-with-test-sol)
 
 ## AI inference and verification
 

@@ -39,6 +39,16 @@ export async function mainnetSettlementRpc(method, params) {
   );
 }
 
+// Read only a fresh blockhash for the unsigned payment check.
+export function mainnetBlockhash() {
+  return request(
+    "https://api.mainnet.solana.com",
+    globalThis.fetch,
+    "getLatestBlockhash",
+    [{ commitment: "confirmed" }],
+  );
+}
+
 // The pilot may only read network identity, rent and public accounts. It
 // deliberately has no transaction, wallet, or arbitrary endpoint interface.
 export function mainnetReadRpc(fetcher, method, params) {

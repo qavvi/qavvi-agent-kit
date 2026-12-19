@@ -1,6 +1,6 @@
 {
   "name": "qavvi-agent-kit",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "license": "MIT",
   "private": true,
   "description": "Private AI infrastructure for apps and agents. Encrypt inference requests, verify signed replies and review tool calls.",
@@ -8,6 +8,7 @@
   "bin": {
     "qavvi": "bin/qavvi.mjs",
     "qavvi-capsule-example": "cli/capsule-example.mjs",
+    "qavvi-check-payment": "cli/check-payment.mjs",
     "qavvi-verify-capsule": "cli/verify-solana-capsule.mjs",
     "qavvi-pq": "bin/qavvi-pq.mjs",
     "qavvi-sealed": "bin/qavvi-sealed.mjs",
@@ -105,6 +106,7 @@
     "capsules:worker": "node cli/capsule-tdx-worker.mjs",
     "capsules:demo": "node examples/solana/demo.mjs",
     "capsules:watch": "node examples/solana/watch-swap.mjs",
+    "capsules:payment": "node cli/check-payment.mjs",
     "capsules:probe": "node examples/solana/hardware.mjs",
     "capsules:verify": "node cli/verify-solana-capsule.mjs",
     "capsules:typed-signers": "node examples/solana/typed-signers.mjs",
@@ -155,6 +157,10 @@
     "./solana/tdx": {
       "types": "./src/capsules/tdx.d.ts",
       "default": "./src/capsules/tdx.js"
+    },
+    "./solana/payment": {
+      "types": "./src/capsules/payment.d.ts",
+      "default": "./src/capsules/payment.js"
     },
     "./solana/wallet": {
       "types": "./src/capsules/wallet.d.ts",

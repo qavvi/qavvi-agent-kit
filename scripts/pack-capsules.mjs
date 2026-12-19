@@ -26,6 +26,7 @@ const sdk = {
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
   bin: {
+    "qavvi-check-payment": "cli/check-payment.mjs",
     "qavvi-verify-edgenet-swap": "examples/solana/edgenet-swap.mjs",
     "qavvi-verify-edgenet": "examples/solana/verify-edgenet.mjs",
     "qavvi-verify-pq-swap": "examples/solana/verify-pq-swap.mjs",
@@ -39,6 +40,7 @@ const sdk = {
     ".": kit.exports["./solana"],
     "./http": kit.exports["./solana/http"],
     "./hosted": kit.exports["./solana/hosted"],
+    "./payment": kit.exports["./solana/payment"],
     "./wallet": kit.exports["./solana/wallet"],
     "./archive": kit.exports["./solana/archive"],
     "./review": kit.exports["./solana/review"],
@@ -73,6 +75,17 @@ const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
   for (const name of [
     "LICENSE",
+    "src/capsules/payment.js",
+    "src/capsules/payment.d.ts",
+    "src/capsules/payment-guard.js",
+    "src/capsules/payment-guard.d.ts",
+    "src/capsules/payment-settlement.js",
+    "src/capsules/payment-settlement.d.ts",
+    "src/capsules/payment-trust.js",
+    "src/capsules/payment-terms.js",
+    "cli/check-payment.mjs",
+    "docs/mainnet-payments.md",
+    "examples/solana/payment-checkout.mjs",
     "src/capsules/solana.js",
     "src/capsules/solana.d.ts",
     "src/capsules/archive.js",

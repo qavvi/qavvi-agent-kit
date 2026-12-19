@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0
+
+- [Review a mainnet SOL payment](docs/mainnet-payments.md) against the exact amount, sender and recipient. The SDK verifies an Intel TDX worker and its ML-DSA-65 review before handing the message to a Wallet Standard wallet for Ed25519 signing.
+- Match a finalized payment to a checkout on the server. The [SQLite example](examples/solana/payment-checkout.mjs) enforces single-use signing challenges and atomic order credit.
+- Run `qavvi-check-payment` to test the live review service without a wallet or funds.
+
 ## 0.21.0
 
 - Verify a [direct Edgenet exchange](docs/edgenet-swap.md) of test SOL for an SPL test token. Two ML-DSA-44 accounts signed one transaction. The buyer paid the fee.
