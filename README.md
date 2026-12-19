@@ -1,42 +1,48 @@
 <p align="center">
-  <img src="assets/qavvi-agent-kit-banner.png" alt="Qavvi Agent Kit. More tools. One connection." width="1200" />
+  <a href="https://qavvi.xyz/developers"><img src="assets/qavvi-capsules.png" alt="Qavvi. Post-quantum infrastructure for Solana." width="1200" /></a>
 </p>
 
 <h1 align="center">Qavvi Agent Kit</h1>
-<p align="center"><strong>Encrypted in. Verified out.</strong></p>
-<p align="center">Review Solana payments in verified hardware, check final settlement and run confidential AI from your app.</p>
+<p align="center">Qavvi Capsules encrypt Solana transactions for review in verified hardware. Your wallet keeps the signing key.</p>
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
   <img src="https://img.shields.io/badge/version-0.22.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.22.0" />
-  <img src="https://img.shields.io/badge/Node.js-22%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Core CLI requires Node.js 22 or newer" />
-  <img src="https://img.shields.io/badge/Private_relay-Node_24.22.1%2B-d9ff80?style=flat-square&amp;labelColor=243321" alt="Private relay requires Node.js 24.22.1 or newer" />
-  <img src="https://img.shields.io/badge/MCP-local_stdio-d9ff80?style=flat-square&amp;labelColor=243321" alt="MCP local stdio" />
+  <a href="docs/sealed-protocol.md"><img src="https://img.shields.io/badge/Encryption-ML--KEM--768_%2B_X25519-d9ff80?style=flat-square&amp;labelColor=243321" alt="Encryption key exchange with ML-KEM-768 and X25519" /></a>
+  <a href="docs/mainnet-payments.md"><img src="https://img.shields.io/badge/Review-ML--DSA--65-d9ff80?style=flat-square&amp;labelColor=243321" alt="Review signatures with ML-DSA-65" /></a>
+  <a href="docs/capsule-tdx.md"><img src="https://img.shields.io/badge/Hardware-Intel_TDX-d9ff80?style=flat-square&amp;labelColor=243321" alt="Intel TDX hardware attestation" /></a>
 </p>
 
 <p align="center">
-  <a href="https://qavvi.xyz">Website</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="docs/client-setup/README.md">Connect your agent</a> ·
-  <a href="docs/mcp-tools-reference.md">Tool reference</a> ·
+  <a href="docs/solana-capsules.md">Capsules SDK</a> ·
+  <a href="docs/mainnet-payments.md">Payment guide</a> ·
+  <a href="docs/private-relay.md">Confidential AI</a> ·
+  <a href="docs/client-setup/README.md">Agent setup</a> ·
+  <a href="docs/README.md">All docs</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
 
----
+## Try a Capsule
 
-## Qavvi Wallet
-
-[Open Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Wallet guide](docs/wallet.md) · [Integrate mainnet payments](docs/mainnet-payments.md)
-
-Send SOL on **Solana mainnet** with a connected wallet. A worker in Intel TDX signs the review with ML-DSA-65. Your wallet signs the public transaction with Ed25519. Match the saved review to the finalized payment in Explorer or check it on your server.
-
-Try the SDK in a fresh project using Node.js 24.22.1 or later. It verifies a hardware review with synthetic accounts and a real mainnet blockhash. No wallet or funds required.
+Run a hardware review of an unsigned SOL transfer with example accounts and a fresh mainnet blockhash. Use Node.js 24.22.1 or later in a new project. No wallet or funds required.
 
 ```sh
 npm install https://qavvi.xyz/sdk/qavvi-capsules-0.22.0.tgz
 npx --no-install qavvi-check-payment
 ```
+
+## How a Capsule protects a SOL payment
+
+![The app encrypts the transfer locally, the Intel TDX worker reviews it, and the user approves it in their wallet.](assets/capsule-review.svg)
+
+1. **Encrypt locally.** The SDK verifies the worker’s hardware report, software measurements and one-time encryption key. It then encrypts the unsigned transfer and your rules for that worker.
+2. **Review in Intel TDX.** The worker opens the Capsule inside the protected environment, checks the recipient and amount, and signs the review with ML-DSA-65.
+3. **Sign in your wallet.** The SDK verifies the review against the exact transaction bytes. After you approve, your wallet signs the mainnet transfer with Ed25519.
+
+Simulation shares the transaction with the RPC provider. Settlement is public. Your app can [match the finalized payment to the review](docs/mainnet-payments.md#4-verify-and-credit-the-order-once).
+
+[Open Qavvi Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Wallet guide](docs/wallet.md) · [How attestation works](docs/capsule-tdx.md#what-the-proof-covers)
 
 ## Verify a native post-quantum payment on Edgenet
 
@@ -197,14 +203,11 @@ The [local minimizer](shared/private-mask.js) can miss sensitive text. Review th
 
 ## How tool calls work
 
+[Tool reference](docs/mcp-tools-reference.md)
+
 1. **Discover.** Search Qavvi and inspect a service's supported connection and inputs.
 2. **Prepare and review.** Inspect the exact input, destination, listed price, and publisher-signature status without calling the provider.
 3. **Approve and execute.** The kit consumes the plan once, and the gateway checks that the reviewed request and configuration still match. Payments require separate authorization.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg" />
-  <img src="assets/architecture-light.svg" width="1200" alt="Your agent connects to the local Qavvi Agent Kit, which calls the hosted Qavvi gateway and then a supported service provider. Results or payment requirements return to the client. The kit never automatically signs payments or spends wallet funds." />
-</picture>
 
 The kit returns an x402 payment challenge when payment is required. Payment authorization stays with your application or wallet; the kit does not automatically pay or retry a paid request. A catalogue listing does not necessarily mean a service can be called through Qavvi.
 
