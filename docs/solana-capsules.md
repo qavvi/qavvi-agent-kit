@@ -5,7 +5,7 @@
 A wallet can check exactly what it is about to sign. A merchant can verify that the same payment settled before crediting an order. [Follow the payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for the wallet callbacks and a SQLite checkout.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.24.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -24,6 +24,8 @@ Use an unsigned v0 message, independently trusted checkout terms and a fresh 32-
 ## Verify post-quantum block votes offline
 
 Run `npx --no-install qavvi-verify-finality --demo` to check synthetic ML-DSA-44 votes, dual stake thresholds and a missing epoch. The [SIMD-0772 guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality.md) covers streaming votes and replaying exported proofs with `@qavvi/capsules/finality`. This draft verifier requires independently authenticated epoch records. It does not change payment settlement or verify transaction inclusion.
+
+Run `npx --no-install qavvi-serve-finality --demo` to [serve a proof locally](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality.md#run-a-local-proof-service). The service restores five synthetic votes from SQLite. It withholds the proof until a sixth vote fills a missing epoch. A separate client checks the block without trusting the server's verdict. This requires Node.js on a local POSIX filesystem.
 
 Run `npx --no-install qavvi-observe-finality --demo` to save an incomplete vote collection, restart the observer and verify the missing epoch with a late vote. [Integrate a capture stream](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality.md#capture-votes-and-resume-after-a-restart).
 
@@ -95,7 +97,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 For the Edgenet modules, [build the standalone package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.24.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

@@ -36,6 +36,10 @@ The NEAR AI client checks reviewed GLM and Qwen deployments. Its trust depends o
 
 The [finality verifier](docs/finality.md) treats datagrams and proof bundles as untrusted. Its caller must independently authenticate voting activation, cluster identity, each complete admitted stake and key record, and the target block. An attacker who supplies these trust inputs can construct a consistent fictional history. Ancestry also requires an authenticated replay source for every parent link. Apply rate limits to live traffic and bound concurrent collectors. Missing epochs suspend subsequent reports. Conflicting direct proofs at one slot halt the verifier.
 
+The optional Node service assumes a trusted process and a private local directory. Keep the latest journal digest outside that directory in rollback-protected storage. A retained digest authenticates a prefix. Losing a newer digest can hide later votes or a conflict. Reopening the journal rechecks all signatures. The journal contains public votes and does not encrypt them.
+
+Loopback access requires a separate bearer token. Anyone who obtains the token can request available proofs and learn which blocks are present. Keep it out of web clients, URLs and logs. A proof server can suppress evidence, observe requested targets or refuse service. Clients must authenticate the network, epoch records and target separately. Never use HTTP status or server diagnostics to settle a transaction.
+
 These checks concern block finality only. They cannot independently establish activation, transaction inclusion, successful payment execution or permission to release funds.
 
 The observer rechecks every saved vote. Its checkpoint cannot prove completeness or freshness. Keep the latest digest separately in rollback-resistant storage and retain raw captures. A sender can suppress evidence or cause resource exhaustion. Limit input rates and capture duration. A filtered recording detects conflicts only within its coverage. Preserve conflicting quorums for investigation. The Node file helpers assume a trusted local directory without hostile writers.

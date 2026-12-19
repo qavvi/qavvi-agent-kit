@@ -9,7 +9,7 @@ This implementation targets [draft revision 2d40958](https://github.com/solana-f
 Use Node.js 22.13 or later. Install once, then run the verifier offline.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.24.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
 npx --no-install qavvi-verify-finality --demo
 ```
 
@@ -149,11 +149,96 @@ The file helpers require POSIX no-follow opens, hard links and directory sync. T
 
 Restoring rechecks the network, draft revision, activation, epoch pin prefix, signatures and both stake tallies. Supply additional authenticated epochs on restart by extending the original ordered pins and records. Partial datagrams are discarded at checkpoint time. Replay overlapping capture segments to recover any vote split across a restart. Repeated valid votes never add weight twice.
 
-Each observer holds up to 4,096 partial votes and 16,384 verified votes across all tracked blocks. Use finite captures, rate limits and selected slots. At capacity the observer rejects more input. Preserve the original evidence and replay an appropriate subset including a direct proof for every required epoch. Never discard known conflict evidence. A malformed length or truncated final frame aborts capture processing.
+Each in-memory observer holds up to 4,096 partial votes and 16,384 verified votes across all tracked blocks. Use finite captures, rate limits and selected slots. At capacity the observer rejects more input. Preserve the original evidence and replay an appropriate subset including a direct proof for every required epoch. Never discard known conflict evidence. A malformed length or truncated final frame aborts capture processing.
+
+## Run a local proof service
+
+A backend can collect votes once and answer queries from other processes on the same machine. Each client downloads the signed evidence and checks it against its own authenticated records. It never accepts a server verdict as proof.
+
+Use Node.js 22.13 or later with a local POSIX filesystem. Node may print an experimental SQLite warning. This demo uses a temporary database, synthetic signatures and the loopback interface only.
+
+```sh
+npx --no-install qavvi-serve-finality --demo
+```
+
+The service rechecks five votes on restart. A client asking for slot 1250 receives HTTP 409 while epoch 11 is missing. After the sixth vote arrives, the client downloads the bundle and verifies the expected block. The demo closes the server and deletes its temporary files.
+
+### Start your own collector
+
+[Establish trust](#establish-trust-before-collecting-votes) first. Supply the same `trusted.json`, ordered `epochs.json` array and [framed capture](#use-your-own-capture) as the observer. The service does not connect to validators. Run these commands in your project with a new private directory outside source control.
+
+```sh
+mkdir -m 700 state
+npx --no-install qavvi-serve-finality --init-token state/token.json
+npx --no-install qavvi-serve-finality --trust trusted.json --epochs epochs.json \
+  --db state/votes.sqlite --token-file state/token.json --input votes.capture --port 9317
+```
+
+Use `--input -` for a pipe. Omit the port to let the OS choose one and read `baseURL` from the `ready` event. Keep stdout flowing. The command emits JSON lines with a journal head on open and after every accepted vote. Save the latest `head.digest` outside the journal in rollback-protected storage. The server continues serving after `caught-up` until you interrupt it.
+
+From a second terminal, set `SLOT` and `BLOCK_ID` from an independent source. Supply your own verified trust file and the same private token file.
+
+```sh
+npx --no-install qavvi-verify-finality --trust trusted.json --server http://127.0.0.1:9317 \
+  --slot "$SLOT" --block-id "$BLOCK_ID" --token-file state/token.json
+```
+
+The client exits unsuccessfully if the proof is unavailable or fails verification. It never falls back to an RPC. An HTTP 200 alone says nothing about the authenticity of the block.
+
+### Resume from disk
+
+Stop the server. Set `HEAD_DIGEST` to the latest separately retained digest. To resume without ingesting more votes, omit `--input`.
+
+```sh
+npx --no-install qavvi-serve-finality --trust trusted.json --epochs epochs.json \
+  --db state/votes.sqlite --token-file state/token.json --port 9317 \
+  --anchor "$HEAD_DIGEST" --input next.capture
+```
+
+The service commits each verified vote before reporting its quorum. Partial packets stay in memory. Overlap captures across restarts to recover split votes. A saved digest must match a prefix of the journal. A crash may leave extra committed votes beyond that prefix. The service checks the full chain, replays every signature and recomputes stake before serving. An old digest cannot detect loss of later votes. Keep your latest digest current, especially after a conflict.
+
+Use one writer and a physical directory you control. Keep the original authenticated records and extend them only with newly authenticated epochs. Conflicting direct proofs halt verification even after restart. Preserve the journal and captures for investigation. Never roll back to make a conflict disappear.
+
+### Integrate the proof service
+
+```js
+import { openFinalityIndex, startFinalityServer } from "@qavvi/capsules/finality/service"
+import { fetchVerifiedFinality } from "@qavvi/capsules/finality"
+
+// The Node collector owns the journal. Supply anchor on subsequent opens.
+const index = openFinalityIndex({ path, trust, epochs, anchor })
+try {
+  await saveDigestSeparately(index.head().digest)
+  const server = await startFinalityServer({ observer: index, token })
+  try {
+    for await (const datagram of source) {
+      const event = index.push(datagram)
+      if (event === "counted" || event === "quorum")
+        await saveDigestSeparately(index.head().digest)
+    }
+    const result = await fetchVerifiedFinality({
+      baseURL: server.baseURL, token, trust: clientTrust, target
+    })
+    console.log(result.slot, result.blockId, result.scope)
+  } finally {
+    await server.close()
+  }
+} finally {
+  try { await saveDigestSeparately(index.head().digest) }
+  finally { index.close() }
+}
+```
+
+Provide a secure digest store, your own datagram source, a random 32-byte bearer token as 64 lowercase hex characters and your independent client pins and block target. The Node-only service export in the full kit is `qavvi-agent-kit/solana/finality/service`.
+
+- The local service binds only to `127.0.0.1`. It requires a matching Host and a bearer token and refuses requests with an Origin header. Keep the token private. Never embed it in a browser app.
+- `GET /v1/finality/status` provides diagnostics. `GET /v1/finality/blocks/{slot}/{blockId}` returns a proof bundle, 404 for unseen targets or 409 for incomplete or different blocks. A halted observer cannot serve a proof.
+- Browser apps can import `fetchVerifiedFinality` from the universal entry point and use their own trusted HTTPS origin serving this same bundle format. Pin the origin in application configuration. A server can observe requests or withhold votes. The client rejects redirects and limits the body to 64 MiB by default. Use smaller `maxBytes` and a worker for untrusted inputs. `timeoutMs` limits transport time, excluding synchronous verification.
+- The index holds up to 262,144 verified votes with 4,096 partial votes in memory. Proofs still obey the portable archive limits. Use bounded capture windows. Preserve all evidence at capacity. SQLite operations and signature checks are synchronous. Run the collector in its own process.
 
 ## Stream votes and save evidence
 
-Supply complete QUIC datagram payloads from your own transport. The SDK never opens a socket. This example takes one target at a time. Use the same verifier across blocks to retain progress.
+Supply complete QUIC datagram payloads from your own transport. This verifier never opens a socket. This example takes one target at a time. Use the same verifier across blocks to retain progress.
 
 ```js
 import { createFinalityVerifier } from "@qavvi/capsules/finality"

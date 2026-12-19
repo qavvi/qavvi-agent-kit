@@ -27,6 +27,7 @@ const sdk = {
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
   bin: {
+    "qavvi-serve-finality": "cli/serve-finality.mjs",
     "qavvi-observe-finality": "cli/observe-finality.mjs",
     "qavvi-verify-finality": "cli/verify-finality.mjs",
     "qavvi-check-payment": "cli/check-payment.mjs",
@@ -40,6 +41,7 @@ const sdk = {
     "qavvi-capsule-worker": "cli/capsule-tdx-worker.mjs",
   },
   exports: {
+    "./finality/service": kit.exports["./solana/finality/service"],
     "./finality/files": kit.exports["./solana/finality/files"],
     "./finality": kit.exports["./solana/finality"],
     ".": kit.exports["./solana"],
@@ -80,6 +82,17 @@ const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
   for (const name of [
     "LICENSE",
+    "cli/serve-finality.mjs",
+    "cli/finality-token.mjs",
+    "src/capsules/finality-index.js",
+    "src/capsules/finality-service.js",
+    "src/capsules/finality-server.js",
+    "src/capsules/finality-client.js",
+    "src/capsules/finality-journal.js",
+    "src/capsules/finality-index.d.ts",
+    "src/capsules/finality-service.d.ts",
+    "src/capsules/finality-server.d.ts",
+    "src/capsules/finality-client.d.ts",
     "src/capsules/finality.js",
     "src/capsules/finality-core.js",
     "src/capsules/finality-observer.js",

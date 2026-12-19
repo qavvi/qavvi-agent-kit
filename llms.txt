@@ -4,6 +4,7 @@
 
 ## Qavvi Capsules
 
+- [Serve proofs locally and verify them independently](docs/finality.md#run-a-local-proof-service). Run `npm run capsules:serve-finality -- --demo` for a synthetic SQLite recovery and loopback check.
 - [Capture and replay draft validator votes](docs/finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npm run capsules:observe-finality -- --demo` in the Agent Kit checkout.
 - [Post-quantum block finality](docs/finality.md). Run `npm run capsules:verify-finality -- --demo` for an offline SIMD-0772 draft example. This verifies synthetic block votes, without asserting network activation or transaction inclusion.
 - [Mainnet SOL integration](docs/mainnet-payments.md). Run `npm run capsules:payment` from the [installed kit](docs/README.md#install-the-agent-kit) to verify a real Intel TDX review with example accounts. This check never signs or sends SOL.

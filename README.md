@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.24.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.24.0" />
+  <img src="https://img.shields.io/badge/version-0.25.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.25.0" />
   <a href="docs/sealed-protocol.md"><img src="https://img.shields.io/badge/Encryption-ML--KEM--768_%2B_X25519-d9ff80?style=flat-square&amp;labelColor=243321" alt="Encryption key exchange with ML-KEM-768 and X25519" /></a>
   <a href="docs/mainnet-payments.md"><img src="https://img.shields.io/badge/Review-ML--DSA--65-d9ff80?style=flat-square&amp;labelColor=243321" alt="Review signatures with ML-DSA-65" /></a>
   <a href="docs/capsule-tdx.md"><img src="https://img.shields.io/badge/Hardware-Intel_TDX-d9ff80?style=flat-square&amp;labelColor=243321" alt="Intel TDX hardware attestation" /></a>
@@ -28,7 +28,7 @@
 Run a hardware review of an unsigned SOL transfer with example accounts and a fresh mainnet blockhash. Use Node.js 24.22.1 or later in a new project. No wallet or funds required.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.24.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -46,16 +46,19 @@ Simulation shares the transaction with the RPC provider. Settlement is public. Y
 
 [Open Qavvi Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Verify in the terminal](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) · [Wallet guide](docs/wallet.md) · [How attestation works](docs/capsule-tdx.md#what-the-proof-covers)
 
-## Check post-quantum block finality offline
+## Check post-quantum block finality
 
 [Replay the SIMD-0772 draft](docs/finality.md) with synthetic validator votes. The verifier checks ML-DSA-44 signatures and both epoch stake thresholds. Watch it hold slot 1250 until a missing earlier proof arrives.
 
 ```sh
 npx --no-install qavvi-verify-finality --demo
 npx --no-install qavvi-observe-finality --demo
+npx --no-install qavvi-serve-finality --demo
 ```
 
 The second command [resumes a saved capture](docs/finality.md#capture-votes-and-resume-after-a-restart), rechecks five votes and waits for the last vote from epoch 11. In this checkout, use `npm run capsules:observe-finality -- --demo`. A block proof requires separately authenticated epoch records. This example verifies no live network activation or transaction inclusion.
+
+The third command starts a temporary [local proof service](docs/finality.md#run-a-local-proof-service). It recovers votes from SQLite and lets a separate client check a block against its own trusted records. Use Node.js on macOS or Linux.
 
 ## Verify a native post-quantum payment on Edgenet
 
@@ -102,7 +105,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 [Check the SDK archive checksum](docs/solana-capsules.sha256) or [build it from this checkout](docs/edgenet.md#integrate-the-sdk).
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.24.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.25.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

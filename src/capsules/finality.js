@@ -19,3 +19,5 @@ export {
 } from "./finality-core.js";
 export { createFinalityObserver } from "./finality-observer.js";
 export { encodeFinalityFrame, readFinalityFrames } from "./finality-capture.js";
+
+export { fetchVerifiedFinality } from "./finality-client.js";

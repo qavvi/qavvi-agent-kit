@@ -17,7 +17,7 @@ import {
 } from "./finality-wire.js";
 
 const format = "qavvi.simd-0772.checkpoint.v1";
-const maxVotes = 16384;
+const memoryLimit = 16384;
 function check(ok, message) {
   if (!ok) throw Error(message);
 }
@@ -45,6 +45,13 @@ function encodeEpoch(record) {
 }
 
 export function createFinalityObserver(trust, epochs, saved) {
+  return buildObserver(trust, epochs, saved);
+}
+
+// Internal adapter for the Node journal. A vote must be durably appended after
+// verification and before its quorum is published. No storage in the browser path.
+export function buildObserver(trust, epochs, saved, storage) {
+  const maxVotes = storage?.maxVotes ?? memoryLimit;
   const {
     verifier,
     network,
@@ -88,7 +95,8 @@ export function createFinalityObserver(trust, epochs, saved) {
     } catch {
       return "dropped";
     }
-    entry.votes.set(vote.voteAccount, vote);
+    const reference = storage ? storage.retain(vote, epoch) : vote;
+    entry.votes.set(vote.voteAccount, reference);
     blocks.set(key, entry);
     voteCount++;
     const summary = entry.tally.summary();
@@ -120,8 +128,12 @@ export function createFinalityObserver(trust, epochs, saved) {
   }
   function proof(entry) {
     const chunks = [];
-    for (const vote of entry.votes.values())
-      chunks.push(...encodeVerifiedChunks(vote, shredVersion));
+    for (const reference of entry.votes.values())
+      chunks.push(
+        ...(storage
+          ? storage.chunks(reference)
+          : encodeVerifiedChunks(reference, shredVersion)),
+      );
     return { ...entry.target, chunks };
   }
 
@@ -202,6 +214,8 @@ export function createFinalityObserver(trust, epochs, saved) {
     }
   }
   if (saved !== undefined) restore(saved);
+  if (storage)
+    storage.open({ network, pins, epochCount: records.length }, accept);
 
   function inspectBlock(input) {
     const target = block(input);
@@ -240,6 +254,9 @@ export function createFinalityObserver(trust, epochs, saved) {
         selected.set(index, entry);
     }
     selected.set(end, blocks.get(blockKey(result)));
+    let votes = 0;
+    for (const entry of selected.values()) votes += entry.votes.size;
+    check(votes <= 65536, "Proof exceeds the portable bundle limit.");
     const proofs = Array.from({ length: end + 1 }, (_, index) =>
       proof(selected.get(index)),
     );

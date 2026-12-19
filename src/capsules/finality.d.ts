@@ -169,3 +169,5 @@ export function createFinalityObserver(
   epochs: FinalityBundle["epochs"],
   checkpoint?: unknown,
 ): FinalityObserver;
+
+export * from "./finality-client.js";

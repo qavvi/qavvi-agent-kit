@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+
+- [Serve draft block proofs locally](docs/finality.md#run-a-local-proof-service). The Node service saves each accepted vote in SQLite before publishing its tally. It rechecks the entire journal on restart and stops on conflicting quorums.
+- Use `fetchVerifiedFinality` in Node or a browser to verify a downloaded proof against independently selected epoch records and an exact block. The client rejects gaps, redirects and oversized responses.
+- Run `qavvi-serve-finality --demo` to see a proof withheld and then verified using synthetic votes. The demo requires a POSIX filesystem and uses loopback only.
+
 ## 0.24.0
 
 - [Collect and resume SIMD-0772 draft votes](docs/finality.md#capture-votes-and-resume-after-a-restart) across multiple blocks. Restore by checking every saved signature against separate validator records.
