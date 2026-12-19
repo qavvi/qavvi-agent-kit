@@ -16,6 +16,7 @@ Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana
 
 ## Solana block finality
 
+- [Capture and replay draft validator votes](finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npm run capsules:observe-finality -- --demo` in the Agent Kit checkout.
 - [Verify SIMD-0772 draft proofs offline](finality.md). Test synthetic votes, stream datagrams and check quorum across epochs.
 
 ## Solana payments

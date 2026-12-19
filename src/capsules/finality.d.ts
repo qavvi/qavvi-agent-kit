@@ -122,3 +122,50 @@ export function replayFinalityBundle(
   trust: FinalityTrust,
   target: FinalityBlock,
 ): Readonly<{ result: FinalityResult; trace: readonly FinalityTraceEntry[] }>;
+
+export * from "./finality-capture.js";
+export type FinalityCheckpoint = Readonly<{
+  format: "qavvi.simd-0772.checkpoint.v1";
+  revision: typeof SIMD_0772.revision;
+  genesisHash: string;
+  activationEpoch: string;
+  activationSlot: string;
+  shredVersion: number;
+  epochCount: number;
+  pinDigest: string;
+  /** Includes subquorum votes. Not a verified finality bundle. */
+  proofs: readonly FinalityDatagrams[];
+}>;
+export interface FinalityObserver {
+  /** Accept a single datagram. Quorum can still be waiting on an earlier epoch. */
+  push(bytes: Uint8Array): "pending" | "dropped" | "counted" | "quorum";
+  status(): ReturnType<FinalityVerifier["status"]> &
+    Readonly<{
+      blockCount: number;
+      voteCount: number;
+      pendingVotes: number;
+    }>;
+  /** Captures authenticated votes only. Reassembly buffers are intentionally discarded. */
+  checkpoint(): FinalityCheckpoint;
+  /** Diagnostic state. Use verifyBlock for a strict decision. */
+  inspectBlock(target: FinalityBlock): FinalityBlock &
+    Readonly<{
+      state:
+        | "unseen"
+        | "collecting"
+        | "waiting-for-epoch"
+        | "verified"
+        | "different-block";
+      proof: FinalityProof | null;
+    }>;
+  /** Requires epoch continuity. Includes only the direct proof for the target and one per earlier epoch. */
+  exportBundle(target: FinalityBlock): FinalityBundle;
+  verifyBlock: FinalityVerifier["verifyBlock"];
+  verifyAncestor: FinalityVerifier["verifyAncestor"];
+}
+/** Accepts base64 JSON epoch records matched to independent pins. Restores by replaying every saved signature. */
+export function createFinalityObserver(
+  trust: FinalityTrust,
+  epochs: FinalityBundle["epochs"],
+  checkpoint?: unknown,
+): FinalityObserver;

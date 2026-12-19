@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0
+
+- [Collect and resume SIMD-0772 draft votes](docs/finality.md#capture-votes-and-resume-after-a-restart) across multiple blocks. Restore by checking every saved signature against separate validator records.
+- Read length-prefixed datagrams from files, pipes or browser streams. Export a proof for an exact block after checking epoch continuity. Conflicting quorums halt reporting, including on replay.
+- Use `qavvi-observe-finality --demo` for a synthetic restart and recovery. File storage requires a local POSIX directory and a separately retained digest. The SDK opens no validator connection.
+
 ## 0.23.0
 
 - [Verify SIMD-0772 draft block proofs](docs/finality.md) in Node.js and browsers. Check ML-DSA-44 votes against independent epoch pins, require both stake thresholds and hold back later blocks across missing epochs.

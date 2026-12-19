@@ -9,7 +9,7 @@ This implementation targets [draft revision 2d40958](https://github.com/solana-f
 Use Node.js 22.13 or later. Install once, then run the verifier offline.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.23.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.24.0.tgz
 npx --no-install qavvi-verify-finality --demo
 ```
 
@@ -67,6 +67,89 @@ For interoperability, the Qavvi digest is lowercase SHA-256 hex of the following
 2. Decoded 32-byte genesis hash, then epoch, first slot and last slot as little-endian u64 values.
 3. Validator count as a little-endian u32.
 4. Rows sorted lexicographically by decoded vote account. Each row contains that 32-byte account, little-endian u64 stake and the raw 1,312-byte ML-DSA-44 key.
+
+## Capture votes and resume after a restart
+
+Use the observer when one feed carries votes for multiple slots or when a block needs more votes than a single recording contains. It checks each complete vote, saves progress across blocks and waits for missing epochs. Run the recovery example after installing the SDK.
+
+```sh
+npx --no-install qavvi-observe-finality --demo
+```
+
+The demo writes a temporary checkpoint with five synthetic votes, opens it with a separate SHA-256 pin and checks every signature again. Slot 1250 has a quorum, but epoch 11 is still missing. One late vote completes that epoch. The observer exports a bundle, then a fresh verifier checks it. The demo removes its temporary files.
+
+### Use your own capture
+
+Create the [independent trust file and epoch records](#establish-trust-before-collecting-votes) first. The separate `epochs.json` file is a JSON array of complete records with base64 public keys, like the `epochs` array in the sample bundle. Preserve your original capture until you have verified a successful save. Use a new filename each time.
+
+```sh
+npx --no-install qavvi-observe-finality --trust trusted.json --epochs epochs.json \
+  --input first.capture --save first.json
+```
+
+Store the returned `checkpointSha256` separately in trusted storage as the latest checkpoint identifier. To resume, supply that exact value as `CHECKPOINT_SHA256`. Obtain `SLOT` and `BLOCK_ID` independently from your application.
+
+```sh
+npx --no-install qavvi-observe-finality --trust trusted.json --epochs epochs.json \
+  --resume first.json --sha256 "$CHECKPOINT_SHA256" --input late.capture \
+  --save second.json --slot "$SLOT" --block-id "$BLOCK_ID" --export proof.json
+
+npx --no-install qavvi-verify-finality --trust trusted.json --proof proof.json \
+  --slot "$SLOT" --block-id "$BLOCK_ID"
+```
+
+The observer writes at the end of the stream. Use `--input -` for a finite pipe. Add `--slots 1050,1150,1250` to collect only selected slots. The filter allows competing block IDs at each selected slot. Excluding a required earlier epoch still prevents verification. A filtered feed cannot reveal conflicts outside its coverage.
+
+| Exit | Observer result |
+| --- | --- |
+| 0 | Capture saved. If an exact target was requested, the target passed verification. Without a target there is no block decision. |
+| 2 | Capture saved. The requested block is unseen, still collecting votes, waiting for an earlier epoch, or differs from a block with quorum. No proof exported. |
+| 1 | Processing failed. Inspect stderr. Keep the original inputs. Conflicting direct proofs halt reporting and the CLI attempts to preserve both sets of votes for investigation. |
+
+A checkpoint may include a single vote from a block without quorum. A proof bundle is only available after verification. It contains the requested direct proof, one proof for each required earlier epoch, and supporting epoch records. It omits unrelated targets and incomplete quorums. The receiving application must supply its own trust pins and target.
+
+### Integrate a validator feed
+
+Supply a source of v2 datagram payloads. The SDK handles framing for saved captures and pipes. It does not connect to a validator or implement QUIC. The Qavvi capture format prefixes each datagram with a little-endian u16 payload length of 336 or 1156. `encodeFinalityFrame(bytes)` adds that prefix. `readFinalityFrames(stream)` accepts a byte stream split anywhere, including a browser Blob stream. If your transport already returns individual datagrams, call `observer.push(bytes)` directly.
+
+```js
+import {
+  createFinalityObserver, readFinalityFrames, verifyFinalityBundle
+} from "@qavvi/capsules/finality"
+
+const observer = createFinalityObserver(trust, epochs, previousCheckpoint)
+for await (const packet of readFinalityFrames(captureStream)) {
+  observer.push(packet)
+}
+const snapshot = observer.checkpoint()
+const decision = observer.inspectBlock(target)
+if (decision.state === "verified") {
+  const bundle = observer.exportBundle(target)
+  const checked = verifyFinalityBundle(bundle, trust, target)
+  console.log(checked.slot, checked.blockId)
+}
+```
+
+Omit the third argument on first use. The observer drops invalid votes, unrelated accounts and duplicates. It stops collecting for one block ID at quorum. It continues checking votes for competing block IDs. Check `status().missingEpoch` if a direct quorum remains pending. Use `verifyBlock(target)` for a strict decision. A second quorum for a different block at the same slot throws `QAVVI_FINALITY_CONFLICT` and halts reporting. An intact checkpoint containing the conflict also fails on restore.
+
+Node applications can store the snapshot in an existing trusted physical directory. Replace these file helpers with your own storage in a browser. The full Agent Kit paths are `qavvi-agent-kit/solana/finality` and `qavvi-agent-kit/solana/finality/files`.
+
+```js
+import {
+  saveFinalityCheckpoint, loadFinalityCheckpoint
+} from "@qavvi/capsules/finality/files"
+
+const pin = await saveFinalityCheckpoint("session-001.json", snapshot)
+// Persist the pin independently and retrieve the latest trusted pin at startup.
+const saved = await loadFinalityCheckpoint("session-001.json", pin)
+const resumed = createFinalityObserver(trust, epochs, saved)
+```
+
+The file helpers require POSIX no-follow opens, hard links and directory sync. They reject overwrites and limit JSON files to 64 MiB. The file digest covers the exact bytes. An attacker able to roll back both the checkpoint and its trusted pin could erase progress or evidence of a conflict. Retain pins in storage protected against rollback. A digest alone cannot authenticate a network.
+
+Restoring rechecks the network, draft revision, activation, epoch pin prefix, signatures and both stake tallies. Supply additional authenticated epochs on restart by extending the original ordered pins and records. Partial datagrams are discarded at checkpoint time. Replay overlapping capture segments to recover any vote split across a restart. Repeated valid votes never add weight twice.
+
+Each observer holds up to 4,096 partial votes and 16,384 verified votes across all tracked blocks. Use finite captures, rate limits and selected slots. At capacity the observer rejects more input. Preserve the original evidence and replay an appropriate subset including a direct proof for every required epoch. Never discard known conflict evidence. A malformed length or truncated final frame aborts capture processing.
 
 ## Stream votes and save evidence
 

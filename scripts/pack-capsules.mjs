@@ -27,6 +27,7 @@ const sdk = {
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
   bin: {
+    "qavvi-observe-finality": "cli/observe-finality.mjs",
     "qavvi-verify-finality": "cli/verify-finality.mjs",
     "qavvi-check-payment": "cli/check-payment.mjs",
     "qavvi-verify-edgenet-swap": "examples/solana/edgenet-swap.mjs",
@@ -39,6 +40,7 @@ const sdk = {
     "qavvi-capsule-worker": "cli/capsule-tdx-worker.mjs",
   },
   exports: {
+    "./finality/files": kit.exports["./solana/finality/files"],
     "./finality": kit.exports["./solana/finality"],
     ".": kit.exports["./solana"],
     "./http": kit.exports["./solana/http"],
@@ -79,6 +81,13 @@ try {
   for (const name of [
     "LICENSE",
     "src/capsules/finality.js",
+    "src/capsules/finality-core.js",
+    "src/capsules/finality-observer.js",
+    "src/capsules/finality-capture.js",
+    "src/capsules/finality-capture.d.ts",
+    "src/capsules/finality-files.js",
+    "src/capsules/finality-files.d.ts",
+    "cli/observe-finality.mjs",
     "src/capsules/finality.d.ts",
     "src/capsules/finality-wire.js",
     "src/capsules/finality-wire.d.ts",
