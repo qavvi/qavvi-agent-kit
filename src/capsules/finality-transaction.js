@@ -10,6 +10,7 @@ import {
   createFinalityEngine,
   verifyFinalityBundle,
 } from "./finality-core.js";
+import { verifyFinalityAncestry } from "./finality-ancestry.js";
 import { fetchVerifiedFinality } from "./finality-client.js";
 import { verifyTransactionInclusion } from "./finality-inclusion.js";
 import {
@@ -60,7 +61,15 @@ async function verifyBlockAndEntry(options, wire) {
   const { network, pins } = createFinalityEngine(options.trust);
   const trust = { ...network, epochDigests: pins };
   const target = block(options.target);
-  const { inclusion, bundle, service } = options;
+  const { inclusion, bundle, service, descendant, links } = options;
+  const ancestry = descendant !== undefined || links !== undefined;
+  check(
+    !ancestry ||
+      (descendant !== undefined &&
+        links !== undefined &&
+        service === undefined),
+    "Ancestor verification requires the direct bundle and a complete parent path.",
+  );
   check(
     (bundle !== undefined) !== (service !== undefined),
     "Choose exactly one finality proof source.",
@@ -70,8 +79,9 @@ async function verifyBlockAndEntry(options, wire) {
     { ...target, shredVersion: network.shredVersion },
     wire,
   );
-  const finality =
-    service === undefined
+  const finality = ancestry
+    ? await verifyFinalityAncestry({ trust, target, descendant, bundle, links })
+    : service === undefined
       ? verifyFinalityBundle(bundle, trust, target)
       : await fetchVerifiedFinality({ ...service, trust, target });
   const { firstShredIndex, entryIndex, transactionIndex, transactionDigest } =
@@ -260,11 +270,14 @@ export async function verifySettlementArchive({ trust, expected, proof }) {
     "intent",
     "replayPublicKey",
   ]);
-  const { bundle, inclusion, receipt } = fields(proof, [
-    "bundle",
-    "inclusion",
-    "receipt",
-  ]);
+  const { bundle, inclusion, receipt, descendant, links } = fields(
+    proof,
+    Object.hasOwn(proof, "descendant")
+      ? ["bundle", "inclusion", "receipt", "descendant", "links"]
+      : ["bundle", "inclusion", "receipt"],
+  );
+  if (Object.hasOwn(proof, "descendant"))
+    check(descendant && links, "Incomplete parent path.");
   return verifyFinalizedTransfer({
     trust,
     target,
@@ -274,5 +287,7 @@ export async function verifySettlementArchive({ trust, expected, proof }) {
     bundle,
     inclusion,
     receipt,
+    descendant,
+    links,
   });
 }

@@ -174,3 +174,6 @@ export * from "./finality-client.js";
 export * from "./finality-inclusion.js";
 export * from "./finality-builder.js";
 export * from "./finality-transaction.js";
+export * from "./finality-ancestry.js";
+export * from "./consensus.js";
+export * from "./consensus-build.js";

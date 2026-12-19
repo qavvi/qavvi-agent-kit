@@ -1,0 +1,33 @@
+{
+  "parentSlot": "1199",
+  "parentBlockId": "2wupRQNmcKKyGYVpot8LHKx7JXpwRRdRkpeHXC38mDZ7",
+  "firstShredIndex": 32,
+  "descendant": {
+    "slot": "1204",
+    "blockId": "3nNgj5fh423qu1orAfd8LQXGpnMnTCEH88ALi8nKUkUr"
+  },
+  "links": [
+    {
+      "slot": "1204",
+      "blockId": "3nNgj5fh423qu1orAfd8LQXGpnMnTCEH88ALi8nKUkUr",
+      "parentSlot": "1202",
+      "parentBlockId": "EivGJBQPByc76Kx9qYrkGSPvJQ1QoF4rV9N9rYPL9BM7",
+      "fecRoots": [
+        "8uJhPYgmPNdQdjYrLn1nJrgz3oiUepWqzXz47GEQGjF6",
+        "BPaEZp1aWqAKKNQ9bgnPXTeFUwe5DHmdbdHfMSDGXmCH",
+        "FV6PUxzCyuFhtMZTE3vLGMLBEgr7X1p9waPSAMptAPDZ"
+      ]
+    },
+    {
+      "slot": "1202",
+      "blockId": "EivGJBQPByc76Kx9qYrkGSPvJQ1QoF4rV9N9rYPL9BM7",
+      "parentSlot": "1200",
+      "parentBlockId": "9eP6rrrjJb8M795UEu6rFmWefRgCP7DMGrZ18VRBqwNN",
+      "fecRoots": [
+        "AJ8BZg118JBvxZLVzjDSMyo3ofoXpTHntjwcPqusczyy",
+        "AgNtcCaBaJRD2dYwnPKSsGhULGF2UJhnixJ1vqYXyj8s",
+        "BmLurwYmyDkc7DmFCvspcrk4rXJVRBFaxBYuHe4at53E"
+      ]
+    }
+  ]
+}

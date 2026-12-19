@@ -41,17 +41,28 @@ function parseProof(input) {
       "dataShreds",
       "previousShred",
     ]);
-  block({ slot: parentSlot, blockId: parentBlockId });
-  const count = Array.isArray(fecRoots) && fecRoots.length;
-  check(
-    Number.isInteger(count) && count > 0 && count <= maxShreds / dataPerSet,
+  const { blockId, roots } = computeBlockCommitment(
+    parentSlot,
+    parentBlockId,
+    fecRoots,
   );
   check(
     Array.isArray(dataShreds) &&
       dataShreds.length > 0 &&
-      dataShreds.length <= count * dataPerSet &&
+      dataShreds.length <= roots.length * dataPerSet &&
       dataShreds.length % dataPerSet === 0,
     "Expected one complete entry batch of data shreds.",
+  );
+  return { blockId, parentSlot, roots, dataShreds, previousShred };
+}
+
+// Shared with the ancestry verifier. This hashes committed parent metadata
+// and FEC roots only. A caller must authenticate the resulting child ID.
+export function computeBlockCommitment(parentSlot, parentBlockId, fecRoots) {
+  block({ slot: parentSlot, blockId: parentBlockId });
+  const count = Array.isArray(fecRoots) && fecRoots.length;
+  check(
+    Number.isInteger(count) && count > 0 && count <= maxShreds / dataPerSet,
   );
   const roots = [];
   for (let i = 0; i < count; i++) {
@@ -72,13 +83,7 @@ function parseProof(input) {
       next.push(join(level[i], level[i + 1] ?? level[i]));
     level = next;
   }
-  return {
-    blockId: bs58.encode(level[0]),
-    parentSlot,
-    roots,
-    dataShreds,
-    previousShred,
-  };
+  return { blockId: bs58.encode(level[0]), roots };
 }
 
 // Internal assembly helper only. Never use the result as the verifier's pin.

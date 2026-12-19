@@ -21,6 +21,9 @@ Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana
 
 ## Solana block finality
 
+- [Check consensus without RPC](consensus.md). [Verify an example in your browser](https://qavvi.xyz/consensus).
+- [Build epoch pins from trusted replay](finality-bootstrap.md) and [assemble a proof from raw votes and data shreds](consensus-build.md).
+
 - [Verify transaction inclusion and SOL settlement](finality-settlement.md). Run `npm run capsules:verify-settlement -- --demo` for a synthetic block and a transfer executed locally in LiteSVM.
 - [Serve proofs locally and verify them independently](finality.md#run-a-local-proof-service). Run `npm run capsules:serve-finality -- --demo` for a synthetic SQLite recovery and loopback check.
 - [Capture and replay draft validator votes](finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npm run capsules:observe-finality -- --demo` in the Agent Kit checkout.

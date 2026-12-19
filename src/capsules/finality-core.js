@@ -517,6 +517,12 @@ export function loadEpochs(verifier, epochs, onRecord) {
 
 function runBundle(bundle, trust, target, trace) {
   const requested = block(target);
+  return verifierFromBundle(bundle, trust, trace).verifyBlock(requested);
+}
+
+// Keep all authenticated direct certificates available for ancestor checks,
+// including those outside the requested descendant's own epoch.
+export function verifierFromBundle(bundle, trust, trace) {
   const verifier = createFinalityVerifier(trust);
   const { revision, epochs, proofs } = fields(bundle, [
     "revision",
@@ -534,7 +540,8 @@ function runBundle(bundle, trust, target, trace) {
   loadEpochs(verifier, epochs);
   let totalChunks = 0;
   const seen = new Set();
-  for (const proof of proofs) {
+  for (let i = 0; i < proofs.length; i++) {
+    const proof = Object.getOwnPropertyDescriptor(proofs, i)?.value;
     const { epoch, slot, blockId, chunks } = fields(proof, [
       "epoch",
       "slot",
@@ -553,7 +560,11 @@ function runBundle(bundle, trust, target, trace) {
       epoch,
       slot,
       blockId,
-      chunks: chunks.map((chunk) => binary(chunk, [1156, 336])),
+      chunks: Array.from({ length: chunks.length }, (_, index) =>
+        binary(Object.getOwnPropertyDescriptor(chunks, index)?.value, [
+          1156, 336,
+        ]),
+      ),
     });
     check(
       verified.directProofVerified,
@@ -573,5 +584,5 @@ function runBundle(bundle, trust, target, trace) {
       );
     }
   }
-  return verifier.verifyBlock(requested);
+  return verifier;
 }

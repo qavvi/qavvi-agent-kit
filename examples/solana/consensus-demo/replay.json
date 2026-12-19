@@ -1,0 +1,192 @@
+{
+  "format": "qavvi.simd-0772.validator-replay.v1",
+  "revision": "2d40958ce17c733d52a230d374ba1961734c3844",
+  "genesisHash": "9QZouCApYgSPdzGnvutpt43gdQz51Cupvm5UJ3PNu6S9",
+  "shredVersion": 4242,
+  "activationEpoch": "10",
+  "activationSlot": "1010",
+  "registrationActivationSlot": "800",
+  "admissionActivationSlot": "900",
+  "epochSchedule": {
+    "slotsPerEpoch": "100",
+    "warmup": false
+  },
+  "epochs": [
+    {
+      "epoch": "10",
+      "firstSlot": "1000",
+      "lastSlot": "1099",
+      "selectionEpoch": "9",
+      "bankSlot": "900",
+      "parentSlot": "899",
+      "bankHash": "9nbGuW3218jJVQ8ZFNTFfgBqFspMnNkAm22AmRM3CPAU",
+      "previousBoundaryHash": null,
+      "admittedCount": 3,
+      "totalStake": "100",
+      "validators": [
+        {
+          "voteAccount": "5UTGCjvJx5EBjHWVzLA73Rpvxcc6LBspqkrb1DVgG5PL",
+          "effectiveStake": "40",
+          "registration": {
+            "address": "4nKSxh4Tq7oWZK8rJ6cSRSd9BFtfXrutKLh1cRHwTd5L",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMb12av8iweQZucSbYM742J4hSEWWwdI2bdF6+KV32jHnDE4eB3PupYleBXkpzN8UF4b5KZfpYw33sp0+ESc8R1E35LqK778/8ZaPOiB4WHJ99FdLhoTFAWbgInj/11IF4wNXpoUW3Vlnq6V0zkjaYzl2xgfwRvZCAL6H2aAMGLUvoe5U8rj0iuOYZh7ehAcWEqKRmDAuzY0lkA1dNIjVM3qIiywRoKVmG6tnjo5ijLw9xXNt6b0LoeVNo77ApX5JKoTIuOh5xOQaWXsEvzhhT5DnTnSC1QpYKy3qKEunoYYZ9SYXvHHYSz1z/CGBgQF/dpeMJCWRsw4Xr/oNwcWhkz+/ARVVS4C9VSOXsRBMCEhHKA6g4myUiuPMF/pbwK5LlUMYFJvnuQPvCFc0rLljL7M+4LNNK5tF62SIayaFkJ7AIwXQPxwr2rXvd1+VLwpT4v1FVaKyniY92AWmdtFDJ7y1Kqltap1BC9+5o4JS5v54KsR7HHjSzZ3CASreKTzrn4WqtgikTS9U37w+mYJ+BFc7ckY12thMwMhe9E8bhLmGirThBzYL1tsBk13rX1zGw7exgMB0VMqEqHE8I0CnXmni3jgb9KpjvifTed+5jc0LkczIbmgLXsbdMlvQGoF+PbPtbwWzSz+B4o7KMZHHveatGEZc71WFq44vjSu0PNK1orStNZ8pFONOAo8D3NdHCVfyU42EWcQ3NNYiybmdbQJzRLLF8+/6t84pX4Qb5V1WxIvQQGfomcI1hHWzPXv3djgrHR+nrIuIVNOinktPvO3RqNQlDx3eCGTx/WJPbjHL1S+Ms7+PSqLGtSRdOQezFY3QCHHos4hDIT+57DZeX5TOhAxAb4hjbT7BcdM6vLQUn3uiG+xnKHNeDKlz9xB5xEhJpHlpSzNrUaBrmn7zkGbeDUnbITbJh14A1Q2HikCvXj3k3Jb8bYCSIoRdDRC4Cgytd9oGybVkzVZCZHOuKgpJKO+cwPkMCpVRv44rpMVoyJaS4j0lVY3K2R9Vyb85XobFw6RzVPa/pa5Bhzjh7HD7DXBf7DXXW/hfNOY3Pcce0sXfx01VpSPzqbypa+yxLpb4nvUiGizAMKJrjLdDNMc0tAtN4F6hlt3Oj8Ju1I4RyES4i3C+YeftKbI02z4xTgcZpWZ4qsFhiRChbIlHjDQp2EybQPYApzlsGBJ5+QsrEEC22D+WqtirlobJtrkNmWwivyX6qft2lxGuF95GiWCClE7IKcjRRq77te9m9kztWvbi8iXMeSGltSDbZVqXTbbFiQ5fEl9peOrQ0+Lm6QEmuGxyY/R3vHlidEpMr5RbG0wDLTPmVJxBSYMNvnZLDCCCiueS/Fws2p/yQIxfeX1F7mwXg9VUlqmawaU74F2bQUN8LuDHUSBntD0Nk9e4yEGtYFnHL2UuBMlKcr13wUWZIVK/7mIPYxG31qCTgVPvsD91g3YH9DPOOX2WQspFKhqQ8R/t3NhuuC0+OzEsGna7f4aSmk3qD+XL5Jkig+/zwp1LVhtIJeHcDL7ctL1Adhhcs4b99DWFemkcD8QHe1SwSURp4hn4TTNK3RSwZ1d9twjCwJc9sypiwXeEZpb04RnrMmTcXdomgCdo7hic3xG1dhtcUudURq7Nbiqcr65IuBa3mKuQ9WZPOoBDiraCEutU1dMVEKm+Yf35FiLtnnSpwGeif3LCUBAopxqq0z3jG8Ioe9YDIOko7du6pZeOBKCL954HVyD0b27HaRBYJjw=",
+            "lastWriteSlot": "820"
+          }
+        },
+        {
+          "voteAccount": "68vjMLJrsTPLaDh8QENdZd9kUqW2KZLEE6hbk3xsMGDN",
+          "effectiveStake": "20",
+          "registration": {
+            "address": "D9DEF7MayZbqA9iaULjxAuDJoMVH72ihbq6RvMJDk2b8",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMf0DAeoJFW4febqRaIK1fUpXZFYpT0pfJWAne46nLV6gXmtuAkNiBaniz3JOZTUh5PqMcRvirT5UGf2iWO0qYhlNOyr4YjY406S06LbNI6oijKJ7vxFJgq6wRAm584JgbHm065JIea5iRtZMbXvfFGYeMieOwMoSYdbjMtUxr5IB8ndPvsJD48HG+49rgDrFRZKKt76lRDgWddrR1T0KWNPnPMIdjTEvUuquV/mEUPgyy2Tz3HDYzKG69AgN5jBsD/n8/kKGEcE/qUhzOhwKDCRA/sPAUVZc8Tmy+5KCKknXDozfPMc0+R/rIk7j6fUTRfwu4P+yIQHh5Z+ySZU0lbUNAg2LwGKyWUaBze2M27E6ugXvewYAGes/uPFjjybc7pyavaUw2KCsk0RY+FsB4/wroz+Vow8r4HQENnJP7x1ayJHo0dm059Mw4irXwixnhxA2I1LDsM36i8V+Z2mE+KbB9rpNzJVVNSm8WMbvPDX5IBVXon1Z7YwOQJpFUZDGOJ4hAVRmQlDfueWa2Yk1bev15pDuUy7yQuM69tVqvVem9i62bzuBZaVEwN2qJkCKNO0OMaSYf13qqIE5kB63PujqznOT1y0Q2RiSpHTKL7wjiKZxPmGovLdal2MocvODrGd1KILJhSAX+aLwQFJNlWi/OE/lRoE8Sf6XWzUNRyQljY6QHrYZi3RZ/YZoio3yiCQYn46tthtPe0VGi+y6lLW2HdYnsfzYT4eHW9zrI0AatJkn5gv5KO1X2nV6JKEc1yqOkYxL0vdA5AfdprtoyZaMb26cTkmgTBk5iGTzL9yGfUFgiBsQ8wjeEH3Jv/iRvZ/Gz45N45WtGhICxLHD0i616g9XUW5/gd2IFcWBcb/du6fcjMU5a0qmu83AEGFS0X4sNOMJaieNEIrbktboRUcbq95TwEXfYGnHNu/YEQ+m2iG0qie2k3BBnHlMo0fLFY3TH38W6aphvuoxfdIxhP21IR3JarQ9uPy0c5Sw4r1aOmuLVQmDTd+3V1UHDqupcfmpESo6GLO/jmi0+1pRKmRGZGbQgwqV7rAKBbmnsD1uKy9v5PztuxB7e9LoEIzl8lfW6OUknFMvwxmhoQ4zLNHjflwHO+fApAN/58ZWLl7I7xWo/r0ANdrIPjMZr19t9PZqDmZVxrLwdOwGAKnnS6Wpo2MVGZXUqpTWJyqBZS0LoGVhdRn3TF60kZSXzKAfD4AvD2rSrZ1+JzLu7IHSlK8TmLgRfqpfJxUroGWCxwjeUQaMr/TlhUihD1w+HDstQSPFXhUEB/eeAR5V4hZxETQn9BFt2yQd7wzbn6SeT+ophERGFJv5POpzyWuVCoq6tqjfZ1RjKdZ/FZkelnKKz9xJEWHd2R3k5stG6YR7StD8ANJIygEkLjBb27iF5UQzR2VAWVsYeBkVxWmtXokn3XYfAiIU76lr3w8bNGKQOj0n1uiDB45s/s75HBq5jRckOJmsLjMp7PxDUTtP2Ui6emkOExh4OTCifzGZeg7wgKFUw7bD+ST29lUj1R/G02OHfEviO8zNcaDDTyMv247JK6d/gBCpLDzmi7kypV0JcTgH56n+jPT1wtUVFuHnO7DaJebVCsVKEyPSY77q50M4w09Rzc7Lzgc36GR/7XCfBI3E+37zoJ39ponKoud9ETdwhREwKv4jTpFC7FzOEqu6frSIqJ/ntK4IV/3G9l0XtvZ/h8J2jsXij8BPTTK+Wk+rju9RHH/xVckwX3nwPElbzYI=",
+            "lastWriteSlot": "821"
+          }
+        },
+        {
+          "voteAccount": "W4F2XdQ6TtjCVev1E8xsfdhdnXNciANYjWedYvW3grf",
+          "effectiveStake": "40",
+          "registration": {
+            "address": "AkBda6eU2xgX3dAZaApzQdma941VriQXcDpVEyFCoWcp",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMWFVI3UZ5JVi+DD8zWvf32F/eq3dZYRizw+gr6MCB7TXH2V62OX2zb9PHKATFJi+Rk4UG1PxIajs22oe3ga1qEDXHyIKuumvZB9ENq53jivCUqbj2QQBCRwu8r32iaB5fHxbnljfwVNXmhcGIUFGlTLS2KVwIC4zFzQHX5USMCT9Z8EOKLPGBHZz2i2/u6OlWekfEiR3SyNA74M65aquFtg0YOKWYT5pcB403cQ+UaI7Bu0nzKpvoLDlErgRoPrsOOhHRZJ06OLulft5GWUB2bAsrfLcmwiY1OwfvTO3Q7F//s3iimVYEngPaBvS3gBOoZba6hS76ykYTWSHORS1QZvRlU83CvouS0Ge1Ay8JvXWSkYEOV/qmO7K7zJQj+cdMHvpCjQrIaZo56dWzZt/w2X5OlOdtruMWy9t6B4pzO+R1z3R13ut/gSmuiImpMyhV7V3uiIyzPzOOdMUZuqSIw43NI2VRZUG0FvfaFUe9ydwaNvm/suBHzyMS1OirZXQDO20RuViGY+Enmf6v1PN7+f9cz+LRbAKqPppnCIacEtxyYybvqjARNV/56aVwzD3eFGVDAZkZNRnrlfIX9n3JWAZIAqWjTfY9Qv+wzRWGFycCDF55yVd+E5zkOM7XR5hBuH5KgLqdA2lpqa+8JVACKyUvAJJGFxYPTABFN3Sj2OIbAAXdfYfIrx0A4P9sw3GxwaLrsCcHrlYUd9Z/Xe7XKLBZT3E537MNR0i4Ib+RqJmZi8GLvsx6zOZ6N7bfqTnUX8vXBDh6NM4ajFxP6cMVGeOcpiakdCds9t0KrNajlXVoco4T8whLTYt84PSiD7/HQqulbWa/MXHNnRqDQ7QKaIAXygtuxY4y4setUNlH1QvC+MsQ5Q7Gfxdhz+qMILbqsxOjfja+WAGk8mNTUAnjNkakpRS/fGp8O9X4y3XiBMlxHVN6YesiT2hJ27MdK7sNwnQNenhzLktHTT2bKd2AJVPPSDhTCdIsEGNlr+wUpIO0VXvlHXX/44nBU3ySKbg4Kha0u+Myn137GjuM8TNqMsy727HcMeSjDOV5AQXsC7KBxZ2SRYwlfpWE4hDCQq2ZBBbI4HPapSyWsQhu97ffaD7nhHtTPJEqSdRExjmXHoIG7+cP8D2ypM5q9cbWbMQvBUxo0uDSLqfmOAxSX1PBdkSr8+K9YRe8Jh/StXFt56hKtDc06qbE+X13e2VX0eNb0xUUomIlJfnZmsmiB04QP+iYknM4Xr9uIRZhfLA9DhrXvV26jfIqCcG5TjX4fN/lFEBjJv6auUEl7SMmn36PnKkbpOZSlREyLU5bdFFTgOUDCxFyD+iXDMZPVe7TYnmnFsb2wqUAcIM9ECTQswj/piVDzm1ceyEqLNCPgl1aNQf8m2TioQKv91fc2OsmMfZE1haP2DFZnmkIQ+nq1qr1C/oxIjedg66MdLXQN2l8SNWS2jCZ4bElFHH5Z//Dm1Mqj6yuEfztH/O2CVnvRI2KT4hxPJjR2TuX1ce+lxoyPAn55lKJeOpTzge2mxMDSHa2Kvd5/tOro2we6R+4CbSEHDhjarKISKZZj6adySv3ZCJQpqa4s4VOPijsIi4JiFegkHUUjGyuY+b+qIXhtgNld+b3rIX88FO6/bvYVuAegs0+Ccttilv3oPQ7QVf0CyQkICkDSmAGeOlHaQ/jg6kSb0/Wx+IxJYGGsOWSjuRmU92ba3gHdb11Nh5e5WpRJz1k+4NSAWfhQlvBmGtAqcSu00=",
+            "lastWriteSlot": "822"
+          }
+        }
+      ]
+    },
+    {
+      "epoch": "11",
+      "firstSlot": "1100",
+      "lastSlot": "1199",
+      "selectionEpoch": "10",
+      "bankSlot": "1000",
+      "parentSlot": "999",
+      "bankHash": "CSnuqxLVJeKmau2QVqKXF5FnqZwLLfMTcWaDmbmvxXiX",
+      "previousBoundaryHash": "9nbGuW3218jJVQ8ZFNTFfgBqFspMnNkAm22AmRM3CPAU",
+      "admittedCount": 3,
+      "totalStake": "100",
+      "validators": [
+        {
+          "voteAccount": "5UTGCjvJx5EBjHWVzLA73Rpvxcc6LBspqkrb1DVgG5PL",
+          "effectiveStake": "35",
+          "registration": {
+            "address": "4nKSxh4Tq7oWZK8rJ6cSRSd9BFtfXrutKLh1cRHwTd5L",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMb12av8iweQZucSbYM742J4hSEWWwdI2bdF6+KV32jHnDE4eB3PupYleBXkpzN8UF4b5KZfpYw33sp0+ESc8R1E35LqK778/8ZaPOiB4WHJ99FdLhoTFAWbgInj/11IF4wNXpoUW3Vlnq6V0zkjaYzl2xgfwRvZCAL6H2aAMGLUvoe5U8rj0iuOYZh7ehAcWEqKRmDAuzY0lkA1dNIjVM3qIiywRoKVmG6tnjo5ijLw9xXNt6b0LoeVNo77ApX5JKoTIuOh5xOQaWXsEvzhhT5DnTnSC1QpYKy3qKEunoYYZ9SYXvHHYSz1z/CGBgQF/dpeMJCWRsw4Xr/oNwcWhkz+/ARVVS4C9VSOXsRBMCEhHKA6g4myUiuPMF/pbwK5LlUMYFJvnuQPvCFc0rLljL7M+4LNNK5tF62SIayaFkJ7AIwXQPxwr2rXvd1+VLwpT4v1FVaKyniY92AWmdtFDJ7y1Kqltap1BC9+5o4JS5v54KsR7HHjSzZ3CASreKTzrn4WqtgikTS9U37w+mYJ+BFc7ckY12thMwMhe9E8bhLmGirThBzYL1tsBk13rX1zGw7exgMB0VMqEqHE8I0CnXmni3jgb9KpjvifTed+5jc0LkczIbmgLXsbdMlvQGoF+PbPtbwWzSz+B4o7KMZHHveatGEZc71WFq44vjSu0PNK1orStNZ8pFONOAo8D3NdHCVfyU42EWcQ3NNYiybmdbQJzRLLF8+/6t84pX4Qb5V1WxIvQQGfomcI1hHWzPXv3djgrHR+nrIuIVNOinktPvO3RqNQlDx3eCGTx/WJPbjHL1S+Ms7+PSqLGtSRdOQezFY3QCHHos4hDIT+57DZeX5TOhAxAb4hjbT7BcdM6vLQUn3uiG+xnKHNeDKlz9xB5xEhJpHlpSzNrUaBrmn7zkGbeDUnbITbJh14A1Q2HikCvXj3k3Jb8bYCSIoRdDRC4Cgytd9oGybVkzVZCZHOuKgpJKO+cwPkMCpVRv44rpMVoyJaS4j0lVY3K2R9Vyb85XobFw6RzVPa/pa5Bhzjh7HD7DXBf7DXXW/hfNOY3Pcce0sXfx01VpSPzqbypa+yxLpb4nvUiGizAMKJrjLdDNMc0tAtN4F6hlt3Oj8Ju1I4RyES4i3C+YeftKbI02z4xTgcZpWZ4qsFhiRChbIlHjDQp2EybQPYApzlsGBJ5+QsrEEC22D+WqtirlobJtrkNmWwivyX6qft2lxGuF95GiWCClE7IKcjRRq77te9m9kztWvbi8iXMeSGltSDbZVqXTbbFiQ5fEl9peOrQ0+Lm6QEmuGxyY/R3vHlidEpMr5RbG0wDLTPmVJxBSYMNvnZLDCCCiueS/Fws2p/yQIxfeX1F7mwXg9VUlqmawaU74F2bQUN8LuDHUSBntD0Nk9e4yEGtYFnHL2UuBMlKcr13wUWZIVK/7mIPYxG31qCTgVPvsD91g3YH9DPOOX2WQspFKhqQ8R/t3NhuuC0+OzEsGna7f4aSmk3qD+XL5Jkig+/zwp1LVhtIJeHcDL7ctL1Adhhcs4b99DWFemkcD8QHe1SwSURp4hn4TTNK3RSwZ1d9twjCwJc9sypiwXeEZpb04RnrMmTcXdomgCdo7hic3xG1dhtcUudURq7Nbiqcr65IuBa3mKuQ9WZPOoBDiraCEutU1dMVEKm+Yf35FiLtnnSpwGeif3LCUBAopxqq0z3jG8Ioe9YDIOko7du6pZeOBKCL954HVyD0b27HaRBYJjw=",
+            "lastWriteSlot": "820"
+          }
+        },
+        {
+          "voteAccount": "68vjMLJrsTPLaDh8QENdZd9kUqW2KZLEE6hbk3xsMGDN",
+          "effectiveStake": "25",
+          "registration": {
+            "address": "D9DEF7MayZbqA9iaULjxAuDJoMVH72ihbq6RvMJDk2b8",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMf0DAeoJFW4febqRaIK1fUpXZFYpT0pfJWAne46nLV6gXmtuAkNiBaniz3JOZTUh5PqMcRvirT5UGf2iWO0qYhlNOyr4YjY406S06LbNI6oijKJ7vxFJgq6wRAm584JgbHm065JIea5iRtZMbXvfFGYeMieOwMoSYdbjMtUxr5IB8ndPvsJD48HG+49rgDrFRZKKt76lRDgWddrR1T0KWNPnPMIdjTEvUuquV/mEUPgyy2Tz3HDYzKG69AgN5jBsD/n8/kKGEcE/qUhzOhwKDCRA/sPAUVZc8Tmy+5KCKknXDozfPMc0+R/rIk7j6fUTRfwu4P+yIQHh5Z+ySZU0lbUNAg2LwGKyWUaBze2M27E6ugXvewYAGes/uPFjjybc7pyavaUw2KCsk0RY+FsB4/wroz+Vow8r4HQENnJP7x1ayJHo0dm059Mw4irXwixnhxA2I1LDsM36i8V+Z2mE+KbB9rpNzJVVNSm8WMbvPDX5IBVXon1Z7YwOQJpFUZDGOJ4hAVRmQlDfueWa2Yk1bev15pDuUy7yQuM69tVqvVem9i62bzuBZaVEwN2qJkCKNO0OMaSYf13qqIE5kB63PujqznOT1y0Q2RiSpHTKL7wjiKZxPmGovLdal2MocvODrGd1KILJhSAX+aLwQFJNlWi/OE/lRoE8Sf6XWzUNRyQljY6QHrYZi3RZ/YZoio3yiCQYn46tthtPe0VGi+y6lLW2HdYnsfzYT4eHW9zrI0AatJkn5gv5KO1X2nV6JKEc1yqOkYxL0vdA5AfdprtoyZaMb26cTkmgTBk5iGTzL9yGfUFgiBsQ8wjeEH3Jv/iRvZ/Gz45N45WtGhICxLHD0i616g9XUW5/gd2IFcWBcb/du6fcjMU5a0qmu83AEGFS0X4sNOMJaieNEIrbktboRUcbq95TwEXfYGnHNu/YEQ+m2iG0qie2k3BBnHlMo0fLFY3TH38W6aphvuoxfdIxhP21IR3JarQ9uPy0c5Sw4r1aOmuLVQmDTd+3V1UHDqupcfmpESo6GLO/jmi0+1pRKmRGZGbQgwqV7rAKBbmnsD1uKy9v5PztuxB7e9LoEIzl8lfW6OUknFMvwxmhoQ4zLNHjflwHO+fApAN/58ZWLl7I7xWo/r0ANdrIPjMZr19t9PZqDmZVxrLwdOwGAKnnS6Wpo2MVGZXUqpTWJyqBZS0LoGVhdRn3TF60kZSXzKAfD4AvD2rSrZ1+JzLu7IHSlK8TmLgRfqpfJxUroGWCxwjeUQaMr/TlhUihD1w+HDstQSPFXhUEB/eeAR5V4hZxETQn9BFt2yQd7wzbn6SeT+ophERGFJv5POpzyWuVCoq6tqjfZ1RjKdZ/FZkelnKKz9xJEWHd2R3k5stG6YR7StD8ANJIygEkLjBb27iF5UQzR2VAWVsYeBkVxWmtXokn3XYfAiIU76lr3w8bNGKQOj0n1uiDB45s/s75HBq5jRckOJmsLjMp7PxDUTtP2Ui6emkOExh4OTCifzGZeg7wgKFUw7bD+ST29lUj1R/G02OHfEviO8zNcaDDTyMv247JK6d/gBCpLDzmi7kypV0JcTgH56n+jPT1wtUVFuHnO7DaJebVCsVKEyPSY77q50M4w09Rzc7Lzgc36GR/7XCfBI3E+37zoJ39ponKoud9ETdwhREwKv4jTpFC7FzOEqu6frSIqJ/ntK4IV/3G9l0XtvZ/h8J2jsXij8BPTTK+Wk+rju9RHH/xVckwX3nwPElbzYI=",
+            "lastWriteSlot": "821"
+          }
+        },
+        {
+          "voteAccount": "W4F2XdQ6TtjCVev1E8xsfdhdnXNciANYjWedYvW3grf",
+          "effectiveStake": "40",
+          "registration": {
+            "address": "AkBda6eU2xgX3dAZaApzQdma941VriQXcDpVEyFCoWcp",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMWFVI3UZ5JVi+DD8zWvf32F/eq3dZYRizw+gr6MCB7TXH2V62OX2zb9PHKATFJi+Rk4UG1PxIajs22oe3ga1qEDXHyIKuumvZB9ENq53jivCUqbj2QQBCRwu8r32iaB5fHxbnljfwVNXmhcGIUFGlTLS2KVwIC4zFzQHX5USMCT9Z8EOKLPGBHZz2i2/u6OlWekfEiR3SyNA74M65aquFtg0YOKWYT5pcB403cQ+UaI7Bu0nzKpvoLDlErgRoPrsOOhHRZJ06OLulft5GWUB2bAsrfLcmwiY1OwfvTO3Q7F//s3iimVYEngPaBvS3gBOoZba6hS76ykYTWSHORS1QZvRlU83CvouS0Ge1Ay8JvXWSkYEOV/qmO7K7zJQj+cdMHvpCjQrIaZo56dWzZt/w2X5OlOdtruMWy9t6B4pzO+R1z3R13ut/gSmuiImpMyhV7V3uiIyzPzOOdMUZuqSIw43NI2VRZUG0FvfaFUe9ydwaNvm/suBHzyMS1OirZXQDO20RuViGY+Enmf6v1PN7+f9cz+LRbAKqPppnCIacEtxyYybvqjARNV/56aVwzD3eFGVDAZkZNRnrlfIX9n3JWAZIAqWjTfY9Qv+wzRWGFycCDF55yVd+E5zkOM7XR5hBuH5KgLqdA2lpqa+8JVACKyUvAJJGFxYPTABFN3Sj2OIbAAXdfYfIrx0A4P9sw3GxwaLrsCcHrlYUd9Z/Xe7XKLBZT3E537MNR0i4Ib+RqJmZi8GLvsx6zOZ6N7bfqTnUX8vXBDh6NM4ajFxP6cMVGeOcpiakdCds9t0KrNajlXVoco4T8whLTYt84PSiD7/HQqulbWa/MXHNnRqDQ7QKaIAXygtuxY4y4setUNlH1QvC+MsQ5Q7Gfxdhz+qMILbqsxOjfja+WAGk8mNTUAnjNkakpRS/fGp8O9X4y3XiBMlxHVN6YesiT2hJ27MdK7sNwnQNenhzLktHTT2bKd2AJVPPSDhTCdIsEGNlr+wUpIO0VXvlHXX/44nBU3ySKbg4Kha0u+Myn137GjuM8TNqMsy727HcMeSjDOV5AQXsC7KBxZ2SRYwlfpWE4hDCQq2ZBBbI4HPapSyWsQhu97ffaD7nhHtTPJEqSdRExjmXHoIG7+cP8D2ypM5q9cbWbMQvBUxo0uDSLqfmOAxSX1PBdkSr8+K9YRe8Jh/StXFt56hKtDc06qbE+X13e2VX0eNb0xUUomIlJfnZmsmiB04QP+iYknM4Xr9uIRZhfLA9DhrXvV26jfIqCcG5TjX4fN/lFEBjJv6auUEl7SMmn36PnKkbpOZSlREyLU5bdFFTgOUDCxFyD+iXDMZPVe7TYnmnFsb2wqUAcIM9ECTQswj/piVDzm1ceyEqLNCPgl1aNQf8m2TioQKv91fc2OsmMfZE1haP2DFZnmkIQ+nq1qr1C/oxIjedg66MdLXQN2l8SNWS2jCZ4bElFHH5Z//Dm1Mqj6yuEfztH/O2CVnvRI2KT4hxPJjR2TuX1ce+lxoyPAn55lKJeOpTzge2mxMDSHa2Kvd5/tOro2we6R+4CbSEHDhjarKISKZZj6adySv3ZCJQpqa4s4VOPijsIi4JiFegkHUUjGyuY+b+qIXhtgNld+b3rIX88FO6/bvYVuAegs0+Ccttilv3oPQ7QVf0CyQkICkDSmAGeOlHaQ/jg6kSb0/Wx+IxJYGGsOWSjuRmU92ba3gHdb11Nh5e5WpRJz1k+4NSAWfhQlvBmGtAqcSu00=",
+            "lastWriteSlot": "822"
+          }
+        }
+      ]
+    },
+    {
+      "epoch": "12",
+      "firstSlot": "1200",
+      "lastSlot": "1299",
+      "selectionEpoch": "11",
+      "bankSlot": "1100",
+      "parentSlot": "1099",
+      "bankHash": "9WPNcQvz59kLdL9U5T5PpDmEnKM5ytEiLjASSV99xyyd",
+      "previousBoundaryHash": "CSnuqxLVJeKmau2QVqKXF5FnqZwLLfMTcWaDmbmvxXiX",
+      "admittedCount": 3,
+      "totalStake": "100",
+      "validators": [
+        {
+          "voteAccount": "5UTGCjvJx5EBjHWVzLA73Rpvxcc6LBspqkrb1DVgG5PL",
+          "effectiveStake": "38",
+          "registration": {
+            "address": "4nKSxh4Tq7oWZK8rJ6cSRSd9BFtfXrutKLh1cRHwTd5L",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMb12av8iweQZucSbYM742J4hSEWWwdI2bdF6+KV32jHnDE4eB3PupYleBXkpzN8UF4b5KZfpYw33sp0+ESc8R1E35LqK778/8ZaPOiB4WHJ99FdLhoTFAWbgInj/11IF4wNXpoUW3Vlnq6V0zkjaYzl2xgfwRvZCAL6H2aAMGLUvoe5U8rj0iuOYZh7ehAcWEqKRmDAuzY0lkA1dNIjVM3qIiywRoKVmG6tnjo5ijLw9xXNt6b0LoeVNo77ApX5JKoTIuOh5xOQaWXsEvzhhT5DnTnSC1QpYKy3qKEunoYYZ9SYXvHHYSz1z/CGBgQF/dpeMJCWRsw4Xr/oNwcWhkz+/ARVVS4C9VSOXsRBMCEhHKA6g4myUiuPMF/pbwK5LlUMYFJvnuQPvCFc0rLljL7M+4LNNK5tF62SIayaFkJ7AIwXQPxwr2rXvd1+VLwpT4v1FVaKyniY92AWmdtFDJ7y1Kqltap1BC9+5o4JS5v54KsR7HHjSzZ3CASreKTzrn4WqtgikTS9U37w+mYJ+BFc7ckY12thMwMhe9E8bhLmGirThBzYL1tsBk13rX1zGw7exgMB0VMqEqHE8I0CnXmni3jgb9KpjvifTed+5jc0LkczIbmgLXsbdMlvQGoF+PbPtbwWzSz+B4o7KMZHHveatGEZc71WFq44vjSu0PNK1orStNZ8pFONOAo8D3NdHCVfyU42EWcQ3NNYiybmdbQJzRLLF8+/6t84pX4Qb5V1WxIvQQGfomcI1hHWzPXv3djgrHR+nrIuIVNOinktPvO3RqNQlDx3eCGTx/WJPbjHL1S+Ms7+PSqLGtSRdOQezFY3QCHHos4hDIT+57DZeX5TOhAxAb4hjbT7BcdM6vLQUn3uiG+xnKHNeDKlz9xB5xEhJpHlpSzNrUaBrmn7zkGbeDUnbITbJh14A1Q2HikCvXj3k3Jb8bYCSIoRdDRC4Cgytd9oGybVkzVZCZHOuKgpJKO+cwPkMCpVRv44rpMVoyJaS4j0lVY3K2R9Vyb85XobFw6RzVPa/pa5Bhzjh7HD7DXBf7DXXW/hfNOY3Pcce0sXfx01VpSPzqbypa+yxLpb4nvUiGizAMKJrjLdDNMc0tAtN4F6hlt3Oj8Ju1I4RyES4i3C+YeftKbI02z4xTgcZpWZ4qsFhiRChbIlHjDQp2EybQPYApzlsGBJ5+QsrEEC22D+WqtirlobJtrkNmWwivyX6qft2lxGuF95GiWCClE7IKcjRRq77te9m9kztWvbi8iXMeSGltSDbZVqXTbbFiQ5fEl9peOrQ0+Lm6QEmuGxyY/R3vHlidEpMr5RbG0wDLTPmVJxBSYMNvnZLDCCCiueS/Fws2p/yQIxfeX1F7mwXg9VUlqmawaU74F2bQUN8LuDHUSBntD0Nk9e4yEGtYFnHL2UuBMlKcr13wUWZIVK/7mIPYxG31qCTgVPvsD91g3YH9DPOOX2WQspFKhqQ8R/t3NhuuC0+OzEsGna7f4aSmk3qD+XL5Jkig+/zwp1LVhtIJeHcDL7ctL1Adhhcs4b99DWFemkcD8QHe1SwSURp4hn4TTNK3RSwZ1d9twjCwJc9sypiwXeEZpb04RnrMmTcXdomgCdo7hic3xG1dhtcUudURq7Nbiqcr65IuBa3mKuQ9WZPOoBDiraCEutU1dMVEKm+Yf35FiLtnnSpwGeif3LCUBAopxqq0z3jG8Ioe9YDIOko7du6pZeOBKCL954HVyD0b27HaRBYJjw=",
+            "lastWriteSlot": "820"
+          }
+        },
+        {
+          "voteAccount": "68vjMLJrsTPLaDh8QENdZd9kUqW2KZLEE6hbk3xsMGDN",
+          "effectiveStake": "23",
+          "registration": {
+            "address": "D9DEF7MayZbqA9iaULjxAuDJoMVH72ihbq6RvMJDk2b8",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMakv5gIpCrcMvYPVMQne5eo965I8fjaOL33JXZaUTQ+k/sj89TB4+ucOvoraZ0rJlfFE7aiv2PhmwS0CuXdXPEOqJbCKzu1Am4oMWhDeWoBgAgTYJhXHJv/p4Yz7zYH2Ho7MdC9785026Iqwk0X2fEqI+ZNd8TpEvpAOGHKFuf1jSZlHuLkMhiFAyDSVADjUMp2Wx2Uc1GD9LQbIcw0JuTCTd07b70/m5yu6lp2E7YGB+6tsIKPyyMndcRi33NB6ydMlObcAm3q4doh42wcxV9UjHHnncIKcLu8/WgpYZJLdPO0J9b1Hn9570BNnBJyu/bTBJQYsUjP1ciaFeEk9IbuqIDZu1Rz7KkkL9+9S2KSGhYF/eE0knHOThmOCVAHU+0nBc9eFUmqhFKAzBD5kE/EBmlQbLaJYUx0Iwni9vNsfe7fm09w0KpgYAk1I3czHuxndh9GqrmYyEDtL5P9vUbZtH9on+D0rZJcXrbKB8845NUOAPLEyH1MFuhEXLYdEpm520AjlzupiB9SVkW0BE2uFJTI+d2J7aj+AYNbyfunALopzGbd3Tp9kWQmeb5vS+MsjpcVn0P4lYPF4lBJfLHMS3FlOiwWe/uP1WVmVhmSoykf2V557Z15SFlAfxxgDvHGLcUUN75QbIJYT+GPHlmLDNQnmgPyM+FKrp52djsQe2wuzeaV+kjgYef0DFamFEAW/yeTRH6smbb6G4uf0ka6LMHBG7pxfxNrIGygUcU7dtjwnqNYsygwbPR3SO5Vxd3plDhGW6Zz+L+B/Ld5tv6/yzr+I5MINeCVee0JwWBXQ6mIrqTrEzBlHakH2cS82wKV10BuwxOBo9gMJVXOVTfWRhrREjKy1clwFuwEE+GAvvcDyaJbcyIz/RiDUS9mfYKQ1IC2Oeacpl/YR68E/r7FnhwNVjxKyb6YCE9agUVOfClpwAglk34rpQXFW3SXXbV1q89vJROswdxyXZ5wXgQnvhUGt3FznTqz/JJR5muJzM7q+V/noHLBbRp8sfmGCHNtiSw5/Jyi56jF3dZzv0LGv+6cmHs7NKLK/xqFvmNqPUAVWh38Q3+0Q7PBTOXvWTNWbZ1SoCfOzxNSFLkJ0duF5jXtm1KpQXShP77laZACh+ToosGsviQyepT8rqXLRulR0dnD2uPZ1bjFC50X+PJtbcfk4GF9vkjeqANBf44ebpjpohcgj1OihnE/5O4x1iv8Cx1ikYcb+SfPWeAgOZWPPRJdO9079YgNsj174qV6gCA10zbQc9px8UHq91dB4Za7hcNtqZpUyirbcJwcM7Y1OWtyH6iBRCBoYzVYZsZ0W8a70zUg99Mr9FmAgkvBpGaFUcP7C5xyA07vsGonh2FMKBbTGYHVZV2WC5Nelhx3Ifzyb8qLAYzWsbTU+oO/qhPHEaGa/xFeTqpcN2IAc9/Rn04eh3TDbADSg0w27z+cr7/zv3HggOln3bdbQPqfkz95SsRB9ADVHlS+ROka22tu593xLoY8315PEEAyDasxNcRbYPgE1tOGoaCG78BM1NK+LDm7e+xUzlg8m6HhnTkxHP4+cnz+R5cWncUesv3+3RbCLmKuFm3DKsbRQuLH93AeyvnOGWRienhfVYJ2/LDCNJcO9qDhshKcudHe2fZno3mondsAoeMxHaFHuCNUC0sXcb07gSCbqvh2saRakEEYZhxTcywqDfSeuAQybysUAWJ87XWsho79yK1gCui6bOfpjt46014DFnO4BKgFL318=",
+            "lastWriteSlot": "1050"
+          }
+        },
+        {
+          "voteAccount": "W4F2XdQ6TtjCVev1E8xsfdhdnXNciANYjWedYvW3grf",
+          "effectiveStake": "39",
+          "registration": {
+            "address": "AkBda6eU2xgX3dAZaApzQdma941VriQXcDpVEyFCoWcp",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMWFVI3UZ5JVi+DD8zWvf32F/eq3dZYRizw+gr6MCB7TXH2V62OX2zb9PHKATFJi+Rk4UG1PxIajs22oe3ga1qEDXHyIKuumvZB9ENq53jivCUqbj2QQBCRwu8r32iaB5fHxbnljfwVNXmhcGIUFGlTLS2KVwIC4zFzQHX5USMCT9Z8EOKLPGBHZz2i2/u6OlWekfEiR3SyNA74M65aquFtg0YOKWYT5pcB403cQ+UaI7Bu0nzKpvoLDlErgRoPrsOOhHRZJ06OLulft5GWUB2bAsrfLcmwiY1OwfvTO3Q7F//s3iimVYEngPaBvS3gBOoZba6hS76ykYTWSHORS1QZvRlU83CvouS0Ge1Ay8JvXWSkYEOV/qmO7K7zJQj+cdMHvpCjQrIaZo56dWzZt/w2X5OlOdtruMWy9t6B4pzO+R1z3R13ut/gSmuiImpMyhV7V3uiIyzPzOOdMUZuqSIw43NI2VRZUG0FvfaFUe9ydwaNvm/suBHzyMS1OirZXQDO20RuViGY+Enmf6v1PN7+f9cz+LRbAKqPppnCIacEtxyYybvqjARNV/56aVwzD3eFGVDAZkZNRnrlfIX9n3JWAZIAqWjTfY9Qv+wzRWGFycCDF55yVd+E5zkOM7XR5hBuH5KgLqdA2lpqa+8JVACKyUvAJJGFxYPTABFN3Sj2OIbAAXdfYfIrx0A4P9sw3GxwaLrsCcHrlYUd9Z/Xe7XKLBZT3E537MNR0i4Ib+RqJmZi8GLvsx6zOZ6N7bfqTnUX8vXBDh6NM4ajFxP6cMVGeOcpiakdCds9t0KrNajlXVoco4T8whLTYt84PSiD7/HQqulbWa/MXHNnRqDQ7QKaIAXygtuxY4y4setUNlH1QvC+MsQ5Q7Gfxdhz+qMILbqsxOjfja+WAGk8mNTUAnjNkakpRS/fGp8O9X4y3XiBMlxHVN6YesiT2hJ27MdK7sNwnQNenhzLktHTT2bKd2AJVPPSDhTCdIsEGNlr+wUpIO0VXvlHXX/44nBU3ySKbg4Kha0u+Myn137GjuM8TNqMsy727HcMeSjDOV5AQXsC7KBxZ2SRYwlfpWE4hDCQq2ZBBbI4HPapSyWsQhu97ffaD7nhHtTPJEqSdRExjmXHoIG7+cP8D2ypM5q9cbWbMQvBUxo0uDSLqfmOAxSX1PBdkSr8+K9YRe8Jh/StXFt56hKtDc06qbE+X13e2VX0eNb0xUUomIlJfnZmsmiB04QP+iYknM4Xr9uIRZhfLA9DhrXvV26jfIqCcG5TjX4fN/lFEBjJv6auUEl7SMmn36PnKkbpOZSlREyLU5bdFFTgOUDCxFyD+iXDMZPVe7TYnmnFsb2wqUAcIM9ECTQswj/piVDzm1ceyEqLNCPgl1aNQf8m2TioQKv91fc2OsmMfZE1haP2DFZnmkIQ+nq1qr1C/oxIjedg66MdLXQN2l8SNWS2jCZ4bElFHH5Z//Dm1Mqj6yuEfztH/O2CVnvRI2KT4hxPJjR2TuX1ce+lxoyPAn55lKJeOpTzge2mxMDSHa2Kvd5/tOro2we6R+4CbSEHDhjarKISKZZj6adySv3ZCJQpqa4s4VOPijsIi4JiFegkHUUjGyuY+b+qIXhtgNld+b3rIX88FO6/bvYVuAegs0+Ccttilv3oPQ7QVf0CyQkICkDSmAGeOlHaQ/jg6kSb0/Wx+IxJYGGsOWSjuRmU92ba3gHdb11Nh5e5WpRJz1k+4NSAWfhQlvBmGtAqcSu00=",
+            "lastWriteSlot": "822"
+          }
+        }
+      ]
+    },
+    {
+      "epoch": "13",
+      "firstSlot": "1300",
+      "lastSlot": "1399",
+      "selectionEpoch": "12",
+      "bankSlot": "1200",
+      "parentSlot": "1199",
+      "bankHash": "6dfbeNXFCK6NwQmKf2c1beaGBWA59UQ39Xej5SFtTYC7",
+      "previousBoundaryHash": "9WPNcQvz59kLdL9U5T5PpDmEnKM5ytEiLjASSV99xyyd",
+      "admittedCount": 3,
+      "totalStake": "100",
+      "validators": [
+        {
+          "voteAccount": "5UTGCjvJx5EBjHWVzLA73Rpvxcc6LBspqkrb1DVgG5PL",
+          "effectiveStake": "41",
+          "registration": {
+            "address": "4nKSxh4Tq7oWZK8rJ6cSRSd9BFtfXrutKLh1cRHwTd5L",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMb12av8iweQZucSbYM742J4hSEWWwdI2bdF6+KV32jHnDE4eB3PupYleBXkpzN8UF4b5KZfpYw33sp0+ESc8R1E35LqK778/8ZaPOiB4WHJ99FdLhoTFAWbgInj/11IF4wNXpoUW3Vlnq6V0zkjaYzl2xgfwRvZCAL6H2aAMGLUvoe5U8rj0iuOYZh7ehAcWEqKRmDAuzY0lkA1dNIjVM3qIiywRoKVmG6tnjo5ijLw9xXNt6b0LoeVNo77ApX5JKoTIuOh5xOQaWXsEvzhhT5DnTnSC1QpYKy3qKEunoYYZ9SYXvHHYSz1z/CGBgQF/dpeMJCWRsw4Xr/oNwcWhkz+/ARVVS4C9VSOXsRBMCEhHKA6g4myUiuPMF/pbwK5LlUMYFJvnuQPvCFc0rLljL7M+4LNNK5tF62SIayaFkJ7AIwXQPxwr2rXvd1+VLwpT4v1FVaKyniY92AWmdtFDJ7y1Kqltap1BC9+5o4JS5v54KsR7HHjSzZ3CASreKTzrn4WqtgikTS9U37w+mYJ+BFc7ckY12thMwMhe9E8bhLmGirThBzYL1tsBk13rX1zGw7exgMB0VMqEqHE8I0CnXmni3jgb9KpjvifTed+5jc0LkczIbmgLXsbdMlvQGoF+PbPtbwWzSz+B4o7KMZHHveatGEZc71WFq44vjSu0PNK1orStNZ8pFONOAo8D3NdHCVfyU42EWcQ3NNYiybmdbQJzRLLF8+/6t84pX4Qb5V1WxIvQQGfomcI1hHWzPXv3djgrHR+nrIuIVNOinktPvO3RqNQlDx3eCGTx/WJPbjHL1S+Ms7+PSqLGtSRdOQezFY3QCHHos4hDIT+57DZeX5TOhAxAb4hjbT7BcdM6vLQUn3uiG+xnKHNeDKlz9xB5xEhJpHlpSzNrUaBrmn7zkGbeDUnbITbJh14A1Q2HikCvXj3k3Jb8bYCSIoRdDRC4Cgytd9oGybVkzVZCZHOuKgpJKO+cwPkMCpVRv44rpMVoyJaS4j0lVY3K2R9Vyb85XobFw6RzVPa/pa5Bhzjh7HD7DXBf7DXXW/hfNOY3Pcce0sXfx01VpSPzqbypa+yxLpb4nvUiGizAMKJrjLdDNMc0tAtN4F6hlt3Oj8Ju1I4RyES4i3C+YeftKbI02z4xTgcZpWZ4qsFhiRChbIlHjDQp2EybQPYApzlsGBJ5+QsrEEC22D+WqtirlobJtrkNmWwivyX6qft2lxGuF95GiWCClE7IKcjRRq77te9m9kztWvbi8iXMeSGltSDbZVqXTbbFiQ5fEl9peOrQ0+Lm6QEmuGxyY/R3vHlidEpMr5RbG0wDLTPmVJxBSYMNvnZLDCCCiueS/Fws2p/yQIxfeX1F7mwXg9VUlqmawaU74F2bQUN8LuDHUSBntD0Nk9e4yEGtYFnHL2UuBMlKcr13wUWZIVK/7mIPYxG31qCTgVPvsD91g3YH9DPOOX2WQspFKhqQ8R/t3NhuuC0+OzEsGna7f4aSmk3qD+XL5Jkig+/zwp1LVhtIJeHcDL7ctL1Adhhcs4b99DWFemkcD8QHe1SwSURp4hn4TTNK3RSwZ1d9twjCwJc9sypiwXeEZpb04RnrMmTcXdomgCdo7hic3xG1dhtcUudURq7Nbiqcr65IuBa3mKuQ9WZPOoBDiraCEutU1dMVEKm+Yf35FiLtnnSpwGeif3LCUBAopxqq0z3jG8Ioe9YDIOko7du6pZeOBKCL954HVyD0b27HaRBYJjw=",
+            "lastWriteSlot": "820"
+          }
+        },
+        {
+          "voteAccount": "68vjMLJrsTPLaDh8QENdZd9kUqW2KZLEE6hbk3xsMGDN",
+          "effectiveStake": "27",
+          "registration": {
+            "address": "D9DEF7MayZbqA9iaULjxAuDJoMVH72ihbq6RvMJDk2b8",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMakv5gIpCrcMvYPVMQne5eo965I8fjaOL33JXZaUTQ+k/sj89TB4+ucOvoraZ0rJlfFE7aiv2PhmwS0CuXdXPEOqJbCKzu1Am4oMWhDeWoBgAgTYJhXHJv/p4Yz7zYH2Ho7MdC9785026Iqwk0X2fEqI+ZNd8TpEvpAOGHKFuf1jSZlHuLkMhiFAyDSVADjUMp2Wx2Uc1GD9LQbIcw0JuTCTd07b70/m5yu6lp2E7YGB+6tsIKPyyMndcRi33NB6ydMlObcAm3q4doh42wcxV9UjHHnncIKcLu8/WgpYZJLdPO0J9b1Hn9570BNnBJyu/bTBJQYsUjP1ciaFeEk9IbuqIDZu1Rz7KkkL9+9S2KSGhYF/eE0knHOThmOCVAHU+0nBc9eFUmqhFKAzBD5kE/EBmlQbLaJYUx0Iwni9vNsfe7fm09w0KpgYAk1I3czHuxndh9GqrmYyEDtL5P9vUbZtH9on+D0rZJcXrbKB8845NUOAPLEyH1MFuhEXLYdEpm520AjlzupiB9SVkW0BE2uFJTI+d2J7aj+AYNbyfunALopzGbd3Tp9kWQmeb5vS+MsjpcVn0P4lYPF4lBJfLHMS3FlOiwWe/uP1WVmVhmSoykf2V557Z15SFlAfxxgDvHGLcUUN75QbIJYT+GPHlmLDNQnmgPyM+FKrp52djsQe2wuzeaV+kjgYef0DFamFEAW/yeTRH6smbb6G4uf0ka6LMHBG7pxfxNrIGygUcU7dtjwnqNYsygwbPR3SO5Vxd3plDhGW6Zz+L+B/Ld5tv6/yzr+I5MINeCVee0JwWBXQ6mIrqTrEzBlHakH2cS82wKV10BuwxOBo9gMJVXOVTfWRhrREjKy1clwFuwEE+GAvvcDyaJbcyIz/RiDUS9mfYKQ1IC2Oeacpl/YR68E/r7FnhwNVjxKyb6YCE9agUVOfClpwAglk34rpQXFW3SXXbV1q89vJROswdxyXZ5wXgQnvhUGt3FznTqz/JJR5muJzM7q+V/noHLBbRp8sfmGCHNtiSw5/Jyi56jF3dZzv0LGv+6cmHs7NKLK/xqFvmNqPUAVWh38Q3+0Q7PBTOXvWTNWbZ1SoCfOzxNSFLkJ0duF5jXtm1KpQXShP77laZACh+ToosGsviQyepT8rqXLRulR0dnD2uPZ1bjFC50X+PJtbcfk4GF9vkjeqANBf44ebpjpohcgj1OihnE/5O4x1iv8Cx1ikYcb+SfPWeAgOZWPPRJdO9079YgNsj174qV6gCA10zbQc9px8UHq91dB4Za7hcNtqZpUyirbcJwcM7Y1OWtyH6iBRCBoYzVYZsZ0W8a70zUg99Mr9FmAgkvBpGaFUcP7C5xyA07vsGonh2FMKBbTGYHVZV2WC5Nelhx3Ifzyb8qLAYzWsbTU+oO/qhPHEaGa/xFeTqpcN2IAc9/Rn04eh3TDbADSg0w27z+cr7/zv3HggOln3bdbQPqfkz95SsRB9ADVHlS+ROka22tu593xLoY8315PEEAyDasxNcRbYPgE1tOGoaCG78BM1NK+LDm7e+xUzlg8m6HhnTkxHP4+cnz+R5cWncUesv3+3RbCLmKuFm3DKsbRQuLH93AeyvnOGWRienhfVYJ2/LDCNJcO9qDhshKcudHe2fZno3mondsAoeMxHaFHuCNUC0sXcb07gSCbqvh2saRakEEYZhxTcywqDfSeuAQybysUAWJ87XWsho79yK1gCui6bOfpjt46014DFnO4BKgFL318=",
+            "lastWriteSlot": "1050"
+          }
+        },
+        {
+          "voteAccount": "W4F2XdQ6TtjCVev1E8xsfdhdnXNciANYjWedYvW3grf",
+          "effectiveStake": "32",
+          "registration": {
+            "address": "AkBda6eU2xgX3dAZaApzQdma941VriQXcDpVEyFCoWcp",
+            "owner": "Vote111111111111111111111111111111111111111",
+            "dataBase64": "UFFGMWFVI3UZ5JVi+DD8zWvf32F/eq3dZYRizw+gr6MCB7TXH2V62OX2zb9PHKATFJi+Rk4UG1PxIajs22oe3ga1qEDXHyIKuumvZB9ENq53jivCUqbj2QQBCRwu8r32iaB5fHxbnljfwVNXmhcGIUFGlTLS2KVwIC4zFzQHX5USMCT9Z8EOKLPGBHZz2i2/u6OlWekfEiR3SyNA74M65aquFtg0YOKWYT5pcB403cQ+UaI7Bu0nzKpvoLDlErgRoPrsOOhHRZJ06OLulft5GWUB2bAsrfLcmwiY1OwfvTO3Q7F//s3iimVYEngPaBvS3gBOoZba6hS76ykYTWSHORS1QZvRlU83CvouS0Ge1Ay8JvXWSkYEOV/qmO7K7zJQj+cdMHvpCjQrIaZo56dWzZt/w2X5OlOdtruMWy9t6B4pzO+R1z3R13ut/gSmuiImpMyhV7V3uiIyzPzOOdMUZuqSIw43NI2VRZUG0FvfaFUe9ydwaNvm/suBHzyMS1OirZXQDO20RuViGY+Enmf6v1PN7+f9cz+LRbAKqPppnCIacEtxyYybvqjARNV/56aVwzD3eFGVDAZkZNRnrlfIX9n3JWAZIAqWjTfY9Qv+wzRWGFycCDF55yVd+E5zkOM7XR5hBuH5KgLqdA2lpqa+8JVACKyUvAJJGFxYPTABFN3Sj2OIbAAXdfYfIrx0A4P9sw3GxwaLrsCcHrlYUd9Z/Xe7XKLBZT3E537MNR0i4Ib+RqJmZi8GLvsx6zOZ6N7bfqTnUX8vXBDh6NM4ajFxP6cMVGeOcpiakdCds9t0KrNajlXVoco4T8whLTYt84PSiD7/HQqulbWa/MXHNnRqDQ7QKaIAXygtuxY4y4setUNlH1QvC+MsQ5Q7Gfxdhz+qMILbqsxOjfja+WAGk8mNTUAnjNkakpRS/fGp8O9X4y3XiBMlxHVN6YesiT2hJ27MdK7sNwnQNenhzLktHTT2bKd2AJVPPSDhTCdIsEGNlr+wUpIO0VXvlHXX/44nBU3ySKbg4Kha0u+Myn137GjuM8TNqMsy727HcMeSjDOV5AQXsC7KBxZ2SRYwlfpWE4hDCQq2ZBBbI4HPapSyWsQhu97ffaD7nhHtTPJEqSdRExjmXHoIG7+cP8D2ypM5q9cbWbMQvBUxo0uDSLqfmOAxSX1PBdkSr8+K9YRe8Jh/StXFt56hKtDc06qbE+X13e2VX0eNb0xUUomIlJfnZmsmiB04QP+iYknM4Xr9uIRZhfLA9DhrXvV26jfIqCcG5TjX4fN/lFEBjJv6auUEl7SMmn36PnKkbpOZSlREyLU5bdFFTgOUDCxFyD+iXDMZPVe7TYnmnFsb2wqUAcIM9ECTQswj/piVDzm1ceyEqLNCPgl1aNQf8m2TioQKv91fc2OsmMfZE1haP2DFZnmkIQ+nq1qr1C/oxIjedg66MdLXQN2l8SNWS2jCZ4bElFHH5Z//Dm1Mqj6yuEfztH/O2CVnvRI2KT4hxPJjR2TuX1ce+lxoyPAn55lKJeOpTzge2mxMDSHa2Kvd5/tOro2we6R+4CbSEHDhjarKISKZZj6adySv3ZCJQpqa4s4VOPijsIi4JiFegkHUUjGyuY+b+qIXhtgNld+b3rIX88FO6/bvYVuAegs0+Ccttilv3oPQ7QVf0CyQkICkDSmAGeOlHaQ/jg6kSb0/Wx+IxJYGGsOWSjuRmU92ba3gHdb11Nh5e5WpRJz1k+4NSAWfhQlvBmGtAqcSu00=",
+            "lastWriteSlot": "822"
+          }
+        }
+      ]
+    }
+  ]
+}

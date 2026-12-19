@@ -24,7 +24,7 @@ Use a clean directory and Node 22.13 or newer. The first command downloads the p
 ```sh
 curl --fail --location https://qavvi.xyz/benchmarks/edgenet-001.json -o edgenet-001.json
 shasum -a 256 edgenet-001.json
-npm install --ignore-scripts https://qavvi.xyz/sdk/qavvi-capsules-0.28.0.tgz
+npm install --ignore-scripts https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
 npx --no-install qavvi-verify-benchmark edgenet-001.json
 npx --no-install qavvi-verify-benchmark edgenet-001.json --rpc
 ```

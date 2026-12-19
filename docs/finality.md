@@ -6,12 +6,14 @@ This implementation targets [draft revision 2d40958](https://github.com/solana-f
 
 For an exact payment, [check transaction inclusion and SOL settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality-settlement.md) with additional shred and execution evidence. The block-only results below remain unchanged.
 
+[Check a transaction in an earlier block and audit the votes with two implementations](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/consensus.md).
+
 ## Run the demo
 
 Use Node.js 22.13 or later. Install once, then run the verifier offline.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.28.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
 npx --no-install qavvi-verify-finality --demo
 ```
 

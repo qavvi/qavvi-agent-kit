@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0
+
+- Verify exact transaction signatures and inclusion in direct or ancestor blocks under draft SIMD-0772. The offline CLI compares independent Noble and OpenSSL certificate checks.
+- Bootstrap epoch records from pinned replay exports and assemble transaction evidence from captured votes and data shreds.
+- Add a synthetic three-epoch conformance example. Consensus under supplied pins, execution and activation are separate results.
+
 ## 0.28.0
 
 - Inspect signed legacy, v0 and v2 transactions and enforce signer and projected size policies in CI.

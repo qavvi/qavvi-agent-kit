@@ -30,3 +30,6 @@ export {
   issueFinalityReceipt,
   verifySettlementArchive,
 } from "./finality-transaction.js";
+export { deriveParentCommitment, verifyFinalityAncestry } from "./finality-ancestry.js";
+export { consensusExampleGenesis, verifyConsensusTransaction } from "./consensus.js";
+export { buildConsensusProof } from "./consensus-build.js";

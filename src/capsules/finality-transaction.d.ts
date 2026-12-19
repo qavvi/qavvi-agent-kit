@@ -4,6 +4,7 @@ import type {
   FinalityBundle,
   FinalityResult,
 } from "./finality.js";
+import type { FinalityParentLink } from "./finality-ancestry.js";
 import type { FinalityClientOptions } from "./finality-client.js";
 import type { FinalityInclusionProof } from "./finality-inclusion.js";
 import type {
@@ -37,9 +38,22 @@ export type FinalityTransactionOptions = Readonly<{
   inclusion: FinalityInclusionProof;
 }> &
   (
-    | Readonly<{ bundle: FinalityBundle; service?: never }>
+    | Readonly<{
+        bundle: FinalityBundle;
+        service?: never;
+        descendant?: never;
+        links?: never;
+      }>
+    | Readonly<{
+        bundle: FinalityBundle;
+        service?: never;
+        descendant: FinalityBlock;
+        links: readonly FinalityParentLink[];
+      }>
     | Readonly<{
         bundle?: never;
+        links?: never;
+        descendant?: never;
         service: Omit<FinalityClientOptions, "trust" | "target">;
       }>
   );
@@ -98,7 +112,14 @@ export type SettlementProof = Readonly<{
   bundle: FinalityBundle;
   inclusion: FinalityInclusionProof;
   receipt: FinalityReceipt;
-}>;
+}> &
+  (
+    | Readonly<{ descendant?: never; links?: never }>
+    | Readonly<{
+        descendant: FinalityBlock;
+        links: readonly FinalityParentLink[];
+      }>
+  );
 /** Block bytes only. A failed or discarded transaction can still be present. */
 export function verifyFinalizedTransaction(
   options: FinalityTransactionOptions,
