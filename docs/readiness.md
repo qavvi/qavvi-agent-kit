@@ -1,0 +1,98 @@
+# Solana post-quantum readiness
+
+[Open the test bench](https://qavvi.xyz/readiness) · [Compare 32 paired payments](https://qavvi.xyz/benchmark) · [Get a signed Edgenet payment](https://qavvi.xyz/benchmarks/readiness-transfer.json)
+
+Use a serialized **signed** Solana transaction or a base64 `getTransaction` result. Keep private keys, wallet export files and seed phrases out of every input. Inspection, local replay and projection run offline. A transaction may expose sensitive details even after it expires.
+
+## Reproduce the example
+
+Use Node 22.13 or later in a clean project. The archive is a raw [RPC transaction result](https://solana.com/docs/rpc/http/gettransaction). The public example used disposable addresses. The ML-DSA-44 signer paid 5,000 test lamports and transferred 1,000,000 test lamports in slot 851974.
+
+```sh
+npm install --ignore-scripts https://qavvi.xyz/sdk/qavvi-capsules-0.28.0.tgz
+curl -fsSL https://qavvi.xyz/benchmarks/readiness-transfer.json -o transfer.json
+shasum -a 256 transfer.json
+npx --no-install qavvi-readiness transfer.json --require-ml --require-replay
+```
+
+Compare the digest with the [published checksum](https://github.com/qavvi/qavvi-agent-kit/blob/main/benchmarks/SHA256SUMS). For a fresh, read-only lookup, use the ID derived from the signed transaction. The pinned test cluster can reset or prune history.
+
+```sh
+npx --no-install qavvi-readiness --id 156bbff38a6f13cb9ca1de20ba3fafb71f2180836cd18a35db67d9a85e0879ea --save-record fresh.json
+```
+
+## Check your own application
+
+Export the complete signed transaction bytes from your wallet integration. Pair them with a separate result to check what you actually signed. A self-contained snapshot alone cannot establish this relationship to your application.
+
+```sh
+# Local CI gate for a 256 byte margin after migration.
+npx --no-install qavvi-readiness signed.bin --min-free 256
+# Also require every current signer, including the fee payer, to use ML-DSA-44.
+npx --no-install qavvi-readiness signed.bin --require-ml
+# Read finalized execution from Edgenet. Save the RPC result without overwriting files.
+npx --no-install qavvi-readiness signed.bin --rpc --save-record result.json
+# Match your signed bytes to the saved record without RPC access.
+npx --no-install qavvi-readiness signed.bin --record result.json --require-replay
+```
+
+Exit 0 passes the selected policy. Exit 1 means execution or simulation failed, the projection was unavailable or exceeded the size budget, or a requested condition did not hold. Exit 2 means the check could not complete. CI logs include public transaction identifiers. Use a protected log for private tests.
+
+- **Signed bytes.** Verify each signature, including the fee payer, for supported legacy, v0 and v2 transactions. The parser rejects ambiguous layouts and unsupported versions. A signature does not identify the cluster.
+- **Projected size.** The SDK estimates an all-ML-DSA-44 v2 layout at 3,734 bytes per signer with an 8,192 byte limit. For a legacy or v0 message, the estimate preserves the static key count and instruction payloads and includes a v2 header, instruction descriptors and compute configuration. Resolve lookup tables and rebuild before measuring those transactions. Account rederivation, program support and fee changes need separate integration work. See [Solana's activation page](https://solana.com/upgrades/post-quantum-transaction-signing).
+- **Balance checks.** Given the recorded starting state, recompute deltas from supported signed System Program transfers and the [specific Edgenet exchange](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet-swap.md). Other programs, unresolved lookups and failed executions stay explicitly reported-only. Require `--require-replay` to reject those. Unsafe JSON integer balances fail closed.
+- **Trust boundary.** A local record does not establish its provenance. A live read compares exact signed bytes against the pinned Edgenet RPC and relies on that service for finalized status, starting state and inclusion. Neither mode checks validator votes or the historical bank. The [draft finality verifier](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality-settlement.md) requires separate evidence.
+
+## Benchmark without submitting
+
+```sh
+npx --no-install qavvi-readiness transfer.json --simulate 5
+```
+
+The SDK verifies the original transaction locally and removes transaction signatures from a copy before [simulation](https://solana.com/docs/rpc/http/simulatetransaction). The public Edgenet endpoint sees account keys, instruction data and any signatures embedded in instructions. The RPC replaces the blockhash and skips signature checks. This measures client round trips and reported compute units against current Edgenet state. Programs, accounts and balances from other networks may be absent. Historical transactions can fail on current balances. Failed trials are counted and excluded from latency and compute percentiles. There is no settlement or finality measurement in simulation.
+
+```js
+import { readFileSync } from "node:fs";
+import {
+  assessReadiness, benchmarkEdgenet, verifyReadinessExecution,
+} from "@qavvi/capsules/readiness";
+
+const wire = readFileSync("signed.bin");
+const policy = assessReadiness(wire, { minFreeBytes: 256 });
+if (!policy.passesPolicy) throw Error(policy.issues.join(", "));
+const record = JSON.parse(readFileSync("result.json", "utf8"));
+const outcome = verifyReadinessExecution(wire, record);
+if (!outcome.balanceReplayVerified) throw Error("Require local balance checks");
+// Only for test transactions you intend to disclose to Edgenet.
+const simulation = await benchmarkEdgenet(wire, { samples: 3 });
+if (simulation.failed) throw Error("Review simulation failures");
+```
+
+## Send a fresh test payment
+
+The separate rehearsal module is the only write path in this tool. It creates two disposable ML-DSA-44 addresses and requests public test funds. With explicit opt-in, it signs a new System Program transfer between those addresses, simulates it with signature verification, sends once with preflight enabled and checks the exact finalized transaction and deltas. A small reserve allows follow-up simulations. The original accounts, instructions and signatures are never used for sending. An imported simple payment can supply only its integer amount from 1,000,000 to 10,000,000 test lamports. The SDK accepts no custom destination, RPC URL, seed or wallet. Mainnet is outside the tool.
+
+```js
+import { rehearseEdgenetTransfer } from "@qavvi/capsules/readiness/rehearsal";
+import { writeFileSync } from "node:fs";
+
+const run = await rehearseEdgenetTransfer({
+  sendOnEdgenet: true, lamports: 1_000_000,
+  onStage(stage, id) { if (stage === "sending") console.log(id); }
+});
+writeFileSync("payment.json", JSON.stringify(run.record), {flag:"wx",mode:0o600});
+```
+
+If submission is uncertain, check the announced ID with `--id` before doing anything else. Timings are local observations. The public dashboard does not collect your runs. See the [paired runner](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/benchmark.md) for repeated, matched, real test payments.
+
+
+## Run the System Program locally
+
+Install the optional native VM in the same clean project. Run a supported single-signer, single-instruction SOL transfer against the supplied starting balances.
+
+```sh
+npm install litesvm@1.6.4 @solana/kit@8.7.0
+npx --no-install qavvi-readiness transfer.json --replay
+```
+
+Check `vm.balancesMatch` and `vm.method`. For the supported v2 payment, Capsules verifies the original ML-DSA-44 signature locally, then constructs the equivalent legacy System Program transfer for LiteSVM. The VM executes the transfer with the same payer, recipient and amount. VM signature checks are disabled for this translation. The original signature remains mandatory in Capsules. Legacy and v0 use their original bytes. Historical blockhash freshness is disabled. This checks the fee and balance outcomes under the local runtime using the supplied starting balances. It cannot reproduce Edgenet's native signature costs, prove inclusion, confirm historical account state or simulate arbitrary programs. Use `--require-replay` for the lighter balance calculation, or `--replay` to require this local execution.

@@ -27,6 +27,7 @@ const sdk = {
   homepage: "https://qavvi.xyz/docs?topic=solana",
   engines: { node: ">=22.13" },
   bin: {
+    "qavvi-readiness": "cli/readiness.mjs",
     "qavvi-verify-benchmark": "examples/solana/benchmark-verify.mjs",
     "qavvi-verify-settlement": "cli/verify-settlement.mjs",
     "qavvi-serve-finality": "cli/serve-finality.mjs",
@@ -43,6 +44,8 @@ const sdk = {
     "qavvi-capsule-worker": "cli/capsule-tdx-worker.mjs",
   },
   exports: {
+    "./readiness": kit.exports["./solana/readiness"],
+    "./readiness/rehearsal": kit.exports["./solana/readiness/rehearsal"],
     "./benchmark": kit.exports["./solana/benchmark"],
     "./finality/review": kit.exports["./solana/finality/review"],
     "./finality/service": kit.exports["./solana/finality/service"],
@@ -86,6 +89,19 @@ const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
   for (const name of [
     "LICENSE",
+    "cli/readiness.mjs",
+    "cli/readiness-vm.mjs",
+    "docs/readiness.md",
+    "src/capsules/readiness.js",
+    "src/capsules/readiness.d.ts",
+    "src/capsules/readiness-inspect.js",
+    "src/capsules/readiness-inspect.d.ts",
+    "src/capsules/readiness-execution.js",
+    "src/capsules/readiness-execution.d.ts",
+    "src/capsules/readiness-simulate.js",
+    "src/capsules/readiness-simulate.d.ts",
+    "src/capsules/readiness-rehearsal.js",
+    "src/capsules/readiness-rehearsal.d.ts",
     "examples/solana/benchmark-stats.mjs",
     "examples/solana/benchmark-verify-core.mjs",
     "examples/solana/benchmark-verify.mjs",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0
+
+- Inspect signed legacy, v0 and v2 transactions and enforce signer and projected size policies in CI.
+- Benchmark signature-stripped simulations on pinned Edgenet. Rehearse a bounded test payment between fresh disposable accounts through a separate opt-in module.
+- Match signed bytes against recorded or finalized execution, recompute supported transfer and swap balances, and replay a standard SOL payment locally with optional LiteSVM. [Read the guide](docs/readiness.md).
+
 ## 0.27.0
 
 - Publish 32 pairs of Solana Edgenet transfers with signed bytes, recorded execution, poll observations and a digest. The repository-only runner uses disposable faucet wallets.

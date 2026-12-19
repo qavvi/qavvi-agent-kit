@@ -9,7 +9,7 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 Use Node.js 24.22.1 or later on macOS or Linux. Check the [archive checksum](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) and commit your lockfile.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.27.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.28.0.tgz
 npx --no-install qavvi-check-payment
 ```
 

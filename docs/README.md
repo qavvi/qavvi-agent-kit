@@ -16,6 +16,7 @@ Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana
 
 ## Post-Quantum Benchmark
 
+- [Test your own signed transactions, benchmark on Edgenet and replay a SOL payment](readiness.md).
 - [Reproduce the Edgenet measurements and check a v2 transaction budget](benchmark.md). [Open the public dashboard](https://qavvi.xyz/benchmark).
 
 ## Solana block finality

@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.27.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.27.0" />
+  <img src="https://img.shields.io/badge/version-0.28.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.28.0" />
   <a href="docs/sealed-protocol.md"><img src="https://img.shields.io/badge/Encryption-ML--KEM--768_%2B_X25519-d9ff80?style=flat-square&amp;labelColor=243321" alt="Encryption key exchange with ML-KEM-768 and X25519" /></a>
   <a href="docs/mainnet-payments.md"><img src="https://img.shields.io/badge/Review-ML--DSA--65-d9ff80?style=flat-square&amp;labelColor=243321" alt="Review signatures with ML-DSA-65" /></a>
   <a href="docs/capsule-tdx.md"><img src="https://img.shields.io/badge/Hardware-Intel_TDX-d9ff80?style=flat-square&amp;labelColor=243321" alt="Intel TDX hardware attestation" /></a>
@@ -23,6 +23,10 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
+## Test your Solana transactions
+
+[Open Solana readiness](https://qavvi.xyz/readiness) to verify signed transactions locally, estimate their v2 size with ML-DSA-44, run Edgenet simulations and check execution. [Use the CLI in CI or replay a SOL transfer in LiteSVM](docs/readiness.md).
+
 ## Post-Quantum Benchmark
 
 [Explore 32 paired transfers on Solana Edgenet](https://qavvi.xyz/benchmark). Check the signatures and recorded balances, compare timing distributions, and measure how much space a second signer needs. [Download the raw evidence](benchmarks/edgenet-001.json) or [reproduce the run](docs/benchmark.md).
@@ -32,7 +36,7 @@
 Run a hardware review of an unsigned SOL transfer with example accounts and a fresh mainnet blockhash. Use Node.js 24.22.1 or later in a new project. No wallet or funds required.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.27.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.28.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -117,7 +121,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 [Check the SDK archive checksum](docs/solana-capsules.sha256) or [build it from this checkout](docs/edgenet.md#integrate-the-sdk).
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.27.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.28.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

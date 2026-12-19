@@ -18,6 +18,18 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm pack --dry-run
+      - name: Replay the Edgenet sample from an isolated Capsules install
+        if: matrix.node == '24.22.1'
+        run: |
+          npm run capsules:pack
+          version=$(node -p "require('./package.json').version")
+          package="$PWD/qavvi-capsules-$version.tgz"
+          sample="$PWD/benchmarks/readiness-transfer.json"
+          shasum -a 256 -c benchmarks/SHA256SUMS
+          cd "$(mktemp -d)"
+          npm init --yes
+          npm install --ignore-scripts --no-audit --no-fund "$package" litesvm@1.6.4 @solana/kit@8.7.0
+          node_modules/.bin/qavvi-readiness "$sample" --require-ml --replay
       - name: Check the pinned Capsule guest and reject a damaged release
         if: matrix.node == '24.22.1'
         run: node deploy/capsule-tdx/check-release.mjs

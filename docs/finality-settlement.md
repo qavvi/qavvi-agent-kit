@@ -16,7 +16,7 @@ These checks implement [SIMD-0772 draft 2d40958](https://github.com/solana-found
 Use Node.js 22.13 or later in a clean project.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.27.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.28.0.tgz
 npx --no-install qavvi-verify-settlement --demo
 ```
 

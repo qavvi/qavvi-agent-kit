@@ -1,0 +1,459 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { beforeEach, test } from "node:test";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import bs58 from "bs58";
+import {
+  fetchReadinessExecution,
+  lookupEdgenetExecution,
+  signedBytesFromRecord,
+  verifyReadinessExecution,
+} from "../src/capsules/readiness-execution.js";
+
+const sample = (name) =>
+  JSON.parse(
+    readFileSync(
+      new URL(
+        "../examples/solana/edgenet-ml-dsa-" + name + ".json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+const payment = sample("transfer");
+const swap = sample("swap");
+const bytes = (record) => Buffer.from(record.transaction[0], "base64");
+const offline = (record) => verifyReadinessExecution(bytes(record), record);
+
+beforeEach((t) => {
+  t.mock.method(globalThis, "fetch", () =>
+    assert.fail("Unexpected RPC request."),
+  );
+});
+
+test("the shared decoder enforces canonical base64 and byte bounds without claiming validity", () => {
+  assert.ok(
+    bytes(payment.record).equals(signedBytesFromRecord(payment.record)),
+  );
+  assert.equal(
+    signedBytesFromRecord({ transaction: ["AA==", "base64"] }).length,
+    1,
+  );
+  for (const transaction of [
+    null,
+    ["", "base64"],
+    ["AA==", "base58"],
+    ["AA==", "base64", "extra"],
+    ["AA== ", "base64"],
+    ["AB==", "base64"],
+    ["??", "base64"],
+    [Buffer.alloc(8193).toString("base64"), "base64"],
+  ])
+    assert.throws(() => signedBytesFromRecord({ transaction }));
+});
+
+test("legacy and v2 snapshots recompute SOL transfers without asserting finality", () => {
+  const legacy = offline(payment.migration);
+  assert.equal(legacy.transactionId, payment.migrationId);
+  assert.equal(legacy.verification, "system-transfers");
+  assert.equal(legacy.transfers[0].lamports, "2000000");
+  const result = offline(payment.record);
+  assert.equal(result.source, "snapshot");
+  assert.equal(result.execution, "success");
+  assert.equal(result.rpcFinalized, false);
+  assert.equal(result.balanceReplayVerified, true);
+  assert.equal(result.transactionId, payment.transactionId);
+  assert.equal(result.feeLamports, 5000);
+  assert.equal(result.computeUnitsConsumed, 150);
+  assert.deepEqual(result.transfers, [
+    {
+      sender: payment.sender,
+      recipient: payment.recipient,
+      lamports: payment.lamports,
+    },
+  ]);
+  assert.deepEqual(
+    result.accountDeltas.map((d) => d.deltaLamports),
+    ["-1005000", "1000000", "0"],
+  );
+  assert.equal(JSON.parse(JSON.stringify(result)).slot, payment.record.slot);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("two-signer swap checks SOL and raw SPL amounts, but general program execution stays reported", () => {
+  const result = offline(swap.record);
+  assert.equal(result.verification, "edgenet-swap");
+  assert.equal(result.balanceReplayVerified, true);
+  assert.equal(result.transfers[0].recipient, swap.terms.seller);
+  assert.equal(result.tokenTransfer.amount, swap.terms.tokenAmount);
+  assert.equal(result.tokenTransfer.mint, swap.terms.mint);
+  const setup = offline(swap.setup);
+  assert.equal(setup.verification, "reported-only");
+  assert.equal(setup.balanceReplayVerified, false);
+  assert.equal(setup.tokenTransfer, null);
+  assert.deepEqual(setup.transfers, []);
+  for (const change of [
+    (m) => (m.postTokenBalances[1].uiTokenAmount.amount = "1000001"),
+    (m) => (m.preTokenBalances[0].owner = swap.terms.buyer),
+    (m) => (m.postTokenBalances[1].uiTokenAmount.decimals = 9),
+    (m) => {
+      m.postBalances[0]++;
+      m.postBalances[1]--;
+    },
+  ]) {
+    const bad = structuredClone(swap.record);
+    change(bad.meta);
+    assert.throws(() => offline(bad));
+  }
+});
+
+function transfer(amount) {
+  const data = Buffer.alloc(12);
+  data.writeUInt32LE(2);
+  data.writeBigUInt64LE(BigInt(amount), 4);
+  return data;
+}
+
+// Independent two-signer fixture. A funds B, then B spends what it received.
+// The reversed order has the same net deltas but fails the second payer's debit.
+function twoTransfers({ reverse = false, lookup = false, version = 0 } = {}) {
+  const payer = ed25519.keygen();
+  const other = ed25519.keygen();
+  const destination = Buffer.alloc(32, 7);
+  const program = lookup ? 2 : 3;
+  const instruction = (from, to, n) =>
+    Buffer.concat([Buffer.of(program, 2, from, to, 12), transfer(n)]);
+  const sequence = [instruction(0, 1, 100), instruction(1, lookup ? 3 : 2, 90)];
+  const table = Buffer.concat([
+    Buffer.of(1),
+    Buffer.alloc(32, 8),
+    Buffer.of(1, 0, 0),
+  ]);
+  const message = Buffer.concat([
+    version === 0 ? Buffer.of(0x80) : Buffer.alloc(0),
+    Buffer.of(2, 0, 1, program + 1),
+    payer.publicKey,
+    other.publicKey,
+    ...(lookup ? [] : [destination]),
+    Buffer.alloc(32),
+    Buffer.alloc(32, 9),
+    Buffer.of(2),
+    ...(reverse ? sequence.reverse() : sequence),
+    ...(version === 0 ? [lookup ? table : Buffer.of(0)] : []),
+  ]);
+  const signature = ({ secretKey }) => {
+    try {
+      return ed25519.sign(message, secretKey);
+    } finally {
+      secretKey.fill(0);
+    }
+  };
+  const wire = Buffer.concat([
+    Buffer.of(2),
+    signature(payer),
+    signature(other),
+    message,
+  ]);
+  return {
+    slot: 55,
+    version,
+    transaction: [wire.toString("base64"), "base64"],
+    meta: {
+      err: null,
+      fee: 10000,
+      loadedAddresses: {
+        writable: lookup ? [bs58.encode(destination)] : [],
+        readonly: [],
+      },
+      preBalances: lookup ? [2_000_000, 0, 1, 4] : [2_000_000, 0, 4, 1],
+      postBalances: lookup ? [1_989_900, 10, 1, 94] : [1_989_900, 10, 94, 1],
+    },
+  };
+}
+
+test("multiple transfers replay in signed order, including fee deduction and intermediate balances", () => {
+  for (const version of [0, "legacy"]) {
+    const result = offline(twoTransfers({ version }));
+    assert.equal(result.verification, "system-transfers");
+    assert.deepEqual(
+      result.transfers.map((t) => t.lamports),
+      ["100", "90"],
+    );
+    assert.equal(result.computeUnitsConsumed, null);
+    assert.throws(
+      () => offline(twoTransfers({ version, reverse: true })),
+      /Insufficient/,
+    );
+  }
+});
+
+test("a v2 transfer includes its signed priority fee in the payer debit", () => {
+  const { secretKey, publicKey } = ed25519.keygen();
+  const message = Buffer.concat([
+    Buffer.of(130, 1, 0, 1, 3, 0, 0, 0),
+    Buffer.alloc(32, 7),
+    Buffer.of(1, 3),
+    publicKey,
+    Buffer.alloc(32, 8),
+    Buffer.alloc(32),
+    Buffer.of(37, 0, 0, 0, 0, 0, 0, 0),
+    Buffer.of(2, 2, 12, 0, 0, 1),
+    transfer(1_000_000),
+  ]);
+  let wire;
+  try {
+    wire = Buffer.concat([
+      message,
+      Buffer.of(0),
+      ed25519.sign(message, secretKey),
+    ]);
+  } finally {
+    secretKey.fill(0);
+  }
+  const record = {
+    version: 2,
+    slot: 100,
+    transaction: [wire.toString("base64"), "base64"],
+    meta: {
+      err: null,
+      fee: 5037,
+      preBalances: [2_000_000, 0, 1],
+      postBalances: [994_963, 1_000_000, 1],
+    },
+  };
+  assert.equal(offline(record).balanceReplayVerified, true);
+  record.meta.fee = 5000;
+  record.meta.postBalances[0] += 37;
+  assert.throws(() => offline(record), /Unexpected transfer fee/);
+});
+
+test("loaded keys must match the v0 table counts and remain record claims", () => {
+  const record = twoTransfers({ lookup: true });
+  const result = offline(record);
+  assert.equal(result.verification, "reported-only");
+  assert.equal(result.balanceReplayVerified, false);
+  assert.equal(
+    result.accountDeltas[3].address,
+    record.meta.loadedAddresses.writable[0],
+  );
+  assert.match(result.limits.join(" "), /Lookup/);
+  record.meta.loadedAddresses.writable[0] = result.accountDeltas[0].address;
+  assert.throws(() => offline(record), /Duplicate/);
+  record.meta.loadedAddresses.writable = [];
+  assert.throws(() => offline(record), /Lookup/);
+});
+
+test("a failed execution charges only a fee and never reports successful transfers", () => {
+  const record = structuredClone(payment.record);
+  const err = { InstructionError: [0, { Custom: 1 }] };
+  Object.assign(record.meta, {
+    err,
+    status: { Err: err },
+    postBalances: [1995000, 0, 1],
+  });
+  const result = offline(record);
+  assert.equal(result.execution, "failed");
+  assert.equal(result.verification, "reported-only");
+  assert.deepEqual(result.transfers, []);
+  assert.equal(result.balanceReplayVerified, false);
+  record.meta.postBalances = payment.record.meta.postBalances;
+  assert.throws(() => offline(record), /Failed/);
+});
+
+test("strict record checks reject malformed records, changed balances, side effects and unsafe JSON integers", () => {
+  const wire = bytes(payment.record);
+  for (const change of [
+    (r) => (r.slot = -1),
+    (r) => (r.version = "legacy"),
+    (r) => (r.transactionId = swap.transactionId),
+    (r) => (r.transaction[0] = swap.record.transaction[0]),
+    (r) => (r.transaction[1] = "base58"),
+    (r) => r.transaction.push(0),
+    (r) => (r.meta.status = { Ok: null, Err: null }),
+    (r) => (r.meta.err = "InvalidAccountData"),
+    (r) => delete r.meta.err,
+    (r) => (r.meta.computeUnitsConsumed = 1.5),
+    (r) => (r.meta.fee = "5000"),
+    (r) => (r.meta.preBalances[0] = 2 ** 53),
+    (r) => (r.meta.postBalances[0] = -1),
+    (r) => r.meta.postBalances.pop(),
+    (r) => (r.meta.innerInstructions = [{}]),
+    (r) => (r.meta.postTokenBalances = [{}]),
+    (r) => r.meta.postBalances[1]++,
+    (r) => {
+      r.meta.postBalances[0]--;
+      r.meta.fee++;
+    },
+    (r) => {
+      r.meta.postBalances[0]--;
+      r.meta.postBalances[1]++;
+    },
+    (r) => {
+      r.meta.postBalances[0]--;
+      r.meta.postBalances[2]++;
+    },
+  ]) {
+    const changed = structuredClone(payment.record);
+    change(changed);
+    assert.throws(
+      () => verifyReadinessExecution(wire, changed),
+      undefined,
+      change.toString(),
+    );
+  }
+  assert.throws(() => verifyReadinessExecution(wire, null));
+  wire[wire.length - 1] ^= 1;
+  assert.throws(() => verifyReadinessExecution(wire, payment.record));
+});
+
+test("live lookup only sends the locally verified ID after pinning and matches the exact immutable wire", async () => {
+  let network = payment.genesisHash;
+  let response = payment.record;
+  const calls = [];
+  const wire = bytes(payment.record);
+  globalThis.fetch.mock.mockImplementation(async (url, init) => {
+    assert.equal(url, "https://edgenet.solana.com");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.redirect, "error");
+    const { method, params, jsonrpc, id } = JSON.parse(init.body);
+    calls.push(method);
+    if (method === "getGenesisHash") {
+      assert.deepEqual(params, []);
+      return Response.json({ id, jsonrpc, result: network });
+    }
+    assert.equal(method, "getTransaction");
+    assert.deepEqual(params, [
+      payment.transactionId,
+      {
+        commitment: "finalized",
+        encoding: "base64",
+        maxSupportedTransactionVersion: 2,
+      },
+    ]);
+    return Response.json({ id, jsonrpc, result: response });
+  });
+  const pending = fetchReadinessExecution(wire);
+  wire.fill(0);
+  const { report, record } = await pending;
+  assert.deepEqual(record, payment.record);
+  assert.equal(report.source, "edgenet");
+  assert.equal(report.rpcFinalized, true);
+  assert.deepEqual(calls, ["getGenesisHash", "getTransaction"]);
+  const valid = bytes(payment.record);
+  network = "wrong";
+  await assert.rejects(fetchReadinessExecution(valid), /genesis/);
+  assert.equal(calls.length, 3);
+  network = payment.genesisHash;
+  response = null;
+  await assert.rejects(fetchReadinessExecution(valid), {
+    code: "QAVVI_NOT_FINALIZED",
+  });
+  response = swap.record;
+  await assert.rejects(fetchReadinessExecution(valid), /mismatch/);
+});
+
+test("unsigned wires, endpoint overrides and cancellation fail closed", async () => {
+  const wire = bytes(payment.migration);
+  await assert.rejects(
+    fetchReadinessExecution(wire, { rpc: "https://example.invalid" }),
+  );
+  await assert.rejects(
+    fetchReadinessExecution(wire, { signal: AbortSignal.abort() }),
+    { name: "AbortError" },
+  );
+  const invalid = Buffer.from(wire);
+  invalid.fill(0, 1, 65);
+  await assert.rejects(fetchReadinessExecution(invalid));
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+  const controller = new AbortController();
+  globalThis.fetch.mock.mockImplementation(async (_, init) => {
+    const { id, jsonrpc } = JSON.parse(init.body);
+    controller.abort();
+    assert.equal(init.signal.aborted, true);
+    return Response.json({ jsonrpc, id, result: payment.genesisHash });
+  });
+  await assert.rejects(
+    fetchReadinessExecution(wire, { signal: controller.signal }),
+    { name: "AbortError" },
+  );
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+});
+
+test("ID discovery accepts canonical identifiers only and verifies the returned signatures and ID", async () => {
+  for (const bad of [
+    "",
+    null,
+    42,
+    "0".repeat(63),
+    "11",
+    "1".repeat(63),
+    payment.transactionId.toUpperCase(),
+    " " + payment.transactionId,
+    "https://example.invalid",
+    bs58.encode(Buffer.alloc(63, 1)),
+    bs58.encode(Buffer.alloc(65, 1)),
+    "a".repeat(200),
+  ]) {
+    await assert.rejects(lookupEdgenetExecution(bad), /canonical/);
+  }
+  await assert.rejects(
+    lookupEdgenetExecution(payment.transactionId, {
+      signal: AbortSignal.abort(),
+    }),
+    { name: "AbortError" },
+  );
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+  let requested, response;
+  globalThis.fetch.mock.mockImplementation(async (url, init) => {
+    assert.equal(url, "https://edgenet.solana.com");
+    const { jsonrpc, id, method, params } = JSON.parse(init.body);
+    if (method === "getGenesisHash")
+      return Response.json({ jsonrpc, id, result: payment.genesisHash });
+    assert.equal(method, "getTransaction");
+    assert.deepEqual(params, [
+      requested,
+      {
+        encoding: "base64",
+        commitment: "finalized",
+        maxSupportedTransactionVersion: 2,
+      },
+    ]);
+    return Response.json({ jsonrpc, id, result: response });
+  });
+  for ([requested, response] of [
+    [payment.migrationId, payment.migration],
+    [payment.transactionId, payment.record],
+    [swap.transactionId, swap.record],
+  ]) {
+    const result = await lookupEdgenetExecution(requested);
+    assert.equal(result.report.source, "edgenet");
+    assert.equal(result.report.transactionId, requested);
+    assert.deepEqual(result.record, response);
+    assert.ok(bytes(response).equals(result.wire));
+  }
+  requested = payment.transactionId;
+  await assert.rejects(lookupEdgenetExecution(requested), /ID mismatch/);
+  response = structuredClone(payment.record);
+  const wire = bytes(response);
+  wire[wire.length - 1] ^= 1;
+  response.transaction[0] = wire.toString("base64");
+  await assert.rejects(lookupEdgenetExecution(requested));
+  response = structuredClone(payment.record);
+  response.meta.postBalances[1]++;
+  await assert.rejects(lookupEdgenetExecution(requested), /reconcile/);
+});
+
+test("network exceptions and custom cancellation reasons never leak into diagnostics", async () => {
+  globalThis.fetch.mock.mockImplementation(async () => {
+    throw Error("untrusted private text");
+  });
+  await assert.rejects(lookupEdgenetExecution(swap.transactionId), {
+    message: "Could not read the pinned Edgenet RPC.",
+  });
+  await assert.rejects(
+    fetchReadinessExecution(bytes(payment.record), {
+      signal: AbortSignal.abort("untrusted private text"),
+    }),
+    { name: "AbortError", message: "Edgenet lookup canceled." },
+  );
+});

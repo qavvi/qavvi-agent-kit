@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  assessReadiness,
+  benchmarkEdgenet,
+  fetchReadinessExecution,
+  signedBytesFromRecord,
+  verifyReadinessExecution,
+  lookupEdgenetExecution,
+} from "../src/capsules/readiness.js";
+
+const usage = `qavvi-readiness signed.bin [--record result.json | --rpc] [--save-record new.json]
+qavvi-readiness result.json
+qavvi-readiness --id EDGENET_ID [--save-record new.json]
+
+Optional flags
+  --min-free N       Require N projected free bytes (default 0)
+  --require-ml       Require all current signatures to be ML-DSA-44
+  --require-replay   Require successful supported local balance checks
+  --replay           Execute a supported SOL transfer in local LiteSVM
+  --simulate N       Send a signature-stripped copy to Edgenet for 1 to 10 simulations
+  --rpc              Read the signed payment's finalized Edgenet record
+  --record FILE      Match a base64 getTransaction result to your own bytes
+
+The default check is offline. --id and --rpc disclose the transaction ID. Simulation
+shares accounts and instruction data, including embedded signatures. Nothing is
+broadcast. Reports contain public identifiers. Never supply wallet key files.
+Exit 0 passes the requested checks, 1 fails a policy or execution check, 2 indicates
+invalid input or a check that could not complete.`;
+const valid = (ok) => {
+  if (!ok) throw Error("Invalid input.");
+};
+function read(name, limit) {
+  const stat = statSync(name);
+  valid(stat.isFile() && stat.size > 0 && stat.size <= limit);
+  const bytes = readFileSync(name);
+  valid(bytes.length <= limit);
+  return bytes;
+}
+const recordFrom = (file) =>
+  JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(read(file, 512 * 1024)),
+  );
+const count = (s, max, min = 0) => {
+  valid(
+    /^(0|[1-9][0-9]{0,3})$/.test(s) && Number(s) >= min && Number(s) <= max,
+  );
+  return Number(s);
+};
+let phase = "read input";
+async function run() {
+  const str = { type: "string" },
+    flag = { type: "boolean" };
+  const {
+    values: v,
+    positionals: p,
+    tokens,
+  } = parseArgs({
+    allowPositionals: true,
+    tokens: true,
+    options: {
+      "min-free": str,
+      "require-ml": flag,
+      "require-replay": flag,
+      simulate: str,
+      record: str,
+      rpc: flag,
+      replay: flag,
+      id: str,
+      "save-record": str,
+    },
+  });
+  valid(
+    tokens.filter((t) => t.kind === "option").length === Object.keys(v).length,
+  );
+  const minFreeBytes = count(v["min-free"] ?? "0", 8192);
+  const samples = v.simulate === undefined ? 0 : count(v.simulate, 10, 1);
+  valid(
+    v.id !== undefined
+      ? p.length === 0 && !!v.id && !v.rpc && v.record === undefined
+      : p.length === 1,
+  );
+  valid(v.record === undefined || (!!v.record && !v.rpc));
+  valid(
+    v["save-record"] === undefined || (!!v["save-record"] && (v.id || v.rpc)),
+  );
+  let wire, record, report;
+  if (v.id) {
+    phase = "read the finalized Edgenet transaction";
+    ({ wire, record, report } = await lookupEdgenetExecution(v.id));
+  } else if (p[0].toLowerCase().endsWith(".json")) {
+    valid(v.record === undefined && !v.rpc);
+    record = recordFrom(p[0]);
+    wire = signedBytesFromRecord(record);
+  } else {
+    wire = read(p[0], 8192);
+    if (v.record) record = recordFrom(v.record);
+  }
+  phase = "verify signed transaction bytes";
+  const {
+    inspection: tx,
+    policy,
+    passesPolicy,
+    issues,
+  } = assessReadiness(wire, {
+    minFreeBytes,
+    requireMlDsa44: !!v["require-ml"],
+  });
+  if (v.rpc) {
+    phase = "read the finalized Edgenet transaction";
+    ({ report, record } = await fetchReadinessExecution(wire));
+  } else if (!v.id && record !== undefined) {
+    phase = "match the supplied execution record";
+    report = verifyReadinessExecution(wire, record);
+  }
+  if (v["save-record"]) {
+    phase = "write a new record file";
+    writeFileSync(v["save-record"], JSON.stringify(record, null, 2) + "\n", {
+      flag: "wx",
+      mode: 0o600,
+    });
+  }
+  let vm, simulation;
+  if (v.replay) {
+    phase =
+      "run the local VM. Provide a supported transfer record and install litesvm@1.6.4 and @solana/kit@8.7.0";
+    valid(report?.balanceReplayVerified);
+    const { replayReadinessVm } = await import("./readiness-vm.mjs");
+    vm = await replayReadinessVm(wire, record);
+  }
+  if (samples) {
+    phase = "complete Edgenet simulation";
+    simulation = await benchmarkEdgenet(wire, { samples });
+  }
+  const ok =
+    passesPolicy &&
+    (!v["require-replay"] || !!report?.balanceReplayVerified) &&
+    report?.execution !== "failed" &&
+    !simulation?.failed;
+  console.log(
+    JSON.stringify(
+      {
+        ok,
+        format: tx.format,
+        transactionId: tx.transactionId,
+        signaturesVerified: tx.signaturesVerified,
+        feePayerScheme: tx.feePayerScheme,
+        mlDsa44: tx.mlDsa44,
+        ed25519: tx.ed25519,
+        wireBytes: tx.wireBytes,
+        instructionCount: tx.instructionCount,
+        lookupCount: tx.lookupCount,
+        projection: tx.projection,
+        projectionUnavailableReason: tx.projectionUnavailableReason,
+        policy,
+        issues,
+        execution: report,
+        vm,
+        simulation,
+      },
+      null,
+      2,
+    ),
+  );
+  if (!ok) process.exitCode = 1;
+}
+if (process.argv.length === 3 && process.argv[2] === "--help")
+  console.log(usage);
+else
+  run().catch(() => {
+    console.error(
+      "Could not " + phase + ". Run qavvi-readiness --help for usage.",
+    );
+    process.exitCode = 2;
+  });
