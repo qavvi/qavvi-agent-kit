@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { sealRequest, openResponse, verifyManifest, verifyEvidence } from "../shared/sealed.js";
 import { createInferenceWorker, inferenceReportData, model } from "../src/inference/worker.js";
@@ -175,6 +175,26 @@ test("a corrupt runtime download never becomes executable", async t => {
   t.mock.method(globalThis, "fetch", async () => new Response("bad bytes"));
   await assert.rejects(prepareModel(dir), /Could not verify/);
   assert.deepEqual(await readdir(dir), []);
+});
+
+test("failed downloads remove stale and newly opened partial files before a retry", async t => {
+  const dir = await mkdtemp("/tmp/qavvi-download-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const partial = dir + "/" + artifacts[0].file + ".partial";
+  await writeFile(partial, "interrupted boot", { mode: 0o400 });
+  const observed = [];
+  t.mock.method(globalThis, "fetch", async () => {
+    // The partial file must already be open even for an immediate failure.
+    const file = await stat(partial);
+    observed.push([file.size, file.mode & 0o777]);
+    if (observed.length === 1) throw Error("Connection failed");
+    return new Response("truncated");
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(prepareModel(dir), /Could not verify/);
+    assert.deepEqual(await readdir(dir), []);
+  }
+  assert.deepEqual(observed, [[0, 0o400], [0, 0o400]]);
 });
 
 test("enrollment mode exposes no model or wallet routes and cannot issue arbitrary reports", async t => {

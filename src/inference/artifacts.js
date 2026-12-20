@@ -1,8 +1,8 @@
 // Downloads happen only during boot, before a model is available. The
 // disconnected runtime independently checks both hashes before loading them.
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { rename, rm } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { open, rename, rm } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 
 export const artifacts = [
@@ -63,15 +63,22 @@ export async function prepareModel(directory = "/run/models") {
     const hash = createHash("sha256");
     let count = 0;
     try {
-      const body = await download(url, AbortSignal.timeout(240000));
-      await pipeline(body, async function* verify(stream) {
-        for await (const bytes of stream) {
-          if ((count += bytes.length) > size) throw Error();
-          hash.update(bytes);
-          yield bytes;
-        }
-        if (count !== size || hash.digest("hex") !== sha) throw Error();
-      }, createWriteStream(tmp, { flags: "wx", mode: 0o400 }));
+      // A short response can fail verification before a path-based stream
+      // opens its file. Finish opening it before cleanup can run.
+      const handle = await open(tmp, "wx", 0o400);
+      try {
+        const body = await download(url, AbortSignal.timeout(240000));
+        await pipeline(body, async function* verify(stream) {
+          for await (const bytes of stream) {
+            if ((count += bytes.length) > size) throw Error();
+            hash.update(bytes);
+            yield bytes;
+          }
+          if (count !== size || hash.digest("hex") !== sha) throw Error();
+        }, handle.createWriteStream());
+      } finally {
+        await handle.close();
+      }
       await rename(tmp, output);
     } catch {
       await rm(tmp, { force: true });

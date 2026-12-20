@@ -240,6 +240,10 @@ Use the Qavvi Security Protocol (QSP) to run a model request with a pinned worke
 
 ### Check private inference for $0
 
+Moss uses conventional encryption to the verified GPU. The browser's post-quantum signature covers a local record of the exchange. For hybrid post-quantum encryption to a model you control, [pair your own worker](docs/private-worker.md).
+
+From a current checkout, [check which NEAR models advertise post-quantum keys](docs/check-near-pq.md) or [verify a separate hybrid TLS connection to GLM](docs/near-direct.md). Neither check sends a prompt or needs an API key.
+
 [Run the offline privacy checks](docs/private-inference.md) to see which details a model would receive, test an altered request and verify a signed receipt. After installing dependencies, run `npm run verify:privacy`. The tests use synthetic text and a temporary local worker. They require no account, wallet or inference calls.
 
 The [local minimizer](shared/private-mask.js) can miss sensitive text. Review the outgoing messages. Claude, GPT and Gemini routes marked `qavvi-zdr` request a zero data retention policy. The Qavvi worker, gateway and provider can read the submitted text. A receipt authenticates the worker's statement about the encrypted exchange. It cannot prove deletion or model execution.
