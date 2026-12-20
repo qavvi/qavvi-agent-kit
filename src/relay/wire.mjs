@@ -9,6 +9,44 @@ const ensure = (ok) => {
   if (!ok) throw Error("Unverified private response.");
 };
 
+export class MossAccessError extends Error {
+  constructor(status) {
+    super(
+      status === 403
+        ? "Moss denied access. Check the signed-in wallet’s $QAVVI eligibility."
+        : "Hosted chat requires a current Qavvi wallet sign-in. Use an authenticated app with getMossAccessToken.",
+    );
+    this.status = status === 403 ? 403 : 401;
+  }
+}
+
+async function sessionToken(provider, signal) {
+  let abort;
+  try {
+    signal.throwIfAborted();
+    const cancelled = new Promise((_, reject) => {
+      abort = () => reject();
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    const value = await Promise.race([
+      Promise.resolve().then(() => provider()),
+      cancelled,
+    ]);
+    if (
+      typeof value === "string" &&
+      value.length <= 8192 &&
+      /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)
+    )
+      return value;
+  } catch {
+    // Authentication errors may include session details.
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+  if (signal.aborted) throw Error("Private request cancelled.");
+  throw new MossAccessError(401);
+}
+
 async function bytes(response, limit) {
   if (
     !response.ok ||
@@ -53,7 +91,12 @@ function receiptToken(response, id, signedText) {
 
 // This is an SDK transport, never a general proxy. Do not forward local
 // Authorization headers, client URLs, credentials, raw prompts or upstream cookies.
-export function privateTransport(model, deadline, send = fetch) {
+export function privateTransport(
+  model,
+  deadline,
+  send = fetch,
+  getMossAccessToken,
+) {
   ensure(isGpuModel(model));
   let submitted = false;
   let receipt;
@@ -111,7 +154,7 @@ export function privateTransport(model, deadline, send = fetch) {
       request.method === "POST" &&
       path === root.pathname + "chat/completions"
     ) {
-      ensure(!submitted && !url.search);
+      ensure(!submitted && url.href === base + "chat/completions");
       submitted = true;
       const body = await request.text();
       const data = JSON.parse(body);
@@ -143,9 +186,28 @@ export function privateTransport(model, deadline, send = fetch) {
       }
       max = 1100000;
       completion = true;
+      // An app session is never copied from a client's Request. Obtain it only
+      // for this exact, validated encrypted POST. Nothing is cached for receipts.
+      if (getMossAccessToken !== undefined) {
+        options.headers["x-qavvi-identity"] = await sessionToken(
+          getMossAccessToken,
+          options.signal,
+        );
+      }
     } else throw Error("Unsupported upstream request.");
 
-    const response = await send(url, options);
+    let response;
+    try {
+      options.signal.throwIfAborted();
+      response = await send(url, options);
+    } catch {
+      throw Error("Upstream unavailable.");
+    }
+    if (completion && [401, 403].includes(response.status)) {
+      await response.body?.cancel().catch(() => {});
+      throw new MossAccessError(response.status);
+    }
+    ensure(!response.redirected);
     const raw = await bytes(response, max);
     if (completion) {
       const data = JSON.parse(raw.toString("utf8"));

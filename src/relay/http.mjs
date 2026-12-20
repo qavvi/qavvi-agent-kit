@@ -7,6 +7,7 @@ import { transcriptionModel, transcriptionResponse } from "./transcription.mjs";
 import { validKey } from "./key.mjs";
 import { studioRelayModel } from "../studio-agent.mjs";
 import { confidentialChat } from "./confidential.mjs";
+import { MossAccessError } from "./wire.mjs";
 
 const host = "127.0.0.1";
 
@@ -387,6 +388,17 @@ export async function startRelay({
           );
         // 424 avoids typical client retries on 5xx. A dispatch can consume quota
         // even if verification or delivery of the answer fails.
+        if (
+          err instanceof MossAccessError &&
+          !res.destroyed &&
+          !res.headersSent
+        )
+          return error(
+            res,
+            424,
+            err.status === 403 ? "access_denied" : "wallet_required",
+            new MossAccessError(err.status).message,
+          );
         if (!res.destroyed && !res.headersSent)
           error(
             res,

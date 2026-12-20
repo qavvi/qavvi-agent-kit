@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRelay } from "../src/relay/http.mjs";
 import { appKey } from "../src/relay/key.mjs";
-import { base, privateTransport } from "../src/relay/wire.mjs";
+import { base, MossAccessError, privateTransport } from "../src/relay/wire.mjs";
 import { confidentialChat } from "../src/relay/confidential.mjs";
 import { gpuId as model, gpuModels } from "../review/shared/gpu-models.js";
 
@@ -406,7 +406,9 @@ test("Plaintext requests, wrong origins, missing or misbound receipt tokens and 
   );
   assert.equal(base, "https://qavvi.xyz/api/confidential/v1/");
   await assert.rejects(wire("https://example.test/chat/completions", init));
-  await assert.rejects(wire("https://chat.qavvi.xyz/api/confidential/v1/chat/completions", init));
+  await assert.rejects(
+    wire("https://chat.qavvi.xyz/api/confidential/v1/chat/completions", init),
+  );
   await assert.rejects(
     wire(completion, { ...init, body: JSON.stringify(prompt) }),
   );
@@ -432,4 +434,95 @@ test("Plaintext requests, wrong origins, missing or misbound receipt tokens and 
   );
   await changed.wire(completion, init);
   await assert.rejects(changed.wire(signature));
+});
+
+test("a Moss session can only reach the fixed encrypted POST, never status, hardware or receipt checks", async (t) => {
+  const getToken = t.mock.fn(async () => "fake.private.session");
+  const calls = [];
+  const transport = privateTransport(
+    model,
+    AbortSignal.timeout(5000),
+    async (url, options) => {
+      calls.push(new Request(url, options));
+      if (String(url) === completion) return upstream();
+      if (String(url) === signature) return Response.json({ text: digest });
+      return Response.json({ model, available: true });
+    },
+    getToken,
+  );
+  const { wire } = transport;
+  const forged = { "x-qavvi-identity": "caller.claim.value" };
+  await transport.available();
+  await wire(base + "model/" + encodeURIComponent(model), { headers: forged });
+  await wire(
+    base +
+      "attestation/report?signing_algo=ed25519&include_tls_fingerprint=false&nonce=" +
+      "a".repeat(64),
+  );
+  for (const url of [
+    completion + "?a=1",
+    completion + "#fragment",
+    completion + "/",
+    completion.replace("qavvi.xyz", "other.invalid"),
+  ])
+    await assert.rejects(wire(url, init));
+  assert.equal(getToken.mock.callCount(), 0);
+  await wire(completion, { ...init, headers: { ...init.headers, ...forged } });
+  await wire(signature, { headers: forged });
+  assert.equal(getToken.mock.callCount(), 1);
+  assert.deepEqual(getToken.mock.calls[0].arguments, []);
+  assert.equal(calls.length, 5);
+  for (const req of calls) {
+    assert.equal(
+      req.headers.get("x-qavvi-identity"),
+      req.url === completion ? "fake.private.session" : null,
+    );
+    assert.equal(req.redirect, "error");
+    assert.equal(req.credentials, "omit");
+    assert.doesNotMatch(
+      req.url + (await req.text()),
+      /fake\.private|caller\.claim/,
+    );
+  }
+});
+
+test("invalid or interrupted session lookup stops before dispatch without leaking details", async (t) => {
+  const send = t.mock.fn();
+  for (const provider of [
+    () => "secret",
+    () => "secret.value.token\r\nExtra: header",
+    () => "secret.value." + "a".repeat(8192),
+    async () => {
+      throw Error("secret");
+    },
+  ]) {
+    const { wire } = privateTransport(
+      model,
+      AbortSignal.timeout(5000),
+      send,
+      provider,
+    );
+    await assert.rejects(wire(completion, init), (err) => {
+      assert.equal(err.status, 401);
+      assert.equal(err.cause, undefined);
+      assert.doesNotMatch(err.message, /secret/);
+      return true;
+    });
+  }
+  const abort = new AbortController();
+  const { wire } = privateTransport(model, abort.signal, send, () => {
+    abort.abort();
+    return new Promise(() => {});
+  });
+  await assert.rejects(wire(completion, init), /cancelled/);
+  assert.equal(send.mock.callCount(), 0);
+});
+
+test("the loopback key cannot stand in for a Qavvi wallet session", async (t) => {
+  const { post } = await local(t, async () => {
+    throw new MossAccessError(401);
+  });
+  const response = await post(prompt);
+  assert.equal(response.status, 424);
+  assert.equal((await response.json()).error.code, "wallet_required");
 });

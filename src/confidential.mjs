@@ -1,13 +1,17 @@
 // A Node application can use the same verified route as the local relay
-// directly. There is no host override, credential argument or cleartext mode.
+// directly. There is no host override, static token or cleartext mode.
 import { z } from "zod";
 import { isGpuModel } from "../review/shared/gpu-models.js";
 import { directChat, maxBody, prepareChat } from "./relay/chat.mjs";
 import { confidentialChat, verifyHardware } from "./relay/confidential.mjs";
+import { MossAccessError } from "./relay/wire.mjs";
 
 const settings = z.strictObject({
   model: z.string().refine(isGpuModel),
   maxCalls: z.number().int().min(1).max(100),
+  getMossAccessToken: z
+    .custom((value) => typeof value === "function")
+    .optional(),
 });
 
 function validated(schema, input, reason) {
@@ -27,10 +31,10 @@ export function createConfidentialClient(options) {
     (major === 24 && (minor < 22 || (minor === 22 && patch < 1)))
   )
     throw Error("Use Node.js 24.22.1 or later for confidential inference.");
-  const { model, maxCalls } = validated(
+  const { model, maxCalls, getMossAccessToken } = validated(
     settings,
     options,
-    "Choose a supported confidential model and a maxCalls limit from 1 to 100.",
+    "Choose a supported model, maxCalls from 1 to 100 and an optional getMossAccessToken callback.",
   );
   let remaining = maxCalls;
   let busy = false;
@@ -46,10 +50,16 @@ export function createConfidentialClient(options) {
     try {
       if (!request) return await verifyHardware(model);
       const signal = AbortSignal.timeout(100000);
-      const result = await confidentialChat(request, signal);
+      const result = await confidentialChat(
+        request,
+        signal,
+        getMossAccessToken,
+      );
       signal.throwIfAborted();
       return result;
-    } catch {
+    } catch (error) {
+      if (error instanceof MossAccessError)
+        throw new MossAccessError(error.status);
       throw Error(
         request
           ? "No verified reply. Check quota and hardware availability before another attempt."

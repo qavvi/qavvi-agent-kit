@@ -162,14 +162,14 @@ const client = createConfidentialClient({
 await client.verify()
 ```
 
-Use `client.chat({ messages })` to send one encrypted text request and receive a verified answer and GPU receipt. Every chat checks hardware again. This route uses classical encryption and Qavvi's shared inference allowance.
+For hosted chat, create a client with [a per-user wallet session callback](docs/confidential-client.md#send-a-prompt-and-save-evidence) before calling `client.chat({ messages })`. Every chat checks hardware again. This route uses classical encryption and Qavvi's shared inference allowance.
 
-- [Use confidential GPUs](docs/private-relay.md) from an OpenAI-compatible app. The relay checks hardware evidence and encrypts requests to the selected GPU using X25519.
+- [Chat in Moss](https://chat.qavvi.xyz/) with a Solana wallet. The app checks hardware evidence and encrypts requests to the selected GPU.
 - [Run a private worker](docs/private-worker.md) on a machine you trust. Each request uses a fresh hybrid ML-KEM-768 and X25519 key. The worker signs the receipt with ML-DSA-65. [Connect an OpenAI-compatible app](docs/private-worker.md#connect-an-openai-compatible-app), [pair in your browser](https://qavvi.xyz/direct) or call the worker from a script. You control the model host and verify its identity.
 
 ## Connect a local app to confidential AI
 
-Give a desktop app or script an OpenAI-compatible endpoint for confidential GLM and Qwen chat. The relay checks the worker, encrypts the prompt on your machine, and checks the signed reply before your app receives text. Qavvi supplies inference access within its shared limits.
+Use the local relay to check a worker or connect local tools to an OpenAI-compatible app. Its local bearer key only authorizes loopback access. The CLI cannot sign in to Moss. Hosted chat requires an eligible wallet session in [Moss](https://chat.qavvi.xyz/) or an [authenticated Node app](docs/confidential-client.md).
 
 From a trusted checkout with Node.js 24.22.1 or later, run
 

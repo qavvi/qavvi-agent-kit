@@ -7,7 +7,7 @@ import {
 } from "../../review/src/confidential/pins.js";
 import { createGpuReceipt } from "../../review/src/confidential/receipt.js";
 import { gpuId, getGpuModel } from "../../review/shared/gpu-models.js";
-import { base, privateTransport } from "./wire.mjs";
+import { base, MossAccessError, privateTransport } from "./wire.mjs";
 
 // NEAR 0.4.0 exposes these protected hooks for Node. HTTPS terminates at
 // Qavvi, so binding the gateway TDX quote to Qavvi's certificate would fail.
@@ -86,30 +86,39 @@ export async function verifyHardware(model = gpuId) {
 export async function confidentialChat(
   { model, messages, max_tokens, temperature, top_p },
   signal,
+  getMossAccessToken,
 ) {
-  const transport = privateTransport(model, signal);
+  const transport = privateTransport(model, signal, fetch, getMossAccessToken);
   if (!(await transport.available())) throw Error("Quota unavailable.");
   const client = createClient(transport.wire, model, signal);
   await verify(client, model, signal);
   signal.throwIfAborted();
   // Use the SDK's own verified fetch so no OpenAI client retry, environment
   // credential, local request headers or SDK debug logging reaches the relay.
-  const response = await client.fetch(base + "chat/completions", {
-    method: "POST",
-    signal,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      model,
-      messages,
-      max_tokens,
-      temperature,
-      top_p,
-      stream: false,
-      ...(getGpuModel(model).directAnswer
-        ? { chat_template_kwargs: { enable_thinking: false } }
-        : {}),
-    }),
-  });
+  const response = await client
+    .fetch(base + "chat/completions", {
+      method: "POST",
+      signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens,
+        temperature,
+        top_p,
+        stream: false,
+        ...(getGpuModel(model).directAnswer
+          ? { chat_template_kwargs: { enable_thinking: false } }
+          : {}),
+      }),
+    })
+    .catch((error) => {
+      // The NEAR client wraps errors from its transport. Only surface our own
+      // fixed denials, never an upstream message or authentication exception.
+      if (error?.cause instanceof MossAccessError)
+        throw new MossAccessError(error.cause.status);
+      throw error;
+    });
   if (!response.ok) throw Error("No completion.");
   const result = await response.json();
   signal.throwIfAborted();

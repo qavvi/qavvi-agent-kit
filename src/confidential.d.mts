@@ -15,6 +15,8 @@ export interface ConfidentialOptions {
   readonly model: ConfidentialModel;
   /** 1 to 100 accepted chat attempts, including failed calls. */
   readonly maxCalls: number;
+  /** Current user's Qavvi wallet session. Called only for an encrypted Moss completion. */
+  readonly getMossAccessToken?: () => string | Promise<string>;
 }
 export interface HardwareCheck {
   readonly model: ConfidentialModel;

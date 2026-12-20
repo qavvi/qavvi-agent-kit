@@ -1,8 +1,8 @@
 # Private relay for local apps
 
-Connect a desktop app or script to confidential GLM and Qwen models with a local OpenAI-compatible Chat Completions endpoint. The relay uses Qavvi's shared confidential inference allowance. You need no account, wallet or provider key. Capacity and usage limits apply.
+The local relay provides an OpenAI-compatible endpoint for trusted desktop apps and scripts. Hardware checks and local tools work without a wallet. Qavvi’s hosted chat requires a wallet session. This CLI cannot sign in to Moss and never forwards your local bearer key or arbitrary client headers to the hosted service.
 
-For direct Node.js integration, [call a confidential model from your app](confidential-client.md) without starting the relay.
+For hosted chat, use [Moss](https://chat.qavvi.xyz/) or [the Node client in an authenticated app](confidential-client.md). For an OpenAI-compatible endpoint with your own provider account, see [direct GLM inference](near-direct.md). The hosted examples below describe the relay interface. An unauthenticated completion on the protected route returns HTTP 424 with `wallet_required` after the hosted service rejects it. Keep wallet sessions out of the local API key.
 
 ## Start the relay
 

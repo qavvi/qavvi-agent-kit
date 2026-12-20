@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { InferenceClient } from "@nearai/inference-sdk/node";
 import { createConfidentialClient } from "qavvi-agent-kit/confidential";
 import { gpuModels } from "../review/shared/gpu-models.js";
 import { base } from "../src/relay/wire.mjs";
@@ -39,6 +40,7 @@ testClient(
       { ...config, model: "external/provider" },
       { ...config, baseUrl: "https://example.org/" },
       { ...config, apiKey: "private" },
+      { ...config, getMossAccessToken: "static.token.value" },
       { ...config, verify: false },
       { ...config, fetch: () => {} },
     ])
@@ -100,7 +102,8 @@ testClient(
         req.url.includes("status?") ? { model, available: true } : {},
       );
     });
-    const client = createConfidentialClient(config);
+    const getMossAccessToken = t.mock.fn();
+    const client = createConfidentialClient({ ...config, getMossAccessToken });
     await assert.rejects(client.verify(), /Could not verify/);
     assert.equal(client.remaining, 1);
     assert.ok(
@@ -126,7 +129,88 @@ testClient(
       ),
     );
     assert.equal(client.remaining, 0);
+    assert.equal(getMossAccessToken.mock.callCount(), 0);
     await assert.rejects(client.chat(input), /limit reached/);
+  },
+);
+
+testClient(
+  "the Node client surfaces only fixed wallet denials after the encrypted POST",
+  async (t) => {
+    // Simulate the verified model and a sealed request. Exercise the SDK's
+    // actual transport error wrapping without sending prompts or credentials.
+    const deployment = {
+      runtimeMeasurements: {
+        composeHash:
+          "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9",
+      },
+    };
+    t.mock.method(InferenceClient.prototype, "verify", async () => ({
+      gateway: { deployment, deploymentProvenance: "verified" },
+      models: [
+        {
+          deployment,
+          deploymentProvenance: "verified",
+          gpuEvidence: "verified",
+          signer: { signingAlgo: "ed25519" },
+          signingPublicKey: "test",
+        },
+      ],
+    }));
+    t.mock.method(
+      InferenceClient.prototype,
+      "sendSecureCompletion",
+      async function () {
+        return this.sendCompletionRequest({
+          transport: { fetch: this.createGatewayFetch() },
+          request: new Request(base + "chat/completions", {
+            method: "POST",
+            headers: {
+              "x-signing-algo": "ed25519",
+              "x-encryption-version": "4",
+              "x-no-aliasing": "true",
+              "x-model-pub-key": "1".repeat(64),
+              "x-client-pub-key": "2".repeat(64),
+            },
+            body: JSON.stringify({
+              model,
+              stream: false,
+              encrypted_request: "0".repeat(656),
+            }),
+          }),
+        });
+      },
+    );
+    let status = 401;
+    const sent = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      if (String(url).includes("status?"))
+        return Response.json({ model, available: true });
+      sent.push(options.headers["x-qavvi-identity"]);
+      return Response.json({ error: "private response" }, { status });
+    });
+    let n = 0;
+    const client = createConfidentialClient({
+      model,
+      maxCalls: 2,
+      getMossAccessToken: async () => "fake." + ++n + ".session",
+    });
+    for (status of [401, 403]) {
+      await assert.rejects(client.chat(input), (error) => {
+        assert.equal(error.status, status);
+        assert.match(
+          error.message,
+          status === 401 ? /wallet sign-in/ : /eligibility/,
+        );
+        assert.doesNotMatch(
+          error.message,
+          /private response|sensitive|session/,
+        );
+        assert.equal(error.cause, undefined);
+        return true;
+      });
+    }
+    assert.deepEqual(sent, ["fake.1.session", "fake.2.session"]);
   },
 );
 
