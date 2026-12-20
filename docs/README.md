@@ -2,9 +2,20 @@
 
 [Choose an integration](what-is-qavvi.md) · [Understand the architecture](architecture.md) · [Open the developer portal](https://qavvi.xyz/developers)
 
+## Install the Solana SDK
+
+Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your app. For a live hardware review, use Node.js 24.22.1 or later on macOS or Linux.
+
+```sh
+npm install @qavvi/capsules
+npx --no-install qavvi-check-payment
+```
+
+The [payment check](mainnet-payments.md#check-the-integration) uses example accounts and sends no funds. For a direct download, [verify the SDK archive](solana-capsules.md#verify-an-sdk-archive).
+
 ## Install the Agent Kit
 
-Use Node.js 24.22.1 or later for the relays and hardware checks. The core CLI and MCP bridge support Node.js 22 or later. The full kit is distributed through GitHub. To install only the Solana SDK in your app, follow the [standalone payment SDK guide](mainnet-payments.md#check-the-integration).
+Use the full GitHub checkout for the MCP bridge, confidential AI tools and repository examples. The core CLI and MCP bridge support Node.js 22 or later. Use Node.js 24.22.1 or later for the relays and hardware checks.
 
 ```sh
 git clone https://github.com/qavvi/qavvi-agent-kit.git
@@ -12,7 +23,7 @@ cd qavvi-agent-kit
 npm ci --ignore-scripts
 ```
 
-Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana` use the checkout’s own package name. The standalone SDK uses `@qavvi/capsules` after you install the archive. Neither package is published on the npm registry.
+Run `npm run capsules:payment` from the checkout root for the same hardware check. Examples in this repository import `qavvi-agent-kit/solana`. In your app, import `@qavvi/capsules`.
 
 ## Post-Quantum Benchmark
 

@@ -1,0 +1,13 @@
+Phala DCAP Quote Verification Library, @phala/dcap-qvl 0.7.5
+Copyright (c) 2026 Phala Network
+https://github.com/Phala-Network/dcap-qvl/tree/221d346b280e1a9a05e5e53fd944973538e6ec4c/dcap-qvl-js
+npm integrity sha512-abf25ETJbRajH1CUuOwdHIuSR/VzeI60nNG6ay32BZA8zhOtCrGfgS1gUIqpLAu2Y0wFEJoS1o5BSZY3XJiBWA==
+
+The published JavaScript package declares Apache-2.0. The upstream
+repository includes the MIT license. Both notices are included here.
+
+Qavvi copied the published src directory and replaced the browser P-256
+verification call in src/crypto-compat.js with @noble/curves. Node uses
+its native crypto implementation. The local package manifest pins the
+runtime dependencies and omits the original CLI and development scripts.
+This modified build is maintained by Qavvi.

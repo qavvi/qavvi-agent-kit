@@ -6,10 +6,10 @@ This experiment uses Solana transaction v1 and the [Vector deployment identified
 
 ## Reproduce the check
 
-Install the standalone package in an empty project. Compare it with the [published checksum](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256). Use Node 24 or newer.
+Use Node.js 24 or later in an empty project. Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) or [verify a direct download](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.md#verify-an-sdk-archive).
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz
+npm install @qavvi/capsules
 npx --no-install qavvi-verify-pq-swap
 npx --no-install qavvi-verify-pq-swap --settlement
 ```

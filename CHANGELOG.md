@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.1
+
+- Removed `elliptic` from the Capsules install. The [TDX verifier](docs/capsule-tdx.md) now uses Noble for browser P-256 verification. The three low-severity npm findings in 0.30.0 all traced to [one advisory](https://github.com/advisories/GHSA-848j-6mx2-7j84). The verifier only checks signatures.
+- Install the Solana SDK with `npm install @qavvi/capsules`. The guides now link to the [public npm package](https://www.npmjs.com/package/@qavvi/capsules) and explain how to [verify a direct download](docs/solana-capsules.md#verify-an-sdk-archive).
+
 ## 0.30.0
 
 - [Review a payment in React](docs/react.md) with the optional `@qavvi/capsules/react` hook and a runnable TypeScript example. The hook discards stale reviews on replacement, expiry and unmount. Wallet approval stays explicit.

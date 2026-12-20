@@ -15,6 +15,9 @@ import { tmpdir } from "node:os";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const kit = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+const dcap = JSON.parse(
+  await readFile(join(root, "vendor/dcap-qvl/package.json"), "utf8"),
+);
 const sdk = {
   name: "@qavvi/capsules",
   version: kit.version,
@@ -83,21 +86,34 @@ const sdk = {
     "./settlement": kit.exports["./solana/settlement"],
     "./store": kit.exports["./solana/store"],
   },
-  dependencies: Object.fromEntries(
-    [
-      "@phala/dcap-qvl",
-      "@noble/hashes",
-      "@noble/curves",
-      "@noble/post-quantum",
-      "bs58",
-      "buffer",
-    ].map((name) => [name, kit.dependencies[name]]),
-  ),
+  dependencies: {
+    ...dcap.dependencies,
+    ...Object.fromEntries(
+      ["@noble/hashes", "@noble/curves", "@noble/post-quantum", "bs58", "buffer"]
+        .map((name) => [name, kit.dependencies[name]]),
+    ),
+  },
 };
 const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
   for (const name of [
     "LICENSE",
+    "vendor/dcap-qvl/LICENSE-APACHE",
+    "vendor/dcap-qvl/LICENSE-MIT",
+    "vendor/dcap-qvl/NOTICE",
+    "vendor/dcap-qvl/package.json",
+    "vendor/dcap-qvl/src/collateral.js",
+    "vendor/dcap-qvl/src/constants.js",
+    "vendor/dcap-qvl/src/crypto-compat.js",
+    "vendor/dcap-qvl/src/index.d.ts",
+    "vendor/dcap-qvl/src/index.js",
+    "vendor/dcap-qvl/src/intel.js",
+    "vendor/dcap-qvl/src/oids.js",
+    "vendor/dcap-qvl/src/qe_identity.js",
+    "vendor/dcap-qvl/src/quote.js",
+    "vendor/dcap-qvl/src/tcb_info.js",
+    "vendor/dcap-qvl/src/utils.js",
+    "vendor/dcap-qvl/src/verify.js",
     "src/capsules/consensus.js",
     "src/capsules/consensus.d.ts",
     "src/capsules/consensus-build.js",
@@ -311,7 +327,19 @@ try {
     "cli/verify-solana-capsule.mjs",
   ]) {
     await mkdir(join(dir, dirname(name)), { recursive: true });
-    await copyFile(join(root, name), join(dir, name));
+    // npm consumers cannot resolve a file: dependency in our checkout.
+    // Keep the local verifier inside the SDK, with its own CommonJS scope.
+    if (name === "src/capsules/tdx-verify.js") {
+      const source = await readFile(join(root, name), "utf8");
+      const upstream = 'import dcap from "@phala/dcap-qvl";';
+      if (!source.startsWith(upstream)) throw Error("Check the DCAP entry point.");
+      await writeFile(
+        join(dir, name),
+        source.replace(upstream, 'import dcap from "../../vendor/dcap-qvl/src/index.js";'),
+      );
+    } else {
+      await copyFile(join(root, name), join(dir, name));
+    }
     // npm pack preserves source permissions. Normalize only these temporary
     // public copies so a local umask cannot change the release checksum.
     await chmod(join(dir, name), Object.values(sdk.bin).includes(name) ? 0o755 : 0o644);

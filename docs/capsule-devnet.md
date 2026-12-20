@@ -6,10 +6,10 @@ You need Node 24.22.1 or newer on macOS or Linux, an independently approved [Int
 
 ## 1. Create a test session
 
-Install the [checked release](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) in an empty project. In an Agent Kit checkout use `npm run capsules:devnet --` in place of `npx --no-install qavvi-capsule-devnet`.
+Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in an empty project or [verify a direct download](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.md#verify-an-sdk-archive). In an Agent Kit checkout use `npm run capsules:devnet --` in place of `npx --no-install qavvi-capsule-devnet`.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.16.0.tgz
+npm install @qavvi/capsules
 npx --no-install qavvi-capsule-devnet init
 ```
 

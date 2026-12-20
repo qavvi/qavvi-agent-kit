@@ -2,26 +2,12 @@
 
 The React hook checks one unsigned v0 SOL transfer against an independently supplied sender, recipient, amount and challenge. The browser verifies an Intel TDX worker, encrypts the message for it and checks the ML-DSA-65 signature on the returned review. The user’s wallet authorizes the public mainnet payment separately with Ed25519.
 
-## Run the sample without a wallet
-
-Use Node.js 24.22.1 or later on macOS or Linux. From the root of the [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit), build a local SDK archive and start the [React example](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/react).
-
-```sh
-npm ci --ignore-scripts
-npm run capsules:pack
-cd examples/react
-npm install --ignore-scripts --no-package-lock
-npm run dev
-```
-
-Open the local URL Vite prints and select **Run hardware review**. Expect a verified amount of 1,000,000 lamports, a signing key fingerprint and an expiry time. The review service is live. The example uses public sample accounts and a placeholder blockhash. It never connects a wallet, requests a signature, calls a Solana RPC or sends SOL.
-
 ## Add the hook to your app
 
-Install the SDK in a React 18.2 or 19 client project. Check the downloaded archive against a [separately trusted checksum](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) and commit your lockfile.
+In a React 18.2 or 19 client project, install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) and `buffer`. Commit your lockfile. You can also [run the sample without a wallet](#run-the-sample-without-a-wallet).
 
 ```sh
-npm install --ignore-scripts https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz buffer@6.0.3
+npm install @qavvi/capsules buffer@6.0.3
 ```
 
 Bundle the browser version of `buffer` for the Intel verifier. In Vite, set `resolve: { alias: { buffer: "buffer/" } }`. Serve the app over HTTPS or localhost. Allow connections to `https://qavvi.xyz` in your content security policy.
@@ -61,6 +47,20 @@ Mount this component with `key={checkout.challenge}`. Issue a fresh checkout whe
 The promise from `review` settles without returning a guard. Read the new status after React renders. Clearing or replacing a review invalidates its signing handle and ignores any late response. Unmounting does the same. An already opened wallet prompt or dispatched network request cannot be recalled.
 
 To request a signature, call `guard.sign(options)` from a separate user action. Follow the [payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for Wallet Standard callbacks, consent before RPC simulation, confirmation of fees, durable challenge consumption and post-payment verification. The guard returns signed bytes once. It never broadcasts. Keep the private review, checkout contents and signed bytes out of logs, analytics, query strings and public storage.
+
+## Run the sample without a wallet
+
+Use Node.js 24.22.1 or later on macOS or Linux. From the root of the [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit), build a local SDK archive and start the [React example](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/react).
+
+```sh
+npm ci --ignore-scripts
+npm run capsules:pack
+cd examples/react
+npm install --ignore-scripts --no-package-lock
+npm run dev
+```
+
+Open the local URL Vite prints and select **Run hardware review**. Expect a verified amount of 1,000,000 lamports, a signing key fingerprint and an expiry time. The review service is live. The example uses public sample accounts and a placeholder blockhash. It never connects a wallet, requests a signature, calls a Solana RPC or sends SOL.
 
 ## Optional project usage in Node.js
 

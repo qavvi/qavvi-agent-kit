@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.30.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.30.0" />
+  <a href="https://www.npmjs.com/package/@qavvi/capsules"><img src="https://img.shields.io/npm/v/@qavvi/capsules?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="@qavvi/capsules on npm" /></a>
   <a href="docs/sealed-protocol.md"><img src="https://img.shields.io/badge/Encryption-ML--KEM--768_%2B_X25519-d9ff80?style=flat-square&amp;labelColor=243321" alt="Encryption key exchange with ML-KEM-768 and X25519" /></a>
   <a href="docs/mainnet-payments.md"><img src="https://img.shields.io/badge/Review-ML--DSA--65-d9ff80?style=flat-square&amp;labelColor=243321" alt="Review signatures with ML-DSA-65" /></a>
   <a href="docs/capsule-tdx.md"><img src="https://img.shields.io/badge/Hardware-Intel_TDX-d9ff80?style=flat-square&amp;labelColor=243321" alt="Intel TDX hardware attestation" /></a>
@@ -22,6 +22,21 @@
   <a href="SECURITY.md">Security</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
+
+## Try a Capsule
+
+Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in a new project with Node.js 24.22.1 or later on macOS or Linux.
+
+```sh
+npm install @qavvi/capsules
+npx --no-install qavvi-check-payment
+```
+
+The command checks an unsigned SOL transfer in Intel TDX using example accounts and a fresh mainnet blockhash. It never connects a wallet, signs a transaction or sends funds.
+
+[Try a review in your browser](https://qavvi.xyz/#capsules) · [Verify a downloaded proof](docs/tdx/README.md#verify-a-proof-from-the-homepage) · [Verify an SDK archive](docs/solana-capsules.md#verify-an-sdk-archive)
+
+For the MCP bridge, confidential AI tools and repository examples, [install the full Agent Kit from GitHub](docs/README.md#install-the-agent-kit).
 
 ## Add Capsules to a React app
 
@@ -40,17 +55,6 @@ For server integrations, create a project in the [developer console](https://qav
 ## Post-Quantum Benchmark
 
 [Explore 32 paired transfers on Solana Edgenet](https://qavvi.xyz/benchmark). Check the signatures and recorded balances, compare timing distributions, and measure how much space a second signer needs. [Download the raw evidence](benchmarks/edgenet-001.json) or [reproduce the run](docs/benchmark.md).
-
-## Try a Capsule
-
-Run a hardware review of an unsigned SOL transfer with example accounts and a fresh mainnet blockhash. Use Node.js 24.22.1 or later in a new project. No wallet or funds required.
-
-```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
-npx --no-install qavvi-check-payment
-```
-
-You can also [run a live review in your browser](https://qavvi.xyz/#capsules) and [verify the downloaded proof in the Agent Kit](docs/tdx/README.md#verify-a-proof-from-the-homepage).
 
 ## How a Capsule protects a SOL payment
 
@@ -128,10 +132,9 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 
 [Check a transaction](https://qavvi.xyz/capsule-check) · [Wallet Standard](docs/capsule-wallet.md) · [Try the browser demo](https://qavvi.xyz/docs?topic=solana) · [Integrate a wallet](docs/solana-capsules.md) · [Run the local example](examples/solana/demo.mjs)
 
-[Check the SDK archive checksum](docs/solana-capsules.sha256) or [build it from this checkout](docs/edgenet.md#integrate-the-sdk).
+**Try a local swap review.** Run this command in the project where you installed `@qavvi/capsules`.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

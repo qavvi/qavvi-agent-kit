@@ -1,6 +1,6 @@
 {
   "name": "qavvi-agent-kit",
-  "version": "0.30.0",
+  "version": "0.30.1",
   "license": "MIT",
   "private": true,
   "description": "Qavvi Capsules for Solana. Encrypt transaction reviews with hybrid post-quantum keys, verify hardware and check settlement. Includes confidential AI and agent tools.",
@@ -92,7 +92,9 @@
     "scripts/finality-transfer-demo.mjs",
     "scripts/consensus-demo.mjs",
     "scripts/consensus-replay-demo.mjs",
-    "scripts/consensus-capture-demo.mjs"
+    "scripts/consensus-capture-demo.mjs",
+    "vendor/dcap-qvl",
+    "deploy/capsule-tdx/guest"
   ],
   "engines": {
     "node": ">=22"
@@ -103,7 +105,7 @@
     "@noble/curves": "1.9.7",
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
-    "@phala/dcap-qvl": "0.7.5",
+    "@phala/dcap-qvl": "file:vendor/dcap-qvl",
     "ajv": "8.20.0",
     "bs58": "6.0.0",
     "buffer": "6.0.3",
@@ -300,5 +302,10 @@
     "@phala/dstack-verifier-wasm": "0.1.0",
     "react": "18.3.1",
     "react-test-renderer": "18.3.1"
+  },
+  "overrides": {
+    "@nearai/inference-sdk": {
+      "@phala/dcap-qvl": "$@phala/dcap-qvl"
+    }
   }
 }

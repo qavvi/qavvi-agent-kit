@@ -11,7 +11,7 @@ Use a serialized **signed** Solana transaction or a base64 `getTransaction` resu
 Use Node 22.13 or later in a clean project. The archive is a raw [RPC transaction result](https://solana.com/docs/rpc/http/gettransaction). The public example used disposable addresses. The ML-DSA-44 signer paid 5,000 test lamports and transferred 1,000,000 test lamports in slot 851974.
 
 ```sh
-npm install --ignore-scripts https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
+npm install @qavvi/capsules
 curl -fsSL https://qavvi.xyz/benchmarks/readiness-transfer.json -o transfer.json
 shasum -a 256 transfer.json
 npx --no-install qavvi-readiness transfer.json --require-ml --require-replay

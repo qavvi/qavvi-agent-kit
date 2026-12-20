@@ -13,6 +13,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+# The inference builder changes HERE for its Compose template, but shares this lock.
+GUEST = HERE / "guest"
 SOURCES = [
     "LICENSE",
     "cli/capsule-dstack.mjs",
@@ -81,11 +83,12 @@ def files(edgenet_native=False):
     with tempfile.TemporaryDirectory(prefix="qavvi-build-") as tmp:
         root = Path(tmp)
         for name in ("package.json", "package-lock.json"):
-            shutil.copyfile(ROOT / name, root / name)
+            shutil.copyfile(GUEST / name, root / name)
         packages = json.loads((root / "package-lock.json").read_text())["packages"]
+        selected = closure(packages)
         subprocess.run(["npm", "ci", "--ignore-scripts", "--omit=dev", "--no-audit",
                         "--no-fund", "--prefer-offline"], cwd=root, check=True)
-        for name in closure(packages):
+        for name in selected:
             base = root / name
             if json.loads((base / "package.json").read_text())["version"] != packages[name]["version"]:
                 raise ValueError(f"Incorrect version for {name}")

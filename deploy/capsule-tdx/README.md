@@ -16,7 +16,9 @@ node --test tests/capsule-dstack-guest.test.mjs tests/capsule-tdx-worker.test.mj
 tar -tzf "$release"/qavvi-tdx-worker-*.tgz
 ```
 
-The build performs an isolated `npm ci --ignore-scripts` using the kit lockfile. It copies the allowlisted worker files and their locked runtime dependencies into a sorted, fixed-metadata tarball. It excludes the test fixtures, wallet, site, local caches and credentials. It emits the archive digest, uncompressed tar digest and Docker Compose file digest. Compression implementations can differ. Compare the uncompressed digest when auditing builds across platforms. A release always pins the exact compressed bytes.
+The Capsule, native Edgenet and inference builds run an isolated `npm ci --ignore-scripts` with the [guest manifest](guest/package.json) and [guest lockfile](guest/package-lock.json). These files preserve the guest dependencies from Agent Kit commit `4dbb214` across SDK updates. This includes Phala's dependency on `elliptic@6.6.1`. Review guest dependency changes separately and rebuild all three releases before updating their pins.
+
+The build copies the allowlisted worker files and their locked runtime dependencies into a sorted, fixed-metadata tarball. It excludes the test fixtures, wallet, site, local caches and credentials. It emits the archive digest, uncompressed tar digest and Docker Compose file digest. Compression implementations can differ. Compare the uncompressed digest when auditing builds across platforms. A release always pins the exact compressed bytes.
 
 The Node 24 CI job runs `node deploy/capsule-tdx/check-release.mjs`. It rebuilds the guest, checks all three SHA-256 digests in `artifact-pins.json` and exercises the pinned startup script with local bytes. An altered archive must fail before extraction, and a genuine archive without the required guest settings must fail before serving. Review the code and update the three digests for each intentional release change. The guest file digest is distinct from the Dstack app compose hash in the launch record.
 

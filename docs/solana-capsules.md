@@ -1,23 +1,25 @@
 # Qavvi Capsules for Solana
 
-[Review a payment in React](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/react.md) with the TypeScript example. The `@qavvi/capsules/react` hook checks the worker and payment before your app asks the wallet to sign. React is optional. Use [project keys](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/react.md#optional-project-usage-in-nodejs) only in the Node client.
+Qavvi Capsules encrypt Solana transactions for review before a wallet signs. Your app can verify the worker’s hardware and check that the signed review matches the exact transaction.
 
-[Test your own transaction](https://qavvi.xyz/readiness) or [run readiness checks and local execution in CI](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/readiness.md).
+## Install
 
-[Compare 64 real test transfers](https://qavvi.xyz/benchmark) or [use the benchmark verifier and v2 byte budget](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/benchmark.md).
+Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile. Use Node.js 24.22.1 or later on macOS or Linux for the live hardware check.
 
-[Verify draft consensus offline](https://qavvi.xyz/consensus) or [rebuild the evidence and run two independent vote verifiers](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/consensus.md).
+```sh
+npm install @qavvi/capsules
+npx --no-install qavvi-check-payment
+```
+
+The command checks an unsigned SOL transfer in Intel TDX with example accounts and a fresh mainnet blockhash. It never connects a wallet, signs a transaction or sends funds.
+
+[Run a local swap example](#try-a-swap-offline) · [Verify an SDK archive](#verify-an-sdk-archive) · [View the source](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules)
 
 ## Accept SOL in your app
 
 A wallet can check exactly what it is about to sign. A merchant can verify that the same payment settled before crediting an order. [Follow the payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for the wallet callbacks and a SQLite checkout.
 
-```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
-npx --no-install qavvi-check-payment
-```
-
-Try the live hardware review with example accounts and a fresh mainnet blockhash. The command never connects a wallet or sends funds.
+[Review a payment in React](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/react.md) with the TypeScript example. The `@qavvi/capsules/react` hook checks the worker and payment before your app asks the wallet to sign. React is optional. Use [project keys](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/react.md#optional-project-usage-in-nodejs) only in the Node client.
 
 ```js
 import { reviewMainnetPayment } from "@qavvi/capsules/payment"
@@ -47,11 +49,17 @@ Run `npx --no-install qavvi-observe-finality --demo` to save an incomplete vote 
 
 ## Other integrations
 
-**Direct exchange in 0.21.0.** Verify two ML-DSA-44 signatures and both test asset transfers with `npx --no-install qavvi-verify-edgenet-swap --settlement`. [Read the example](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet-swap.md).
+[Test your own transaction](https://qavvi.xyz/readiness) or [run readiness checks and local execution in CI](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/readiness.md).
 
-**Native Edgenet transfer in 0.20.0.** One ML-DSA-44 signature authorized a 0.001 test SOL transfer and the sender paid the 5,000 lamport fee. [Verify slot 555506](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md) with `npx --no-install qavvi-verify-edgenet` after installing this build. Add `--settlement` to request finalized records from the temporary cluster.
+[Compare 64 real test transfers](https://qavvi.xyz/benchmark) or [use the benchmark verifier and v2 byte budget](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/benchmark.md).
 
-**Mainnet inspection in 0.19.0.** Run `npx --no-install qavvi-vault-preview` to check a public pool and sign locally with disposable test keys. The [read-only SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/vault-operator.md) can check a release, account state and settlement. It has no submission API.
+[Verify draft consensus offline](https://qavvi.xyz/consensus) or [rebuild the evidence and run two independent vote verifiers](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/consensus.md).
+
+**Direct exchange on Edgenet.** Verify two ML-DSA-44 signatures and both test asset transfers with `npx --no-install qavvi-verify-edgenet-swap --settlement`. [Read the example](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet-swap.md).
+
+**Native Edgenet transfer.** One ML-DSA-44 signature authorized a 0.001 test SOL transfer and the sender paid the 5,000 lamport fee. [Verify slot 555506](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md) with `npx --no-install qavvi-verify-edgenet`. Add `--settlement` to request finalized records from the temporary cluster.
+
+**Mainnet inspection.** Run `npx --no-install qavvi-vault-preview` to check a public pool and sign locally with disposable test keys. The [read-only SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/vault-operator.md) can check a release, account state and settlement. It has no submission API.
 
 **Post-quantum swap authorization on devnet.** [Verify the ML-DSA-44 swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/pq-swaps.md) with `npx --no-install qavvi-verify-pq-swap --settlement`. This separate SDK path uses a Vector account, a standard Ed25519 fee payer and a Solana v1 envelope. The direct wallet path below uses legacy or v0 messages.
 
@@ -96,7 +104,7 @@ Use `getDevnetPoolQuote` to read the same seven public accounts in the same orde
 
 Pass `targetAmountOut` as a positive string in output base units to `quoteDevnetSwap` for a fresh check. The signed review and the Raydium instruction cover the stricter of your target and the slippage minimum. A quote below target fails with `QAVVI_TARGET_NOT_MET`. A watch never authorizes a wallet signature. See the [Agent Kit watch](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/watch-swap.md) and [swap guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-swaps.md).
 
-## Supported messages in 0.16.0
+## Supported wallet messages
 
 | Instruction | What the wallet checks |
 | --- | --- |
@@ -108,12 +116,24 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 
 [Require hardware verification](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-tdx.md) for any of these profiles with your own measured Intel TDX guest. Standard workers use a pinned signing key alone.
 
-## Install
+## Verify an SDK archive
 
-For the Edgenet modules, [build the standalone package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
+For a direct download, copy [`solana-capsules.sha256`](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) from an independently trusted Agent Kit revision into your project. The commands below use the last release listed in that file. To select an earlier release, keep only its line in your copy.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
+archive=$(awk 'END {print $2}' solana-capsules.sha256) &&
+  curl -fsSL "https://qavvi.xyz/sdk/$archive" -o "$archive" &&
+  tail -n 1 solana-capsules.sha256 | shasum -a 256 -c - &&
+  npm install --ignore-scripts "./$archive"
+```
+
+The install runs only if the SHA-256 checksum matches. Keep the archive alongside your lockfile for future installs.
+
+## Try a swap offline
+
+Run this command in the project where you installed `@qavvi/capsules`.
+
+```sh
 npx --no-install qavvi-capsule-example my-swap
 ```
 
@@ -121,7 +141,9 @@ The example creates a fresh local worker and writes two test messages to a new f
 
 [Encrypt a review](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-check.md#encrypt-a-review) · [Set a fee cap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-wallet.md) · [Verify devnet settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/capsule-settlement.md)
 
-Commit the resulting lockfile. The source is also in the [Agent Kit](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules). If you already use that checkout, substitute `qavvi-agent-kit/solana`, `qavvi-agent-kit/solana/http` and `qavvi-agent-kit/solana/store` for the three imports below. Run `npm run capsules:pack` in the kit to rebuild the standalone archive.
+## Run examples from source
+
+In the [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit), use `qavvi-agent-kit/solana` in place of `@qavvi/capsules` in import paths. Run `npm run capsules:pack` in the kit to rebuild the standalone archive.
 
 To run the [offline example](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/demo.mjs) with synthetic values and no wallet or RPC, use a fresh directory on macOS or Linux.
 

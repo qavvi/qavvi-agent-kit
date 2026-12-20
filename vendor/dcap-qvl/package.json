@@ -1,0 +1,22 @@
+{
+  "name": "@phala/dcap-qvl",
+  "version": "0.7.5-qavvi.1",
+  "private": true,
+  "description": "Qavvi's local DCAP verifier based on Phala DCAP QVL 0.7.5 with Noble P-256 verification.",
+  "license": "Apache-2.0",
+  "type": "commonjs",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "browser": {
+    "crypto": false
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@peculiar/asn1-schema": "2.11.1",
+    "@peculiar/asn1-x509": "2.11.1",
+    "asn1.js": "5.4.1",
+    "bn.js": "5.2.5",
+    "buffer": "6.0.3",
+    "hash.js": "1.1.7"
+  }
+}

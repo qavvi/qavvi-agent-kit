@@ -11,7 +11,7 @@ const output = await workflow.execute(plan.planId, { approved: true });
 console.log(output.result);
 ```
 
-The package is currently installed from this repository, not the npm registry. Run the included example with `node examples/03-reviewed-call/index.mjs` after `npm ci`.
+This workflow requires the [full Agent Kit from GitHub](README.md#install-the-agent-kit). After installation, run `node examples/03-reviewed-call/index.mjs` from the checkout root.
 
 Plans expire after five minutes by default and live only in this process. Restarting loses them. Input is copied so later edits cannot alter the reviewed request. Preparation obtains a server-signed review bound to the request. Execution re-fetches the quote and rejects any change; the gateway also checks the token against current service details before dispatch or payment handling. Unsupported schemas fail closed; validation only checks the provider's declared schema, not whether the input is safe or useful.
 

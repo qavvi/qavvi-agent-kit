@@ -15,6 +15,6 @@ Qavvi Capsules encrypt Solana transactions for review before a wallet signs. Use
 
 ## Try it locally
 
-Follow the [installation steps](README.md#install-the-agent-kit) and run `npm run capsules:payment` for a live hardware review using example accounts and a current mainnet blockhash. It requires no wallet or funds. To check an existing transaction, [verify a saved Wallet review](mainnet-payments.md#verify-a-wallet-payment-from-the-terminal).
+[Install the Solana SDK](README.md#install-the-solana-sdk) and run `npx --no-install qavvi-check-payment` for a live hardware review using example accounts and a current mainnet blockhash. It requires no wallet or funds. To check an existing transaction, [verify a saved Wallet review](mainnet-payments.md#verify-a-wallet-payment-from-the-terminal).
 
 For AI requests, start with the [offline privacy checks](private-inference.md) or [connect an app](https://qavvi.xyz/developers). See the [architecture guide](architecture.md) for the keys, software and operators each route relies on.

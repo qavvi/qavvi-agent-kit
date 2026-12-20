@@ -4,16 +4,17 @@
 
 ## Qavvi Capsules
 
+- [Solana SDK on npm](https://www.npmjs.com/package/@qavvi/capsules). Install with `npm install @qavvi/capsules`. The [full Agent Kit](docs/README.md#install-the-agent-kit) is a separate GitHub checkout for repository examples, MCP and confidential AI. For direct downloads, [verify the SDK archive](docs/solana-capsules.md#verify-an-sdk-archive).
 - [React and TypeScript](docs/react.md). Use `usePaymentReview` from `@qavvi/capsules/react` in the browser. [Project keys](docs/react.md#optional-project-usage-in-nodejs) belong on a trusted Node server only.
-- [Verify transaction inclusion and SOL settlement](docs/finality-settlement.md). Run `npm run capsules:verify-settlement -- --demo` for a synthetic block and a transfer executed locally in LiteSVM.
-- [Serve proofs locally and verify them independently](docs/finality.md#run-a-local-proof-service). Run `npm run capsules:serve-finality -- --demo` for a synthetic SQLite recovery and loopback check.
-- [Capture and replay draft validator votes](docs/finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npm run capsules:observe-finality -- --demo` in the Agent Kit checkout.
-- [Post-quantum block finality](docs/finality.md). Run `npm run capsules:verify-finality -- --demo` for an offline SIMD-0772 draft example. This verifies synthetic block votes, without asserting network activation or transaction inclusion.
-- [Mainnet SOL integration](docs/mainnet-payments.md). Run `npm run capsules:payment` from the [installed kit](docs/README.md#install-the-agent-kit) to verify a real Intel TDX review with example accounts. This check never signs or sends SOL.
+- [Verify transaction inclusion and SOL settlement](docs/finality-settlement.md). Run `npx --no-install qavvi-verify-settlement --demo` for a synthetic block and a transfer executed locally in LiteSVM.
+- [Serve proofs locally and verify them independently](docs/finality.md#run-a-local-proof-service). Run `npx --no-install qavvi-serve-finality --demo` for a synthetic SQLite recovery and loopback check.
+- [Capture and replay draft validator votes](docs/finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npx --no-install qavvi-observe-finality --demo`.
+- [Post-quantum block finality](docs/finality.md). Run `npx --no-install qavvi-verify-finality --demo` for an offline SIMD-0772 draft example. This verifies synthetic block votes, without asserting network activation or transaction inclusion.
+- [Mainnet SOL integration](docs/mainnet-payments.md). Run `npx --no-install qavvi-check-payment` after installing the SDK to verify a real Intel TDX review with example accounts. This check never signs or sends SOL.
 - [Qavvi Wallet](docs/wallet.md). The hardware worker signs the review with ML-DSA-65. Your connected wallet authorizes the public mainnet payment with Ed25519. Fee checks and simulation share payment details with the RPC provider.
 - [Verify a Wallet payment](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal). Check an encrypted review against a finalized SOL transfer. Keep the archive and passphrase private.
 - [Edgenet transfer](docs/edgenet.md). Verify an example in which an ML-DSA-44 account signed the payment and paid the fee on a test network.
-- [Qavvi Capsules for Solana](docs/solana-capsules.md). Check encrypted reviews of native SOL, classic SPL transfers and direct Raydium CPMM swaps before signing. [Require hardware evidence](docs/capsule-tdx.md) with a self-hosted Intel TDX worker. Try the [transfer demo](https://qavvi.xyz/docs?topic=solana) or run `npm run capsules:demo`.
+- [Qavvi Capsules for Solana](docs/solana-capsules.md). Check encrypted reviews of native SOL, classic SPL transfers and direct Raydium CPMM swaps before signing. [Require hardware evidence](docs/capsule-tdx.md) with a self-hosted Intel TDX worker. Try the [transfer demo](https://qavvi.xyz/docs?topic=solana) or run `npm run capsules:demo` in the Agent Kit checkout.
 - [Hardware-only Solana devnet test](docs/capsule-devnet.md). [Deploy a worker](docs/capsule-tdx-worker.md), probe its measurements and verify a finalized transfer.
 - [Hosted Solana review](docs/solana-capsules.md#hosted-review). Encrypt one transaction and its policy to a pinned software reviewer, then independently compare the final wallet message. This route does not provide hardware attestation.
 - [Capsule Check](https://qavvi.xyz/capsule-check). Compare an archived [private review](docs/capsule-check.md) with a Solana message or transaction. [Wallet Standard adapter](docs/capsule-wallet.md).

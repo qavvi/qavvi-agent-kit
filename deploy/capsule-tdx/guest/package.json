@@ -1,0 +1,14 @@
+{
+  "name": "qavvi-tdx-guest",
+  "version": "0.30.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
+    "@phala/dcap-qvl": "0.7.5",
+    "bs58": "6.0.0",
+    "buffer": "6.0.3"
+  }
+}
