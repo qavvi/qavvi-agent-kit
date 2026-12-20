@@ -36,6 +36,12 @@ jobs:
           node_modules/.bin/qavvi-bootstrap-finality --replay "$dir/replay.json" --sha256 23d1d62c8a9b27a33123f14f4d76c9d98699cd96caef03cd8356a658268f05f1 --trust-out trust.json --epochs-out epochs.json
           node_modules/.bin/qavvi-build-consensus --trust trust.json --target "$dir/target.json" --wire "$dir/signed.bin" --epochs epochs.json --votes "$dir/votes.capture" --shreds "$dir/shreds.bin" --block "$dir/block.json" --out rebuilt.json
           node_modules/.bin/qavvi-verify-consensus --trust trust.json --target "$dir/target.json" --wire "$dir/signed.bin" --proof rebuilt.json
+      - name: Typecheck and bundle the React example against the standalone archive
+        if: matrix.node == '24.22.1'
+        working-directory: examples/react
+        run: |
+          npm install --ignore-scripts --no-package-lock
+          npm run build
       - name: Check the pinned Capsule guest and reject a damaged release
         if: matrix.node == '24.22.1'
         run: node deploy/capsule-tdx/check-release.mjs

@@ -4,6 +4,7 @@
 
 ## Qavvi Capsules
 
+- [React and TypeScript](docs/react.md). Use `usePaymentReview` from `@qavvi/capsules/react` in the browser. [Project keys](docs/react.md#optional-project-usage-in-nodejs) belong on a trusted Node server only.
 - [Verify transaction inclusion and SOL settlement](docs/finality-settlement.md). Run `npm run capsules:verify-settlement -- --demo` for a synthetic block and a transfer executed locally in LiteSVM.
 - [Serve proofs locally and verify them independently](docs/finality.md#run-a-local-proof-service). Run `npm run capsules:serve-finality -- --demo` for a synthetic SQLite recovery and loopback check.
 - [Capture and replay draft validator votes](docs/finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npm run capsules:observe-finality -- --demo` in the Agent Kit checkout.

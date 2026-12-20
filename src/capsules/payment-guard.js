@@ -55,6 +55,12 @@ function signingOptions(options) {
 }
 
 export async function reviewMainnetPayment(options) {
+  return reviewPayment(options);
+}
+
+// Internal entry point for the Node project client. This is intentionally
+// absent from the public payment export and cannot replace the trust pins.
+export async function reviewPayment(options, fetcher) {
   const { message, sender, recipient, lamports, challenge } = fields(options, [
     "message",
     "sender",
@@ -77,7 +83,7 @@ export async function reviewMainnetPayment(options) {
   };
   const proof = await reviewSolanaTransaction({
     ...context,
-    transport: paymentTransport(),
+    transport: paymentTransport(fetcher),
     walletPolicy: true,
   });
   const review = freezeReview(

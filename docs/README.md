@@ -31,6 +31,9 @@ Run the examples from the checkout root. Imports such as `qavvi-agent-kit/solana
 
 ## Solana payments
 
+- [Run a live hardware review in React and TypeScript](react.md)
+- [Use an optional project key from a Node server](react.md#optional-project-usage-in-nodejs)
+- [Rehearse payment signing and recovery in a local VM](mainnet-payments.md#rehearse-a-payment-without-moving-sol)
 - [Send real SOL with a connected wallet and check settlement](wallet.md#send-sol-on-mainnet)
 - [Match a saved Wallet review to a finalized payment from the terminal](mainnet-payments.md#verify-a-wallet-payment-from-the-terminal)
 - [Integrate a hardware review, wallet approval and server-side payment claim](mainnet-payments.md)

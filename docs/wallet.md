@@ -10,7 +10,7 @@
 2. Enter the recipient and amount, then choose **Review payment**. The browser verifies the remote Intel TDX worker before encrypting the transfer for review. The worker checks the transfer and signs the review with ML-DSA-65.
 3. Compare both addresses, amount, fee, total debit and remaining balance with your intent. Expand **Verified Capsule review** to inspect the worker fingerprint and receipt hash. If anything changes or expires, start a new review.
 4. Choose **Confirm in wallet and send** only when ready to pay. The app simulates the payment. Check the details in your wallet before approving its Ed25519 signature. Record the transaction signature. If submission is uncertain, check it in Explorer before considering another payment.
-5. Choose **Save an encrypted copy** on the payment screen to keep the private review. Use a unique passphrase of at least 12 characters and store it separately. This file proves what the worker reviewed. It cannot restore your wallet.
+5. Choose **Save an encrypted copy** on the payment screen. Keep `qavvi-payment.encrypted.json` private and store its unique passphrase of at least 12 characters separately. The archive contains the signed review and the wallet signature. Anyone holding both the archive and its passphrase could reconstruct and submit the signed transaction while its blockhash is valid. This file cannot restore your wallet.
 
 Qavvi and the Solana RPC provider can see payment details during fee checks, simulation and submission. Anyone can read the on-chain payment. The post-quantum signature covers the review. Mainnet authorizes the transfer using the wallet’s Ed25519 signature.
 
@@ -18,7 +18,9 @@ Qavvi and the Solana RPC provider can see payment details during fee checks, sim
 
 Enter a public wallet address in [Explorer](https://wallet.qavvi.xyz/#payment) for its finalized balance, or paste a transaction signature for a single v0 SOL payment. Explorer checks the wallet signature, instruction, fee and balance changes. It relies on the mainnet RPC for finality and account balances.
 
-To check the hardware review as well, select **Match an encrypted Capsule review**, choose the saved file and enter its passphrase. The browser opens the file locally and checks the exact signed transaction against the attested review. The public transaction alone cannot show whether a worker reviewed it.
+For a saved payment, select **Open saved payment** in Explorer and choose `qavvi-payment.encrypted.json`. Enter its passphrase. The browser opens and authenticates the archive locally and uses the embedded signature to check the exact finalized payment. This is a read-only check. An authenticated file alone does not establish settlement.
+
+For older review-only files, paste the public transaction signature, select **Match an encrypted Capsule review** and open the saved review with its passphrase. The public transaction alone cannot show whether a worker reviewed it.
 
 To repeat both checks without using Wallet Explorer, [verify the encrypted review and payment in the Agent Kit](mainnet-payments.md#verify-a-wallet-payment-from-the-terminal).
 

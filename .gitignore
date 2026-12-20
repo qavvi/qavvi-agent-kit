@@ -22,3 +22,7 @@ recipient.json
 submission.json
 seed.bin
 token.txt
+
+# The React example installs a locally built archive.
+examples/react/dist/
+examples/react/package-lock.json

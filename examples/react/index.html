@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="data:," />
+    <title>Qavvi Capsules | React example</title>
+    <style>
+      body {
+        margin: 0;
+        background: #f7f9f2;
+        color: #172e20;
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        margin: 10vh auto;
+        width: min(32rem, 88vw);
+      }
+      h1 {
+        font-size: clamp(2rem, 7vw, 3rem);
+        line-height: 1.1;
+        margin: 1rem 0;
+      }
+      dl {
+        border-top: 1px solid #cfdbcc;
+        padding-top: 0.75rem;
+      }
+      dt {
+        margin-top: 0.5rem;
+        font-weight: 600;
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+      }
+      button {
+        background: #193821;
+        color: white;
+        padding: 0.75rem 1.25rem;
+        font: inherit;
+        border: none;
+        border-radius: 2rem;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.65;
+        cursor: progress;
+      }
+      button + button {
+        background: transparent;
+        color: #193821;
+      }
+      mark {
+        background: #daff80;
+        color: inherit;
+        padding: 0.2rem 0.3rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

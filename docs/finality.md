@@ -13,7 +13,7 @@ For an exact payment, [check transaction inclusion and SOL settlement](https://g
 Use Node.js 22.13 or later. Install once, then run the verifier offline.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
 npx --no-install qavvi-verify-finality --demo
 ```
 

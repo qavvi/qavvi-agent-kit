@@ -34,9 +34,16 @@ Both review commands work without a project key. If your server sets `QAVVI_API_
 
 ## Verify a Wallet payment from the terminal
 
-You can independently check a completed [Qavvi Wallet payment](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/wallet.md#send-sol-on-mainnet). Save its public transaction signature from your wallet and choose **Save an encrypted copy** on the payment screen. Keep the encrypted review and passphrase private. You can also [check the payment in Wallet Explorer](https://wallet.qavvi.xyz/#payment).
+On the [Qavvi Wallet payment screen](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/wallet.md#send-sol-on-mainnet), choose **Save an encrypted copy**. The file `qavvi-payment.encrypted.json` contains the private review and the wallet signature together. Use **Open saved payment** in [Wallet Explorer](https://wallet.qavvi.xyz/#payment) with the file and passphrase, or verify it in the standalone SDK.
 
-The standalone SDK includes the verifier. Use a password manager to create a temporary one-line UTF-8 passphrase file owned by you with permissions `0600` or `0400`. Set `SECRET_FILE` to its path and `SIGNATURE` to the public transaction signature. Never put the passphrase itself in a command or environment variable.
+For the CLI, use a password manager to create a temporary one-line UTF-8 passphrase file owned by you with permissions `0600` or `0400`. Set `SECRET_FILE` to its path. Never put the passphrase itself in a command or environment variable.
+
+```sh
+npx --no-install qavvi-verify-capsule --recover-payment "$HOME/Downloads/qavvi-payment.encrypted.json" \
+  --passphrase-file "$SECRET_FILE"
+```
+
+For an older review-only file, set `SIGNATURE` to the public transaction signature from your wallet and run this command instead.
 
 ```sh
 npx --no-install qavvi-verify-capsule "$HOME/Downloads/qavvi-review.encrypted.json" \
@@ -139,14 +146,7 @@ Call `saveRecovery` after the wallet signs and before your app submits the trans
 
 A wallet with its own RPC can call `unlockPaymentRecovery({ archive, passphrase })` to authenticate the hardware review and signature without contacting Solana. The returned `{ review, signature }` is sensitive. Keep it in memory on the device, then check the exact finalized transaction separately. A successful unlock alone says nothing about settlement.
 
-The standalone CLI accepts this file directly. Use the same owner-only passphrase file rules described above.
-
-```sh
-npx --no-install qavvi-verify-capsule --recover-payment "$HOME/Downloads/payment.json" \
-  --passphrase-file "$SECRET_FILE"
-```
-
-The file version is `qavvi-encrypted-mainnet-payment-v1`. For an earlier review-only file, supply a separate signature with `--mainnet-payment`. The CLI and SDK open recovery files locally. They verify the hardware report, exact payment and wallet signature before sharing the public signature with mainnet RPC. They check the finalized record against the signed bytes, expected balance changes and a 5,000 lamport fee. They return a summary without addresses, signature, amount or private evidence.
+[Check this file with the standalone CLI](#verify-a-wallet-payment-from-the-terminal). The file version is `qavvi-encrypted-mainnet-payment-v1`. For an earlier review-only file, supply a separate signature with `--mainnet-payment`. The CLI and SDK open recovery files locally. They verify the hardware report, exact payment and wallet signature before sharing the public signature with mainnet RPC. They check the finalized record against the signed bytes, expected balance changes and a 5,000 lamport fee. They return a summary without addresses, signature, amount or private evidence.
 
 If the RPC has no finalized record, the SDK throws `QAVVI_NOT_FINALIZED` and the CLI exits with code 2. This can also happen if the payment was never broadcast. Repeat only the read-only check and reconcile any uncertain status before considering another payment. The summary cannot authorize signing or credit a merchant order. Your merchant server needs the separate checks below.
 

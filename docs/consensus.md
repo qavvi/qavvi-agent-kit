@@ -9,9 +9,9 @@ Given independently authenticated validator records, an expected block and your 
 Use Node 24.8 or newer with OpenSSL ML-DSA-44. In a clean directory install the archive once. Compare its [SHA-256](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) with a separately trusted copy before installation.
 
 ```sh
-curl -fsSL https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz -o qavvi-capsules-0.29.0.tgz
-shasum -a 256 qavvi-capsules-0.29.0.tgz
-npm install --ignore-scripts ./qavvi-capsules-0.29.0.tgz
+curl -fsSL https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz -o qavvi-capsules-0.30.0.tgz
+shasum -a 256 qavvi-capsules-0.30.0.tgz
+npm install --ignore-scripts ./qavvi-capsules-0.30.0.tgz
 node_modules/.bin/qavvi-verify-consensus --demo
 ```
 

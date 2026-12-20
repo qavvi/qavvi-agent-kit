@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.0
+
+- [Review a payment in React](docs/react.md) with the optional `@qavvi/capsules/react` hook and a runnable TypeScript example. The hook discards stale reviews on replacement, expiry and unmount. Wallet approval stays explicit.
+- Authenticate server-side reviews with `@qavvi/capsules/payment/server` or set `QAVVI_API_KEY` for the payment CLI. Browser reviews never need a project key.
+- [Recover an encrypted payment record](docs/mainnet-payments.md) and check it against finalized RPC data. Run `qavvi-check-payment --rehearse` for a live hardware review with disposable signing and execution in a local VM.
+
 ## 0.29.0
 
 - Verify exact transaction signatures and inclusion in direct or ancestor blocks under draft SIMD-0772. The offline CLI compares independent Noble and OpenSSL certificate checks.

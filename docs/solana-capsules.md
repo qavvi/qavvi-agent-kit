@@ -1,5 +1,7 @@
 # Qavvi Capsules for Solana
 
+[Review a payment in React](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/react.md) with the TypeScript example. The `@qavvi/capsules/react` hook checks the worker and payment before your app asks the wallet to sign. React is optional. Use [project keys](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/react.md#optional-project-usage-in-nodejs) only in the Node client.
+
 [Test your own transaction](https://qavvi.xyz/readiness) or [run readiness checks and local execution in CI](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/readiness.md).
 
 [Compare 64 real test transfers](https://qavvi.xyz/benchmark) or [use the benchmark verifier and v2 byte budget](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/benchmark.md).
@@ -11,7 +13,7 @@
 A wallet can check exactly what it is about to sign. A merchant can verify that the same payment settled before crediting an order. [Follow the payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for the wallet callbacks and a SQLite checkout.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -111,7 +113,7 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 For the Edgenet modules, [build the standalone package](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet.md#integrate-the-sdk). Use a current browser in a secure context or Node.js 24.22.1 or later for the examples.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 

@@ -9,14 +9,20 @@ const workerPin =
 const endpoint = "https://qavvi.xyz/api/solana/v1/tdx";
 const pinned = Object.freeze({ ...measurements });
 
-export function paymentTransport() {
-  return capsuleHttpTransport({ url: endpoint });
+export function paymentTransport(fetcher) {
+  return capsuleHttpTransport({ url: endpoint, fetch: fetcher });
 }
 
 // Public verification data only. The verifier checks Intel's certificate
 // chain, validity periods and revocation data on every quote, even on reuse.
 async function collateral() {
-  const response = await fetch(endpoint + "/collateral", {
+  // Wallet's CSP allows same-origin collateral only. Never derive this
+  // destination from an arbitrary embedding page or evidence record.
+  const url =
+    globalThis.location?.origin === "https://wallet.qavvi.xyz"
+      ? "https://wallet.qavvi.xyz/api/solana/v1/tdx/collateral"
+      : endpoint + "/collateral";
+  const response = await fetch(url, {
     credentials: "omit",
     cache: "no-store",
     referrerPolicy: "no-referrer",

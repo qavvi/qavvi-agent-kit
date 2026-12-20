@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <img src="https://img.shields.io/badge/version-0.29.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.29.0" />
+  <img src="https://img.shields.io/badge/version-0.30.0-d9ff80?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="Version 0.30.0" />
   <a href="docs/sealed-protocol.md"><img src="https://img.shields.io/badge/Encryption-ML--KEM--768_%2B_X25519-d9ff80?style=flat-square&amp;labelColor=243321" alt="Encryption key exchange with ML-KEM-768 and X25519" /></a>
   <a href="docs/mainnet-payments.md"><img src="https://img.shields.io/badge/Review-ML--DSA--65-d9ff80?style=flat-square&amp;labelColor=243321" alt="Review signatures with ML-DSA-65" /></a>
   <a href="docs/capsule-tdx.md"><img src="https://img.shields.io/badge/Hardware-Intel_TDX-d9ff80?style=flat-square&amp;labelColor=243321" alt="Intel TDX hardware attestation" /></a>
@@ -22,6 +22,10 @@
   <a href="SECURITY.md">Security</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
+
+## Add Capsules to a React app
+
+[Start with the React guide](docs/react.md) or [run the TypeScript example](examples/react). Check a sample payment in verified hardware without a wallet. The `usePaymentReview` hook keeps the signing step separate. The Node client also supports [optional project usage](docs/react.md#optional-project-usage-in-nodejs).
 
 ## Check consensus without an RPC
 
@@ -40,7 +44,7 @@
 Run a hardware review of an unsigned SOL transfer with example accounts and a fresh mainnet blockhash. Use Node.js 24.22.1 or later in a new project. No wallet or funds required.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -125,7 +129,7 @@ Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydiu
 [Check the SDK archive checksum](docs/solana-capsules.sha256) or [build it from this checkout](docs/edgenet.md#integrate-the-sdk).
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
+npm install https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
 npx --no-install qavvi-capsule-example my-swap
 ```
 
