@@ -5,6 +5,7 @@ export {
 } from "./payment-settlement.js";
 export {
   createPaymentRecovery,
+  unlockPaymentRecovery,
   verifyPaymentRecovery,
   paymentRecoveryVersion,
 } from "./payment-recovery.js";

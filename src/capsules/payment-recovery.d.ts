@@ -35,3 +35,16 @@ export function verifyPaymentRecovery(options: {
     authorizesSigning: false;
   }>
 >;
+
+/** Sensitive. Opens and authenticates an archive without querying Solana.
+ * Requests public hardware verification data only. The private review and
+ * signature can reconstruct the original signed transaction. Keep both local.
+ * No finality or balance check. Never grants signing authority.
+ */
+export function unlockPaymentRecovery(options: {
+  readonly archive: PaymentRecoveryArchive;
+  readonly passphrase: string;
+}): Promise<Readonly<{
+  review: PrivateSolanaReview<TransferPolicy>;
+  signature: string;
+}>>;

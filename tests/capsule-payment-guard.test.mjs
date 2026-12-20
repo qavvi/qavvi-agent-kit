@@ -41,9 +41,8 @@ const hooks = registerHooks({
   },
 });
 const { reviewMainnetPayment } = await import(subject);
-const { createPaymentRecovery, verifyPaymentRecovery } = await import(
-  recoveryURL
-);
+const { createPaymentRecovery, verifyPaymentRecovery, unlockPaymentRecovery } =
+  await import(recoveryURL);
 hooks.deregister();
 
 const mainnet = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -449,6 +448,12 @@ test("one encrypted payment recovers a signed Wallet Standard transfer without r
     assert.ok(!JSON.stringify(archive).includes(sensitive));
   }
   const options = { archive, passphrase };
+  const unlocked = await unlockPaymentRecovery(options);
+  assert.deepEqual(unlocked, { review: guard.review, signature });
+  await assert.rejects(
+    unlockPaymentRecovery({ ...options, passphrase: nonce() }),
+  );
+  assert.equal(fetch.mock.callCount(), 0);
   const broken = archive.ciphertext.replace(/^./, (ch) =>
     ch === "A" ? "B" : "A",
   );

@@ -137,6 +137,8 @@ export async function checkRecovery(file, passphrase) {
 
 Call `saveRecovery` after the wallet signs and before your app submits the transaction. Supply a durable local save operation and handle any failure before broadcasting. Recheck expiry and blockhash validity if saving took time. This example never submits. The encrypted archive contains enough information to reconstruct the signed transaction. Anyone who obtains the file and its password could broadcast it while the blockhash is valid. Keep both private. Recovery cannot restore wallet keys.
 
+A wallet with its own RPC can call `unlockPaymentRecovery({ archive, passphrase })` to authenticate the hardware review and signature without contacting Solana. The returned `{ review, signature }` is sensitive. Keep it in memory on the device, then check the exact finalized transaction separately. A successful unlock alone says nothing about settlement.
+
 The standalone CLI accepts this file directly. Use the same owner-only passphrase file rules described above.
 
 ```sh

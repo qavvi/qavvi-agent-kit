@@ -126,3 +126,12 @@ export async function verifyPaymentRecovery(options) {
     authorizesSigning: false,
   });
 }
+
+// A wallet can use its own mainnet reader after a local unlock. The public
+// signature is returned only after hardware and signed bytes match. Never
+// mistake an unlocked historical review for a finalized payment.
+export async function unlockPaymentRecovery(options) {
+  const { archive, passphrase } = fields(options, ["archive", "passphrase"]);
+  const { review, signature } = await openPaymentRecovery(archive, passphrase);
+  return Object.freeze({ review: Object.freeze(review), signature });
+}
