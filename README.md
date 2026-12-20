@@ -25,7 +25,9 @@
 
 ## Add Capsules to a React app
 
-[Start with the React guide](docs/react.md) or [run the TypeScript example](examples/react). Check a sample payment in verified hardware without a wallet. The `usePaymentReview` hook keeps the signing step separate. The Node client also supports [optional project usage](docs/react.md#optional-project-usage-in-nodejs).
+[Start with the React guide](docs/react.md) or [run the TypeScript example](examples/react). Check a sample payment in verified hardware without a wallet. The `usePaymentReview` hook keeps the signing step separate.
+
+For server integrations, create a project in the [developer console](https://qavvi.xyz/console). Set `QAVVI_API_KEY` on your server and [run a review](docs/react.md#optional-project-usage-in-nodejs). The console shows seven days of request counts, errors and average latency. Keep the key out of browser code.
 
 ## Check consensus without an RPC
 
