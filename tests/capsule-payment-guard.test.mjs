@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import { beforeEach, test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
@@ -18,6 +18,10 @@ const subject = new URL(
   "../src/capsules/payment-guard.js?mock",
   import.meta.url,
 );
+const recoveryURL = new URL(
+  "../src/capsules/payment-recovery.js",
+  import.meta.url,
+);
 const mockUrl =
   "data:text/javascript," +
   encodeURIComponent(`
@@ -28,12 +32,18 @@ const mockUrl =
 const { fixture } = await import(mockUrl);
 const hooks = registerHooks({
   resolve(id, context, next) {
-    if (id === "./payment-trust.js" && context.parentURL === subject.href)
+    if (
+      id === "./payment-trust.js" &&
+      [subject.href, recoveryURL.href].includes(context.parentURL)
+    )
       return { shortCircuit: true, url: mockUrl };
     return next(id, context);
   },
 });
 const { reviewMainnetPayment } = await import(subject);
+const { createPaymentRecovery, verifyPaymentRecovery } = await import(
+  recoveryURL
+);
 hooks.deregister();
 
 const mainnet = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -394,4 +404,156 @@ test("refuses a wallet that changes the reviewed message", async (t) => {
     /changed the reviewed transaction/,
   );
   assert.equal(s.signed, 1);
+});
+
+test("one encrypted payment recovers a signed Wallet Standard transfer without resubmitting it", async (t) => {
+  const s = await setup(t);
+  const guard = await reviewMainnetPayment(s.input);
+  const signedTransaction = await guard.sign(s.options);
+  const signature = bs58.encode(signedTransaction.subarray(1, 65));
+  const record = {
+    slot: 440,
+    version: 0,
+    transaction: [Buffer.from(signedTransaction).toString("base64"), "base64"],
+    meta: {
+      err: null,
+      fee: 5000,
+      preBalances: [6000000, 0, 1],
+      postBalances: [1995000, 4000000, 1],
+    },
+  };
+  const passphrase = nonce();
+  const review = structuredClone(guard.review);
+  const creating = createPaymentRecovery({
+    review,
+    signedTransaction,
+    passphrase,
+  });
+  signedTransaction.fill(0);
+  review.message = "";
+  const archive = JSON.parse(JSON.stringify(await creating));
+  assert.deepEqual(Object.keys(archive).sort(), [
+    "ciphertext",
+    "iv",
+    "salt",
+    "version",
+  ]);
+  assert.equal(archive.version, "qavvi-encrypted-mainnet-payment-v1");
+  for (const sensitive of [
+    signature,
+    passphrase,
+    guard.review.message,
+    guard.review.opening,
+    s.input.sender,
+  ]) {
+    assert.ok(!JSON.stringify(archive).includes(sensitive));
+  }
+  const options = { archive, passphrase };
+  const broken = archive.ciphertext.replace(/^./, (ch) =>
+    ch === "A" ? "B" : "A",
+  );
+  for (const patch of [
+    { passphrase: nonce() },
+    { archive: { ...archive, ciphertext: broken } },
+    { archive: { ...archive, version: "qavvi-encrypted-solana-review-v1" } },
+    { archive: { ...archive, signature } },
+    { workerPin: guard.workerPin },
+    { fetch: forbidden },
+    { verifyHardware: () => true },
+  ])
+    await assert.rejects(verifyPaymentRecovery({ ...options, ...patch }));
+  s.valid = false;
+  await assert.rejects(verifyPaymentRecovery(options));
+  s.valid = true;
+  assert.equal(fetch.mock.callCount(), 0);
+  let finalized = null;
+  fetch.mock.mockImplementation(async (url, init) => {
+    assert.equal(url, "https://api.mainnet.solana.com");
+    const { id, method, params } = JSON.parse(init.body);
+    if (method === "getGenesisHash") assert.deepEqual(params, []);
+    else {
+      assert.equal(method, "getTransaction");
+      assert.deepEqual(params, [
+        signature,
+        {
+          commitment: "finalized",
+          encoding: "base64",
+          maxSupportedTransactionVersion: 0,
+        },
+      ]);
+    }
+    return Response.json({
+      jsonrpc: "2.0",
+      id,
+      result: method === "getGenesisHash" ? mainnet : finalized,
+    });
+  });
+  await assert.rejects(verifyPaymentRecovery(options), {
+    code: "QAVVI_NOT_FINALIZED",
+  });
+  finalized = record;
+  const summary = await verifyPaymentRecovery(options);
+  assert.deepEqual(summary, {
+    verified: true,
+    scope: "mainnet-payment",
+    kind: "sol-transfer",
+    slot: 440,
+    feeLamports: 5000,
+    hardwareVerified: true,
+    authorizesSigning: false,
+  });
+  record.meta.postBalances[1]--;
+  await assert.rejects(verifyPaymentRecovery(options), /Balance/);
+  assert.equal(s.signed, 1);
+  assert.equal(fetch.mock.callCount(), 6);
+});
+
+test("recovery refuses forged signatures, different messages, unsupported trust and invalid evidence", async (t) => {
+  const s = await setup(t);
+  const guard = await reviewMainnetPayment(s.input);
+  const signedTransaction = await guard.sign(s.options);
+  const options = {
+    review: guard.review,
+    signedTransaction,
+    passphrase: nonce(),
+  };
+  for (const offset of [0, 1, 65, 200]) {
+    const changed = signedTransaction.slice();
+    changed[offset] ^= 1;
+    await assert.rejects(
+      createPaymentRecovery({ ...options, signedTransaction: changed }),
+    );
+  }
+  for (const patch of [
+    { passphrase: "too short" },
+    { review: { ...guard.review, opening: nonce() } },
+    { signedTransaction: signedTransaction.subarray(65) },
+    { verifyHardware: () => true },
+  ])
+    await assert.rejects(createPaymentRecovery({ ...options, ...patch }));
+  const release = await import("../src/capsules/payment-recovery.js?release");
+  await assert.rejects(release.createPaymentRecovery(options));
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("isolated LiteSVM rehearsal executes the recovered payment without Solana network access", async (t) => {
+  const load = createRequire(import.meta.url);
+  try {
+    load.resolve("litesvm");
+    load.resolve("@solana/kit");
+  } catch {
+    return t.skip("Install the optional LiteSVM and Solana Kit packages.");
+  }
+  const { rehearsePayment } = await import("../cli/payment-rehearsal.mjs");
+  const s = await setup(t);
+  const result = await rehearsePayment(reviewMainnetPayment);
+  assert.equal(result.scope, "local-payment-rehearsal");
+  assert.equal(result.execution, "LiteSVM");
+  assert.equal(result.recoveredSignatureMatches, true);
+  assert.equal(result.balanceChangesVerified, true);
+  assert.equal(result.submittedToNetwork, false);
+  assert.equal(result.mainnetSettlementVerified, false);
+  s.valid = false;
+  await assert.rejects(rehearsePayment(reviewMainnetPayment));
+  assert.equal(fetch.mock.callCount(), 0);
 });

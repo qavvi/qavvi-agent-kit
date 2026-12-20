@@ -9,7 +9,7 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 Use Node.js 24.22.1 or later on macOS or Linux. Check the [archive checksum](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) and commit your lockfile.
 
 ```sh
-npm install https://qavvi.xyz/sdk/qavvi-capsules-0.29.0.tgz
+npm install --ignore-scripts https://qavvi.xyz/sdk/qavvi-capsules-0.30.0.tgz
 npx --no-install qavvi-check-payment
 ```
 
@@ -17,14 +17,29 @@ This requests a real hardware review using synthetic accounts and a current main
 
 In the full Agent Kit checkout, run `npm run capsules:payment` and use `qavvi-agent-kit/solana` and `qavvi-agent-kit/solana/payment` for the imports below.
 
+## Rehearse a payment without moving SOL
+
+Install the optional local Solana runtime in the same project. The command below has no wallet connection, recipient input or network submission path.
+
+```sh
+npm install --ignore-scripts litesvm@1.6.4 @solana/kit@8.7.0
+npx --no-install qavvi-check-payment --rehearse
+```
+
+The SDK generates two disposable accounts and uses a local blockhash. A live Intel TDX worker reviews the example payment. The SDK checks the ML-DSA-65 signature, runs its Wallet Standard flow with a local Ed25519 signer and a simulated connection, and encrypts a recovery file in memory. LiteSVM executes the signed bytes locally. The rehearsal opens the file and compares its signature with the execution result, then checks that the recipient gained 1,000,000 lamports and the payer lost 1,005,000 lamports.
+
+Look for `recoveredSignatureMatches: true` and `balanceChangesVerified: true`. Both `submittedToNetwork` and `mainnetSettlementVerified` stay false. This exercises the integration without testing a real wallet extension or establishing mainnet finality. The command writes no credentials or payment files.
+
+Both review commands work without a project key. If your server sets `QAVVI_API_KEY`, they use the project review endpoint and stop on a failed key check. Keep project credentials on the server.
+
 ## Verify a Wallet payment from the terminal
 
 You can independently check a completed [Qavvi Wallet payment](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/wallet.md#send-sol-on-mainnet). Save its public transaction signature from your wallet and choose **Save an encrypted copy** on the payment screen. Keep the encrypted review and passphrase private. You can also [check the payment in Wallet Explorer](https://wallet.qavvi.xyz/#payment).
 
-Use a current [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#install-the-agent-kit) with its dependencies installed. This command requires the full Agent Kit checkout. Use a password manager to create a temporary one-line UTF-8 passphrase file owned by you with permissions `0600` or `0400`. Set `SECRET_FILE` to its path and `SIGNATURE` to the public transaction signature. Never put the passphrase itself in a command or environment variable.
+The standalone SDK includes the verifier. Use a password manager to create a temporary one-line UTF-8 passphrase file owned by you with permissions `0600` or `0400`. Set `SECRET_FILE` to its path and `SIGNATURE` to the public transaction signature. Never put the passphrase itself in a command or environment variable.
 
 ```sh
-node cli/verify-solana-capsule.mjs "$HOME/Downloads/qavvi-review.encrypted.json" \
+npx --no-install qavvi-verify-capsule "$HOME/Downloads/qavvi-review.encrypted.json" \
   --mainnet-payment "$SIGNATURE" --passphrase-file "$SECRET_FILE"
 ```
 
@@ -100,6 +115,38 @@ export async function requestSignature(guard, {
 - `consume(challenge, expiresAt)` atomically marks an issued, unexpired challenge used for signing across tabs and sessions. Return `true` only on success. This is separate from claiming settlement. A rejected attempt needs a fresh review.
 
 Your app controls submission. Save the base58 signature from `signedBytes.subarray(1, 65)` before submitting once. [RPC acceptance](https://solana.com/docs/rpc/http/sendtransaction) does not guarantee settlement. On timeout, look up that signature. Never automatically sign or send a replacement.
+
+### Save one encrypted payment file for recovery
+
+An app using the SDK can keep the signed review and wallet signature together on the customer’s device. If a browser closes during submission, the customer can check the outcome later without finding the signature separately. Ask for a unique password of at least 12 characters before signing. Store it separately in a password manager.
+
+```js
+import { createPaymentRecovery, verifyPaymentRecovery } from "@qavvi/capsules/payment"
+
+export async function saveRecovery(guard, signedBytes, passphrase, saveLocally) {
+  const archive = await createPaymentRecovery({
+    review: guard.review, signedTransaction: signedBytes, passphrase
+  })
+  await saveLocally(JSON.stringify(archive))
+}
+
+export async function checkRecovery(file, passphrase) {
+  return verifyPaymentRecovery({ archive: JSON.parse(await file.text()), passphrase })
+}
+```
+
+Call `saveRecovery` after the wallet signs and before your app submits the transaction. Supply a durable local save operation and handle any failure before broadcasting. Recheck expiry and blockhash validity if saving took time. This example never submits. The encrypted archive contains enough information to reconstruct the signed transaction. Anyone who obtains the file and its password could broadcast it while the blockhash is valid. Keep both private. Recovery cannot restore wallet keys.
+
+The standalone CLI accepts this file directly. Use the same owner-only passphrase file rules described above.
+
+```sh
+npx --no-install qavvi-verify-capsule --recover-payment "$HOME/Downloads/payment.json" \
+  --passphrase-file "$SECRET_FILE"
+```
+
+The file version is `qavvi-encrypted-mainnet-payment-v1`. For an earlier review-only file, supply a separate signature with `--mainnet-payment`. The CLI and SDK open recovery files locally. They verify the hardware report, exact payment and wallet signature before sharing the public signature with mainnet RPC. They check the finalized record against the signed bytes, expected balance changes and a 5,000 lamport fee. They return a summary without addresses, signature, amount or private evidence.
+
+If the RPC has no finalized record, the SDK throws `QAVVI_NOT_FINALIZED` and the CLI exits with code 2. This can also happen if the payment was never broadcast. Repeat only the read-only check and reconcile any uncertain status before considering another payment. The summary cannot authorize signing or credit a merchant order. Your merchant server needs the separate checks below.
 
 ## 4. Verify and credit the order once
 

@@ -3,3 +3,8 @@ export {
   verifyMainnetPayment,
   claimMainnetPayment,
 } from "./payment-settlement.js";
+export {
+  createPaymentRecovery,
+  verifyPaymentRecovery,
+  paymentRecoveryVersion,
+} from "./payment-recovery.js";

@@ -23,6 +23,8 @@ import {
 } from "qavvi-agent-kit/solana";
 import { createSolanaReview } from "../src/capsules/review.js";
 import { encryptSolanaReview } from "../src/capsules/archive.js";
+import { sealArchive } from "../src/capsules/archive-codec.js";
+import { paymentRecoveryVersion } from "../src/capsules/payment-recovery.js";
 import { mainnetGenesis } from "../src/capsules/devnet-rpc.js";
 
 const cli = fileURLToPath(
@@ -401,13 +403,35 @@ test("Wallet payment lookup requires an encrypted archive, fixed trust and final
     encodeURIComponent(
       `export function paymentTrust() { return { workerPin: "${workerPin}", verifyHardware: () => true } }`,
     );
-  async function lookup(value, sig = signature) {
+  // Use the raw codec to model an untrusted file author. The verifier must
+  // re-check all signatures and hardware, even on successful decryption.
+  const recovery = await sealArchive(
+    paymentRecoveryVersion,
+    { review, signature },
+    passphrase,
+    async () => {},
+  );
+  await save("payment.json", JSON.stringify(recovery));
+  const recoverArgs = [
+    "--recover-payment",
+    "payment.json",
+    "--passphrase-file",
+    "pw",
+  ];
+  rejected(run(...recoverArgs), /settlement verification failed/);
+  rejected(run(...recoverArgs, "--pin", workerPin), /Usage/);
+  rejected(
+    run("--recover-payment", "locked.json", "--passphrase-file", "pw"),
+    /recovery file/,
+  );
+  rejected(run("--recover-payment", "payment.json"), /Usage/);
+  async function lookup(value, sig = signature, recover = false) {
     await save(
       "test-rpc.mjs",
       `
       import { registerHooks } from 'node:module';
       registerHooks({resolve(name, context, next) {
-        if (name === "../src/capsules/payment-trust.js")
+        if (name === "../src/capsules/payment-trust.js" || name === "./payment-trust.js")
           return { shortCircuit: true, url: ${JSON.stringify(trustURL)} };
         return next(name, context);
       }});
@@ -430,11 +454,15 @@ test("Wallet payment lookup requires an encrypted archive, fixed trust and final
         "--import",
         "./test-rpc.mjs",
         cli,
-        "locked.json",
-        "--mainnet-payment",
-        sig,
-        "--passphrase-file",
-        "pw",
+        ...(recover
+          ? recoverArgs
+          : [
+              "locked.json",
+              "--mainnet-payment",
+              sig,
+              "--passphrase-file",
+              "pw",
+            ]),
       ],
       { cwd: dir, encoding: "utf8" },
     );
@@ -451,6 +479,11 @@ test("Wallet payment lookup requires an encrypted archive, fixed trust and final
     hardwareVerified: true,
     authorizesSigning: false,
   });
+  const recovered = await lookup(record, signature, true);
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.equal(recovered.stdout, pass.stdout);
+  assert.equal(recovered.stderr, "");
+  assert.equal((await lookup(null, signature, true)).status, 2);
   const pending = await lookup(null);
   assert.equal(pending.status, 2);
   assert.match(pending.stderr, /QAVVI_NOT_FINALIZED/);

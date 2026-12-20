@@ -11,6 +11,10 @@ import {
   verifyDevnetSettlement,
   verifyMainnetSettlement,
 } from "../src/capsules/settlement.js";
+import {
+  paymentRecoveryVersion,
+  verifyPaymentRecovery,
+} from "../src/capsules/payment-recovery.js";
 const actions = [
   "--message",
   "--transaction",
@@ -24,12 +28,26 @@ const usage = [
   "       qavvi-verify-capsule review.json --pin <pin> --encrypt-to locked.json --passphrase-file secret [--tdx measurements.json]",
   "       qavvi-verify-capsule review.json --pin <pin> --devnet-settlement <signature> [--passphrase-file secret] [--tdx measurements.json]",
   "       qavvi-verify-capsule encrypted.json --mainnet-payment <signature> --passphrase-file secret",
-  "--mainnet-payment uses release pins, public Intel verification data and the public Solana mainnet RPC.",
+  "       qavvi-verify-capsule --recover-payment payment.json --passphrase-file secret",
+  "--mainnet-payment and --recover-payment use release pins, public Intel verification data and the public Solana mainnet RPC.",
   "--devnet-settlement shares the public transaction ID with Solana devnet RPC.",
   "--tdx fetches Intel verification data. Software review comparisons run offline.",
 ].join("\n");
 
 function options([path, ...args]) {
+  if (path === "--recover-payment") {
+    const [archive, flag, passFile] = args;
+    if (
+      args.length !== 3 ||
+      !archive ||
+      archive.startsWith("--") ||
+      flag !== "--passphrase-file" ||
+      !passFile ||
+      passFile.startsWith("--")
+    )
+      throw Error(usage);
+    return { path: archive, passFile, recover: true };
+  }
   const flags = new Map();
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i];
@@ -92,6 +110,19 @@ async function verifyWalletPayment(review, expectedSignature, trust) {
   return result;
 }
 
+function settlementFailure(error, mainnet) {
+  const network = mainnet ? "mainnet" : "devnet";
+  if (error.code === "QAVVI_NOT_FINALIZED") {
+    process.exitCode = 2;
+    throw Error(
+      `QAVVI_NOT_FINALIZED: No finalized transaction found on ${network}. Repeat only this read-only check later.`,
+    );
+  }
+  throw Error(
+    `${mainnet ? "Mainnet" : "Devnet"} settlement verification failed. Check the encrypted file, passphrase, signed review, wallet signature and RPC record.`,
+  );
+}
+
 async function main() {
   const {
     path,
@@ -103,8 +134,20 @@ async function main() {
     destination,
     signature,
     mainnet,
+    recover,
   } = options(process.argv.slice(2));
   let input = await readJson(path, true);
+  if (recover) {
+    if (input?.version !== paymentRecoveryVersion)
+      throw Error("Expected an encrypted mainnet payment recovery file.");
+    const passphrase = await readPassphrase(passFile);
+    const result = await verifyPaymentRecovery({
+      archive: input,
+      passphrase,
+    }).catch((error) => settlementFailure(error, true));
+    console.log(JSON.stringify(result));
+    return;
+  }
   const locked = input?.version === encryptedReviewVersion;
   if (locked && destination) throw Error("Review is already encrypted.");
   if (!!passFile !== (locked || !!destination))
@@ -168,21 +211,12 @@ async function main() {
     input = await decryptSolanaReview({ archive: input, ...trust, passphrase });
   }
   if (signature) {
-    const network = mainnet ? "mainnet" : "devnet";
     const lookup = mainnet
       ? verifyWalletPayment(input, signature, trust)
       : verifyDevnetSettlement({ review: input, ...trust, signature });
-    const result = await lookup.catch((error) => {
-      if (error.code === "QAVVI_NOT_FINALIZED") {
-        process.exitCode = 2;
-        throw Error(
-          `QAVVI_NOT_FINALIZED: No finalized transaction found on ${network}.`,
-        );
-      }
-      throw Error(
-        `${mainnet ? "Mainnet" : "Devnet"} settlement verification failed. Check the signed review, wallet signature and RPC record.`,
-      );
-    });
+    const result = await lookup.catch((error) =>
+      settlementFailure(error, mainnet),
+    );
     console.log(
       JSON.stringify({
         verified: true,
@@ -326,7 +360,10 @@ async function readJson(path, allowArchive = false) {
     const value = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
-    if (bytes.length > 65536 && value?.version !== encryptedReviewVersion)
+    if (
+      bytes.length > 65536 &&
+      ![encryptedReviewVersion, paymentRecoveryVersion].includes(value?.version)
+    )
       throw Error();
     return value;
   } catch {
