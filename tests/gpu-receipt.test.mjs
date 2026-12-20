@@ -139,11 +139,12 @@ test("only a premature NVIDIA verdict can trigger one new verdict for the same e
 test("current gateway rejects the previous image and altered measurements", async () => {
   const runtimeMeasurements = {
     osImageHash: "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
-    composeHash: "f8d01d5b5d8ba4b1f594a7bb92a9283f339435fd1da044860febaa9dc4a95e5d",
+    composeHash: "38f2b5bb0a6d02b3639073dd833913122dc43fc30afcb874c23ad60db7c895c1",
   };
   await checkPins({ runtimeMeasurements }, "gateway");
   for (const change of [
     { osImageHash: "f".repeat(64) },
+    { composeHash: "f8d01d5b5d8ba4b1f594a7bb92a9283f339435fd1da044860febaa9dc4a95e5d" },
     { composeHash: "c3044094e32352e601df9c3cf5ed9356b6f373f5e02b74585dc14392c6ac03ab" },
     { composeHash: "78550088315dbca12dcdf43d205b60ed74edadf548d58818680b5d463b05168e" },
   ]) {

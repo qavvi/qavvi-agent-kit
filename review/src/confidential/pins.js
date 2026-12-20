@@ -1,11 +1,11 @@
 import { deepseekId, getGpuModel, gpuId } from "../../shared/gpu-models.js";
 
-// Deployment allowlist, reviewed 2026-12-19 UTC from separately verified public
+// Deployment allowlist, reviewed 2026-12-20 UTC from separately verified public
 // Intel/NVIDIA evidence. This is trust on first verification. The hashes lock
 // the observed deployments, not a claim of an independent code audit.
 const gateway = {
   os: "4597735f1a38ad8ec9f781356b88737fc052062deb7c9aaa4be89bf1b35643ca",
-  compose: "f8d01d5b5d8ba4b1f594a7bb92a9283f339435fd1da044860febaa9dc4a95e5d",
+  compose: "38f2b5bb0a6d02b3639073dd833913122dc43fc30afcb874c23ad60db7c895c1",
 };
 const workerOS =
   "3bb7d262416f47db06855d7b7cf7d380538747206014b3c0adcddfef9b7c4ef2";

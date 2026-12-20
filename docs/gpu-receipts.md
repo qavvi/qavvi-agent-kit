@@ -50,6 +50,12 @@ Full verification checks each worker’s Intel TDX report, the claimed signing k
 
 The report includes the worker key, an attestation nonce, measurement logs, deployment configuration and action history. Sharing the file can reveal which model was used and link repeated copies of the receipt or evidence. The original browser provided a fresh challenge. Rechecking a stored challenge proves consistency with the saved evidence and cannot establish current worker liveness or when the exchange occurred. No receipt independently establishes the model weights, response accuracy, data deletion, or post-quantum protection.
 
+### Gateway review, December 20, 2026 UTC
+
+The new gateway Compose hash is `38f2b5bb0a6d02b3639073dd833913122dc43fc30afcb874c23ad60db7c895c1`. Only the three cloud API image references changed. Substituting the previous image digest reproduced the December 17 Compose hash exactly. Sigstore verified image SHA-256 `1742389d668462b3f11a01958b766934625734459cf20ff29d8c78a21147c1c9` against [NEAR’s build](https://github.com/nearai/cloud-api/actions/runs/50370037140/attempts/1) at [commit 9b16f5f](https://github.com/nearai/cloud-api/commit/9b16f5ffc82e481a6e1480be8920cf486f9fad0d).
+
+All five models passed fresh hardware checks both directly through NEAR and through Qavvi’s relay. The gateway OS, worker measurements and key checks stayed unchanged. The verifier rejects the superseded gateway for new calls. These checks establish build origin and deployment identity. They do not audit the code, run inference or establish post-quantum encryption for chat.
+
 ### Proxy and model worker review, December 18, 2026
 
 The replayable [December 17 and 18 events](../tests/fixtures/near-dec18-update.json) extend the previous worker histories. Fresh Intel TDX and NVIDIA checks directly through NEAR and through the Qavvi relay matched the same five routes. The gateway, launcher and OS measurements stayed the same. GLM and DeepSeek retained their expected signing keys. These checks used no prompts or inference credits.
