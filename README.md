@@ -196,7 +196,7 @@ await client.verify()
 
 For hosted chat, create a client with [a per-user wallet session callback](docs/confidential-client.md#send-a-prompt-and-save-evidence) before calling `client.chat({ messages })`. Every chat checks hardware again. This route uses classical encryption and Qavvi's shared inference allowance.
 
-- [Chat in Moss](https://chat.qavvi.xyz/) with a Solana wallet. The app checks hardware evidence and encrypts requests to the selected GPU.
+- [Chat in Moss](https://chat.qavvi.xyz/) as a guest or sign in with a Solana wallet. By default, Moss checks the remote GPU and encrypts your message for the worker running the model.
 - [Run a private worker](docs/private-worker.md) on a machine you trust. Each request uses a fresh hybrid ML-KEM-768 and X25519 key. The worker signs the receipt with ML-DSA-65. [Connect an OpenAI-compatible app](docs/private-worker.md#connect-an-openai-compatible-app), [pair in your browser](https://qavvi.xyz/direct) or call the worker from a script. You control the model host and verify its identity.
 
 ## Connect a local app to confidential AI
@@ -221,13 +221,9 @@ Use `http://127.0.0.1:4107/v1` in a trusted local client. Read its local API key
 
 Use the [local gateway](docs/local-gateway.md) to inspect and approve exactly what a compatible app sends to OpenAI, Anthropic or Gemini. The gateway masks recognized details on your device and signs a local record of the exchange. This path uses your own provider credentials. The provider can read the approved request and may charge for it.
 
-## Check the standalone offline app
-
-[Verify Qavvi Offline before opening it](docs/offline-app.md). From a trusted kit checkout with Node.js 22 or later, run `node cli/verify-offline.mjs Qavvi-Offline.html`. The command checks the downloaded app against this kit’s build fingerprint. It needs no dependency install or website connection. You can also check the local model file.
-
 ## Search files and transcribe voice notes offline
 
-Choose the local models you need. Each has a separate install and download step. Local processing runs on your device without a provider account.
+The Agent Kit relay runs search and transcription on your CPU without a provider account. Install each tool and download its model separately.
 
 | Task | Setup | Start after setup |
 | --- | --- | --- |

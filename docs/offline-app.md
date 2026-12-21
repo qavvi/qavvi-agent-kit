@@ -1,17 +1,13 @@
-# Verify Qavvi Offline before opening it
+# Verify a saved copy of Qavvi Offline
+
+Qavvi no longer distributes this standalone app. These instructions cover previously saved files. Keep the file closed if verification fails.
 
 The downloaded HTML runs code on your device. Check its exact bytes against the [app and model fingerprints](../src/offline-pins.json) in a trusted Agent Kit checkout. A checksum delivered by the same website could change along with the app.
 
-## Check the download
+## Check a saved file
 
 1. Use a kit revision you already trust. If someone else supplied the checkout, compare its full commit ID from `git rev-parse HEAD` with a trusted copy and check `git status --short` for local changes. A clean checkout alone cannot establish who published it.
-2. Download the app as a file without opening it. For example, from a separate downloads folder use the following command with a fresh filename.
-
-   ```sh
-   curl --fail --proto '=https' --output Qavvi-Offline.html https://qavvi.xyz/offline.html
-   ```
-
-3. Disconnect if you like. From the kit root, use Node.js 22 or later. Replace the file path with your own.
+2. Use the existing file on your computer. From the kit root, use Node.js 22 or later. Replace the file path with your own.
 
    ```sh
    node cli/verify-offline.mjs ~/Downloads/Qavvi-Offline.html
@@ -47,9 +43,3 @@ Keep the files closed. Check that you selected the right model, used regular fil
 The app matches the build pinned by that kit revision at check time. The check does not establish that the software is safe, that the build is current, or that a particular file ran later. Keep verified files in a private folder and recheck them after moving or updating them. A compromised device, browser or kit can defeat this check.
 
 The website source is private. Anyone with a trusted kit can reproduce the byte check. Reproducing the build requires access to the website source and its locked dependencies.
-
-## Release checks for maintainers
-
-Build the same reviewed website revision in two isolated directories using the locked toolchain. With a complete local npm cache, use `npm ci --offline --ignore-scripts` in each. Run `NODE_ENV=production node scripts/build-offline.mjs` in both. Compare the two `dist/offline.html` files with `cmp`. Check that **Save offline app** in a clean offline browser yields the same bytes. Calculate the length with `wc -c` and the digest with `shasum -a 256` from the local build. Review the model pins against the model source and downloaded weights separately.
-
-Update the kit pins only after reviewing the local artifacts. Run `node --test tests/offline-app.test.mjs`, check both builds with the verifier, then check an independent download from production. Stop if the bytes differ. Publish the kit revision through a channel users can authenticate separately from the download.

@@ -92,7 +92,6 @@ These tools implement draft SIMD-0772 checks against synthetic examples. Live ve
 - [Schedule signed agents locally](schedule.md)
 - [Local English voice transcription](local-speech.md)
 - [Offline embeddings and reranking](local-search.md)
-- [Check Qavvi Offline and local model files](offline-app.md)
 - [Verify team proofs offline](team-proofs.md)
 - [Verify a signed Studio agent offline](studio.md)
 
