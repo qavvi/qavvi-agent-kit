@@ -36,7 +36,7 @@ npx --no-install qavvi-check-payment
 
 This runs a live encrypted review with example accounts and a fresh mainnet blockhash. The SDK verifies the Intel TDX worker and its ML-DSA-65 signature on the review. No wallet, transaction signature or funds required.
 
-[Try a review in your browser](https://qavvi.xyz/#capsules) · [Verify a downloaded proof](docs/tdx/README.md#verify-a-proof-from-the-homepage) · [Verify an SDK archive](docs/solana-capsules.md#verify-an-sdk-archive)
+[Verify live hardware](https://qavvi.xyz/#capsules) · [Verify a downloaded proof](docs/tdx/README.md#verify-a-proof-from-the-developer-console) · [Verify an SDK archive](docs/solana-capsules.md#verify-an-sdk-archive)
 
 For the MCP bridge, confidential AI tools and repository examples, [install the full Agent Kit from GitHub](docs/README.md#install-the-agent-kit).
 
@@ -92,7 +92,7 @@ A wallet can block a payment to a different recipient or a swap with a lower min
 
 The broader SDK supports a single native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. The [mainnet checkout](docs/mainnet-payments.md) accepts SOL transfers only.
 
-[Run an encrypted review in the browser](https://qavvi.xyz/#capsules) to inspect the worker fingerprint and save a signed proof. The [verification guide](docs/tdx/README.md) explains how to check the signature and the Intel quote independently.
+[Run an encrypted review in the Developer Console](https://qavvi.xyz/console?mode=review) to inspect the worker fingerprint and save a signed proof. The [verification guide](docs/tdx/README.md) explains how to check the signature and the Intel quote independently.
 
 [Deploy a wallet-policy TDX worker](docs/capsule-dstack-enrollment.md) to check different policies without sharing transaction details with the relay. The app verifies a fresh Intel quote against the approved release and pinned worker key before sending the encrypted message and limits. A failed check stops the review. Broadcast transactions remain public.
 

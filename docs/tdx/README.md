@@ -2,11 +2,14 @@
 
 Use Node.js 24.22.1 or later on macOS or Linux. You can check a public proof with the [Capsules SDK](https://www.npmjs.com/package/@qavvi/capsules) or a [trusted checkout of the Agent Kit](../README.md#install-the-agent-kit). Verification needs an internet connection for current Intel verification data. Your proof stays on your machine.
 
-## Verify a proof from the homepage
+To check the live payment reviewer without preparing a payment, choose **Verify live hardware** on the [Qavvi homepage](https://qavvi.xyz/#capsules). Your browser sends a fresh challenge and verifies the response. Open **View evidence** to download the Intel TDX quote and approved software measurements.
 
-On the [Qavvi homepage](https://qavvi.xyz/#capsules), choose **Run a live review**. You can also run the example in the [Developer Console](https://qavvi.xyz/console). Your browser prepares an unsigned 0.001 SOL transfer using public example accounts and a recent finalized mainnet blockhash. Use the Solana Explorer link to compare the blockhash with the reference block. Neither example connects a wallet or submits a payment.
+<a id="verify-a-proof-from-the-homepage"></a>
+## Verify a proof from the Developer Console
 
-Both examples select one of the two approved Intel TDX workers for each review. The worker signs its review with ML-DSA-65. Record the review ID and worker fingerprint under **View evidence** on the homepage or **Inspect evidence** in the console. Choose **Save proof** to download the signed commitment. Checking that file alone cannot establish settlement.
+Open the [Developer Console review tool](https://qavvi.xyz/console?mode=review) and choose **Run live review**. Your browser prepares an unsigned 0.001 SOL transfer using public example accounts and a recent finalized mainnet blockhash. Use the Solana Explorer link to compare the blockhash with the reference block. The tool does not connect a wallet or submit a payment.
+
+The console selects one of the two approved Intel TDX workers for each review. The worker signs its review with ML-DSA-65. Record the review ID and worker fingerprint under **Inspect evidence**. Choose **Save proof** to download the signed commitment. Checking that file alone cannot establish settlement.
 
 ### Choose the issuing worker
 
