@@ -4,7 +4,7 @@
 
 <h1 align="center">Qavvi Agent Kit</h1>
 <p align="center"><strong>Post-quantum infrastructure for Solana</strong></p>
-<p align="center">Build a SOL checkout on mainnet with Qavvi Capsules.<br />Review payments in verified hardware and check the settled transfer against your order.</p>
+<p align="center">Build a SOL checkout on mainnet with Qavvi Capsules.<br />Review payments inside sealed hardware and match each settled transfer to its order.</p>
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
@@ -61,7 +61,7 @@ For server integrations, create a project in the [developer console](https://qav
 ![The app encrypts the transfer locally, the Intel TDX worker reviews it, and the user approves it in their wallet.](assets/capsule-review.svg)
 
 1. **Encrypt locally.** The SDK verifies the worker’s hardware report, software measurements and one-time encryption key. It then encrypts the unsigned transfer and your rules for that worker.
-2. **Review in Intel TDX.** The worker opens the Capsule inside the protected environment, checks the recipient and amount, and signs the review with ML-DSA-65.
+2. **Review inside sealed hardware.** Intel TDX isolates the reviewer from the host operating system. The reviewer opens the Capsule, checks the recipient and amount, and signs the review with ML-DSA-65.
 3. **Sign in your wallet.** The SDK verifies the review against the exact transaction bytes. After you approve, your wallet signs the mainnet transfer with Ed25519.
 
 The mainnet checkout accepts one v0 System Program SOL transfer between ordinary wallets. It excludes tokens, swaps, extra instructions and address lookup tables. Fee checks and simulation expose transaction details to your RPC provider. Settlement is public.
