@@ -3,7 +3,8 @@
 </p>
 
 <h1 align="center">Qavvi Agent Kit</h1>
-<p align="center">Qavvi Capsules encrypt Solana transactions for review in verified hardware. Your wallet keeps the signing key.</p>
+<p align="center"><strong>Post-quantum infrastructure for Solana</strong></p>
+<p align="center">Use Qavvi Capsules to build a SOL checkout with encrypted reviews on mainnet.<br />Test native post-quantum signing and fee payment on Edgenet with the same SDK.</p>
 
 <p align="center">
   <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
@@ -16,6 +17,7 @@
 <p align="center">
   <a href="docs/solana-capsules.md">Capsules SDK</a> ·
   <a href="docs/mainnet-payments.md">Payment guide</a> ·
+  <a href="docs/readiness.md">Migration tests</a> ·
   <a href="docs/private-relay.md">Confidential AI</a> ·
   <a href="docs/client-setup/README.md">Agent setup</a> ·
   <a href="docs/README.md">All docs</a> ·
@@ -32,29 +34,27 @@ npm install @qavvi/capsules
 npx --no-install qavvi-check-payment
 ```
 
-The command checks an unsigned SOL transfer in Intel TDX using example accounts and a fresh mainnet blockhash. It never connects a wallet, signs a transaction or sends funds.
+This runs a live encrypted review with example accounts and a fresh mainnet blockhash. The SDK verifies the Intel TDX worker and its ML-DSA-65 signature on the review. No wallet, transaction signature or funds required.
 
 [Try a review in your browser](https://qavvi.xyz/#capsules) · [Verify a downloaded proof](docs/tdx/README.md#verify-a-proof-from-the-homepage) · [Verify an SDK archive](docs/solana-capsules.md#verify-an-sdk-archive)
 
 For the MCP bridge, confidential AI tools and repository examples, [install the full Agent Kit from GitHub](docs/README.md#install-the-agent-kit).
+
+## What you can build
+
+| Build | What your app can check | Start here |
+| --- | --- | --- |
+| SOL checkout on mainnet | Compare the payment with your order before signing, then verify the recipient and amount that settled. | [Checkout guide](docs/mainnet-payments.md) · [Server example](examples/solana/payment-checkout.mjs) |
+| Wallet approval screen | Stop before asking for approval if the transaction bytes changed after review. | [React hook](docs/react.md) · [Wallet Standard](docs/capsule-wallet.md) |
+| Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
+| Migration tests in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) · [Benchmark](docs/benchmark.md) |
+| Post-quantum test wallet | Review a v2 transfer, then sign and pay the fee with ML-DSA-44 on Edgenet. | [Edgenet review](docs/edgenet-review.md) · [Test payment](docs/edgenet.md) |
 
 ## Add Capsules to a React app
 
 [Start with the React guide](docs/react.md) or [run the TypeScript example](examples/react). Check a sample payment in verified hardware without a wallet. The `usePaymentReview` hook keeps the signing step separate.
 
 For server integrations, create a project in the [developer console](https://qavvi.xyz/console). Set `QAVVI_API_KEY` on your server and [run a review](docs/react.md#optional-project-usage-in-nodejs). The console shows seven days of request counts, errors and average latency. Keep the key out of browser code.
-
-## Check consensus without an RPC
-
-[Verify a transaction against signed validator votes](https://qavvi.xyz/consensus). Capsules checks the transfer signature, follows parent commitments and verifies inclusion in the block. The [offline CLI](docs/consensus.md) cross-checks the draft SIMD-0772 certificate with two independent implementations. The example uses a synthetic network. You supply authenticated epoch data for your own network.
-
-## Test your Solana transactions
-
-[Open Solana readiness](https://qavvi.xyz/readiness) to verify signed transactions locally, estimate their v2 size with ML-DSA-44, run Edgenet simulations and check execution. [Use the CLI in CI or replay a SOL transfer in LiteSVM](docs/readiness.md).
-
-## Post-Quantum Benchmark
-
-[Explore 32 paired transfers on Solana Edgenet](https://qavvi.xyz/benchmark). Check the signatures and recorded balances, compare timing distributions, and measure how much space a second signer needs. [Download the raw evidence](benchmarks/edgenet-001.json) or [reproduce the run](docs/benchmark.md).
 
 ## How a Capsule protects a SOL payment
 
@@ -64,9 +64,49 @@ For server integrations, create a project in the [developer console](https://qav
 2. **Review in Intel TDX.** The worker opens the Capsule inside the protected environment, checks the recipient and amount, and signs the review with ML-DSA-65.
 3. **Sign in your wallet.** The SDK verifies the review against the exact transaction bytes. After you approve, your wallet signs the mainnet transfer with Ed25519.
 
-Simulation shares the transaction with the RPC provider. Settlement is public. Your app can [match the finalized payment to the review](docs/mainnet-payments.md#4-verify-and-credit-the-order-once).
+The mainnet checkout accepts one v0 System Program SOL transfer between ordinary wallets. It excludes tokens, swaps, extra instructions and address lookup tables. Fee checks and simulation expose transaction details to your RPC provider. Settlement is public.
+
+Your server can [match the finalized payment to the review and your order](docs/mainnet-payments.md#4-verify-and-credit-the-order-once). This flow relies on the RPC provider for finalized status.
 
 [Open Qavvi Wallet](https://wallet.qavvi.xyz/) · [Check a payment](https://wallet.qavvi.xyz/#payment) · [Verify in the terminal](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) · [Wallet guide](docs/wallet.md) · [How attestation works](docs/capsule-tdx.md#what-the-proof-covers)
+
+## Test your Solana transactions
+
+[Solana is developing native post-quantum signing](https://solana.com/upgrades/post-quantum-transaction-signing). Each ML-DSA-44 signer takes 3,734 bytes in the v2 format. Adding a separate fee payer can change whether a payment fits.
+
+Export a complete signed transaction as `signed.bin`. This offline check verifies its signatures and requires at least 256 bytes of headroom in the estimated v2 layout. The estimate covers size only. Test execution separately on Edgenet.
+
+```sh
+npx --no-install qavvi-readiness signed.bin --min-free 256
+```
+
+[Check a transaction in your browser](https://qavvi.xyz/readiness) · [Simulate on Edgenet or replay a SOL transfer locally](docs/readiness.md)
+
+## Verify a native post-quantum payment on Edgenet
+
+On Solana Edgenet, one **ML-DSA-44** signer sent **0.001 test SOL** and paid the **5,000 lamport fee** at slot **555506**. A separate Ed25519 transfer funded the account at slot 555480. Both transactions are available as [signed bytes and RPC records](examples/solana/edgenet-ml-dsa-transfer.json).
+
+Use the installed SDK to verify both signatures and the recorded balance changes offline. Add `--settlement` to query Edgenet while the records remain available. No wallet is required.
+
+```sh
+npx --no-install qavvi-verify-edgenet
+```
+
+Two test accounts also [exchanged test SOL for a test token](docs/edgenet-swap.md) at slot **607920**. Both accounts signed with ML-DSA-44. Check the recorded swap with `npx --no-install qavvi-verify-edgenet-swap` or add `--settlement` to check Edgenet. Qavvi controlled both sides of this direct exchange.
+
+[Verify the payment](docs/edgenet.md) · [Review in Intel TDX](docs/edgenet-review.md) · [Migrate test SOL](docs/migration.md) · [Inspect typed signers](docs/typed-signers.md)
+
+## Post-Quantum Benchmark
+
+[Explore 32 paired transfers on Solana Edgenet](https://qavvi.xyz/benchmark). Check the signatures and recorded balances, compare timing distributions, and measure how much space a second signer needs. [Download the raw evidence](benchmarks/edgenet-001.json) or [reproduce the run](docs/benchmark.md).
+
+## Check consensus without an RPC
+
+[Test the draft SIMD-0772 rules](https://qavvi.xyz/consensus) on a synthetic network. Capsules checks the transfer signature, follows parent commitments and verifies inclusion in the block. The [offline CLI](docs/consensus.md) cross-checks the certificate with two independent implementations. The demo makes no claim about live Solana finality. Checking another network requires authenticated epoch data, validator votes and an inclusion proof.
+
+```sh
+npx --no-install qavvi-verify-consensus --demo
+```
 
 ## Verify a transfer inside a block
 
@@ -90,17 +130,9 @@ The second command [resumes a saved capture](docs/finality.md#capture-votes-and-
 
 The third command starts a temporary [local proof service](docs/finality.md#run-a-local-proof-service). It recovers votes from SQLite and lets a separate client check a block against its own trusted records. Use Node.js on macOS or Linux.
 
-## Verify a native post-quantum payment on Edgenet
-
-On Solana Edgenet, one **ML-DSA-44** signer sent **0.001 test SOL** and paid the **5,000 lamport fee** at slot **555506**. A separate Ed25519 transfer funded the account at slot 555480. Both transactions are available as [signed bytes and RPC records](examples/solana/edgenet-ml-dsa-transfer.json).
-
-Run `npm run capsules:verify-edgenet` after installing dependencies to check both signatures and the recorded balance changes offline. Add `-- --settlement` to query finalized Edgenet records while the test cluster is available. No wallet is required.
-
-Two test accounts also [exchanged test SOL for a test token](docs/edgenet-swap.md) at slot **607920**. Both accounts signed with ML-DSA-44. Check the recorded swap with `npm run capsules:verify-edgenet-swap` or add `-- --settlement` to check Edgenet. Qavvi controlled both sides of this direct exchange.
-
-[Verify the payment](docs/edgenet.md) · [Review in Intel TDX](docs/edgenet-review.md) · [Migrate test SOL](docs/migration.md) · [Inspect typed signers](docs/typed-signers.md)
-
 ## Verify a post-quantum Solana swap
+
+Use the [full Agent Kit checkout](docs/README.md#install-the-agent-kit) for these devnet and local experiments.
 
 **Check the Qavvi pilot.** Run `npm run vault -- status` to read the candidate address, rent estimates and a Raydium quote. [The pilot guide](docs/vault-operator.md) distinguishes the compiled VM test from a finalized mainnet transaction. This command never signs or spends.
 
@@ -118,7 +150,7 @@ A Vector account authorized a Raydium devnet swap with **ML-DSA-44**. An Ed25519
 
 A wallet can block a payment to a different recipient or a swap with a lower minimum return, even when both versions fit the spending limit. Capsules bind each encrypted review to the exact Solana message. The wallet checks the final bytes, current accounts and consent before signing. The wallet adapter returns signed bytes. Moss can submit a reviewed devnet swap after explicit wallet approval.
 
-Supports one native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap.
+The broader SDK supports a single native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. The [mainnet checkout](docs/mainnet-payments.md) accepts SOL transfers only.
 
 **Watch a swap privately.** [Open the price watch in Moss](https://qavvi.xyz/chat#watch) or run `npm run capsules:watch -- WSOL-USDC 500000 1 --seconds 90` from the installed kit. The [CLI](docs/watch-swap.md) uses a test address. It reads public pool reserves, checks your target locally, then requests an encrypted, hardware-verified review on a match. It never connects to a wallet or submits a swap.
 

@@ -1,5 +1,7 @@
 # Qavvi Agent Kit documentation
 
+**Post-quantum infrastructure for Solana.** Use the Capsules SDK to [add encrypted SOL reviews to a mainnet checkout](mainnet-payments.md), [test transaction size in CI](readiness.md) or [build a wallet that signs with ML-DSA-44 on Edgenet](edgenet.md).
+
 [Choose an integration](what-is-qavvi.md) · [Understand the architecture](architecture.md) · [Open the developer portal](https://qavvi.xyz/developers)
 
 ## Install the Solana SDK
@@ -25,22 +27,9 @@ npm ci --ignore-scripts
 
 Run `npm run capsules:payment` from the checkout root for the same hardware check. Examples in this repository import `qavvi-agent-kit/solana`. In your app, import `@qavvi/capsules`.
 
-## Post-Quantum Benchmark
-
-- [Test your own signed transactions, benchmark on Edgenet and replay a SOL payment](readiness.md).
-- [Reproduce the Edgenet measurements and check a v2 transaction budget](benchmark.md). [Open the public dashboard](https://qavvi.xyz/benchmark).
-
-## Solana block finality
-
-- [Check consensus without RPC](consensus.md). [Verify an example in your browser](https://qavvi.xyz/consensus).
-- [Build epoch pins from trusted replay](finality-bootstrap.md) and [assemble a proof from raw votes and data shreds](consensus-build.md).
-
-- [Verify transaction inclusion and SOL settlement](finality-settlement.md). Run `npm run capsules:verify-settlement -- --demo` for a synthetic block and a transfer executed locally in LiteSVM.
-- [Serve proofs locally and verify them independently](finality.md#run-a-local-proof-service). Run `npm run capsules:serve-finality -- --demo` for a synthetic SQLite recovery and loopback check.
-- [Capture and replay draft validator votes](finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npm run capsules:observe-finality -- --demo` in the Agent Kit checkout.
-- [Verify SIMD-0772 draft proofs offline](finality.md). Test synthetic votes, stream datagrams and check quorum across epochs.
-
 ## Solana payments
+
+For mainnet checkout, the Intel TDX worker signs a review with ML-DSA-65. Your user approves a single v0 SOL transfer in their Ed25519 wallet. Your server checks the public payment against its own order using finalized RPC data.
 
 - [Run a live hardware review in React and TypeScript](react.md)
 - [Use an optional project key from a Node server](react.md#optional-project-usage-in-nodejs)
@@ -49,18 +38,32 @@ Run `npm run capsules:payment` from the checkout root for the same hardware chec
 - [Match a saved Wallet review to a finalized payment from the terminal](mainnet-payments.md#verify-a-wallet-payment-from-the-terminal)
 - [Integrate a hardware review, wallet approval and server-side payment claim](mainnet-payments.md)
 - [Run the SQLite checkout example](../examples/solana/payment-checkout.mjs)
+
+## Native post-quantum signing on Edgenet
+
+Test [Solana’s v2 transaction format](https://solana.com/upgrades/post-quantum-transaction-signing) on Edgenet. Use test assets only.
+
 - [Create an Edgenet wallet and send test SOL with ML-DSA-44](wallet.md#try-edgenet-with-test-sol)
+- [Check an unsigned v2 transfer in Intel TDX](edgenet-review.md)
+- [Verify a transfer where the ML-DSA-44 signer also paid the fee](edgenet.md)
+- [Check both sides of a direct test exchange](edgenet-swap.md)
+- [Test account migration](migration.md) and [inspect signer types](typed-signers.md)
 
-## AI inference and verification
+## Post-Quantum Benchmark
 
-- [Direct confidential chat from Node.js](confidential-client.md)
-- [Confidential GPU relay for OpenAI-compatible apps](private-relay.md)
-- [Pair your own model worker and verify a signed reply](private-worker.md)
-- [Sealed inference CLI and SDK](sealed-client.md)
-- [Sealed protocol and trust boundaries](sealed-protocol.md)
-- [Review external provider calls](local-gateway.md)
-- [Confidential GPU receipts](gpu-receipts.md)
-- [Offline privacy checks and source hashes](private-inference.md)
+- [Test your own signed transactions, benchmark on Edgenet and replay a SOL payment](readiness.md).
+- [Reproduce the Edgenet measurements and check a v2 transaction budget](benchmark.md). [Open the public dashboard](https://qavvi.xyz/benchmark).
+
+## Solana block finality
+
+These tools implement draft SIMD-0772 checks against synthetic examples. Live verification requires authenticated epoch records, validator votes and inclusion evidence. Mainnet checkout uses RPC finality.
+
+- [Check consensus without RPC](consensus.md). [Verify an example in your browser](https://qavvi.xyz/consensus).
+- [Build epoch pins from trusted replay](finality-bootstrap.md) and [assemble a proof from raw votes and data shreds](consensus-build.md).
+- [Verify transaction inclusion and SOL settlement](finality-settlement.md). Run `npm run capsules:verify-settlement -- --demo` for a synthetic block and a transfer executed locally in LiteSVM.
+- [Serve proofs locally and verify them independently](finality.md#run-a-local-proof-service). Run `npm run capsules:serve-finality -- --demo` for a synthetic SQLite recovery and loopback check.
+- [Capture and replay draft validator votes](finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npm run capsules:observe-finality -- --demo` in the Agent Kit checkout.
+- [Verify SIMD-0772 draft proofs offline](finality.md). Test synthetic votes, stream datagrams and check quorum across epochs.
 
 ## Solana transaction checks
 
@@ -72,6 +75,17 @@ Run `npm run capsules:payment` from the checkout root for the same hardware chec
 - [Hardware-only devnet test and settlement verification](capsule-devnet.md)
 - [Authenticated Intel TDX worker](capsule-tdx-worker.md)
 - [Intel TDX attestation for Solana Capsules](capsule-tdx.md)
+
+## AI inference and verification
+
+- [Direct confidential chat from Node.js](confidential-client.md)
+- [Confidential GPU relay for OpenAI-compatible apps](private-relay.md)
+- [Pair your own model worker and verify a signed reply](private-worker.md)
+- [Sealed inference CLI and SDK](sealed-client.md)
+- [Sealed protocol and trust boundaries](sealed-protocol.md)
+- [Review external provider calls](local-gateway.md)
+- [Confidential GPU receipts](gpu-receipts.md)
+- [Offline privacy checks and source hashes](private-inference.md)
 
 ## Local tools and signed agents
 

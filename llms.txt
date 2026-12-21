@@ -2,18 +2,32 @@
 
 > Qavvi Capsules provide post-quantum infrastructure for Solana. The SDK encrypts a payment for review inside verified hardware. The wallet checks the signed review against the exact transaction before asking the user to sign.
 
-## Qavvi Capsules
+## Qavvi Capsules on Solana mainnet
 
 - [Solana SDK on npm](https://www.npmjs.com/package/@qavvi/capsules). Install with `npm install @qavvi/capsules`. The [full Agent Kit](docs/README.md#install-the-agent-kit) is a separate GitHub checkout for repository examples, MCP and confidential AI. For direct downloads, [verify the SDK archive](docs/solana-capsules.md#verify-an-sdk-archive).
 - [React and TypeScript](docs/react.md). Use `usePaymentReview` from `@qavvi/capsules/react` in the browser. [Project keys](docs/react.md#optional-project-usage-in-nodejs) belong on a trusted Node server only.
+- [Mainnet SOL integration](docs/mainnet-payments.md). This checkout accepts one v0 SOL transfer between ordinary wallets, with no swaps, SPL tokens, extra instructions or lookup tables. Run `npx --no-install qavvi-check-payment` after installing the SDK to verify a real Intel TDX review with example accounts. This check never signs or sends SOL.
+- [Qavvi Wallet](docs/wallet.md). The hardware worker signs the review with ML-DSA-65. Your connected wallet authorizes the public mainnet payment with Ed25519. Fee checks and simulation share payment details with the RPC provider.
+- [Verify a Wallet payment](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal). Check an encrypted review against a finalized SOL transfer. Verify the payment against the original order and rely on RPC for finalized status. Keep the archive and passphrase private.
+
+## Native post-quantum signing on Edgenet
+
+- [Solana’s v2 upgrade](https://solana.com/upgrades/post-quantum-transaction-signing). Native ML-DSA-44 signing and fee payment use Edgenet test assets in these examples.
+- [Readiness CLI](docs/readiness.md). Run `npx --no-install qavvi-readiness signed.bin --min-free 256` on an exported signed transaction to check signatures and estimate v2 size offline. Simulation is separate and shares details with Edgenet RPC.
+- [Benchmark](docs/benchmark.md). Reproduce measurements and verify the recorded test transfers.
+- [Encrypted Edgenet review](docs/edgenet-review.md). Check a supported unsigned v2 transfer in Intel TDX before approval.
+- [Edgenet transfer](docs/edgenet.md). Verify an example in which an ML-DSA-44 account signed the payment and paid the fee on a test network.
+
+## Draft SIMD-0772
+
+- [Consensus verification](docs/consensus.md). Run `npx --no-install qavvi-verify-consensus --demo` with synthetic votes. Live verification requires authenticated epoch records, validator votes and inclusion evidence.
 - [Verify transaction inclusion and SOL settlement](docs/finality-settlement.md). Run `npx --no-install qavvi-verify-settlement --demo` for a synthetic block and a transfer executed locally in LiteSVM.
 - [Serve proofs locally and verify them independently](docs/finality.md#run-a-local-proof-service). Run `npx --no-install qavvi-serve-finality --demo` for a synthetic SQLite recovery and loopback check.
 - [Capture and replay draft validator votes](docs/finality.md#capture-votes-and-resume-after-a-restart). Test a restart with `npx --no-install qavvi-observe-finality --demo`.
 - [Post-quantum block finality](docs/finality.md). Run `npx --no-install qavvi-verify-finality --demo` for an offline SIMD-0772 draft example. This verifies synthetic block votes, without asserting network activation or transaction inclusion.
-- [Mainnet SOL integration](docs/mainnet-payments.md). Run `npx --no-install qavvi-check-payment` after installing the SDK to verify a real Intel TDX review with example accounts. This check never signs or sends SOL.
-- [Qavvi Wallet](docs/wallet.md). The hardware worker signs the review with ML-DSA-65. Your connected wallet authorizes the public mainnet payment with Ed25519. Fee checks and simulation share payment details with the RPC provider.
-- [Verify a Wallet payment](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal). Check an encrypted review against a finalized SOL transfer. Keep the archive and passphrase private.
-- [Edgenet transfer](docs/edgenet.md). Verify an example in which an ML-DSA-44 account signed the payment and paid the fee on a test network.
+
+## Other Solana review profiles and examples
+
 - [Qavvi Capsules for Solana](docs/solana-capsules.md). Check encrypted reviews of native SOL, classic SPL transfers and direct Raydium CPMM swaps before signing. [Require hardware evidence](docs/capsule-tdx.md) with a self-hosted Intel TDX worker. Try the [transfer demo](https://qavvi.xyz/docs?topic=solana) or run `npm run capsules:demo` in the Agent Kit checkout.
 - [Hardware-only Solana devnet test](docs/capsule-devnet.md). [Deploy a worker](docs/capsule-tdx-worker.md), probe its measurements and verify a finalized transfer.
 - [Hosted Solana review](docs/solana-capsules.md#hosted-review). Encrypt one transaction and its policy to a pinned software reviewer, then independently compare the final wallet message. This route does not provide hardware attestation.
