@@ -4,7 +4,11 @@ Use Node.js 24.22.1 or later on macOS or Linux. You can check a public proof wit
 
 ## Verify a proof from the homepage
 
-Under [Inside a Capsule](https://qavvi.xyz/#capsules), choose **Run a live review** and then **Save proof**. Open **View evidence** to record the review ID and worker fingerprint. In the [Developer Console](https://qavvi.xyz/console), use **Inspect evidence**. Both examples use an unsigned payment, public sample accounts and a fresh mainnet blockhash. The worker signs the review with ML-DSA-65. No wallet signs and no SOL moves.
+Under [Inside a Capsule](https://qavvi.xyz/#capsules), open the [0.001 test SOL transfer in Solana Explorer](https://explorer.solana.com/tx/4mkg1kkP1jtWr3PYEfw71D6EGNH923cFKh1B6WtACtM3X8jWUZcVfjKfkwPFFj8ns8ZYTGqVAWE8Zr1UDpomSzfz?cluster=devnet). Look for Devnet slot 535419583. Back on Qavvi, choose **Run a live review**. A verified worker reviews the exact transfer message now. The browser uses [verifyDevnetSettlement](../capsule-settlement.md) to check the original wallet signature and compare the signed bytes, fee and balance changes with the finalized record from Solana’s public Devnet RPC. This new review cannot establish what the sender saw before signing.
+
+For an unsigned mainnet example, open the [Developer Console](https://qavvi.xyz/console). Its Explorer link shows the block used for the fresh blockhash. Neither example connects a wallet or sends funds.
+
+Both examples select one of the two approved Intel TDX workers for each review. The worker signs its review with ML-DSA-65. Record the review ID and worker fingerprint under **View evidence** on the homepage or **Inspect evidence** in the console. Choose **Save proof** to download the signed commitment. Checking that file alone cannot establish settlement.
 
 ### Choose the issuing worker
 
