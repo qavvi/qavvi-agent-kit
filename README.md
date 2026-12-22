@@ -4,7 +4,7 @@
 
 Add encrypted transaction reviews to your Solana app. A worker inside sealed hardware checks the recipient and amount, then signs the review with a post-quantum signature. The SDK blocks wallet approval if the transaction changes.
 
-[Get started](#try-a-capsule) · [React guide](docs/react.md) · [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) · [All docs](docs/README.md)
+[Get started](#try-a-capsule) · [React guide](docs/react.md) · [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) · [All docs](docs/README.md) · [$QAVVI token](#qavvi-token)
 
 ## Try a Capsule
 
@@ -30,6 +30,16 @@ For the MCP bridge, confidential AI tools and repository examples, [install the 
 | Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
 | Payment recovery | Match a saved review and wallet signature to a finalized mainnet payment. | [Verification CLI](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) |
 | Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) or [GitHub Action](docs/readiness.md#check-a-transaction-in-github-actions) |
+
+## $QAVVI token
+
+Official mint address (CA) on Solana mainnet
+
+```text
+F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
+```
+
+[Solana Explorer](https://explorer.solana.com/address/F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump) · [Pump.fun](https://pump.fun/coin/F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump) · [Holder benefits](https://qavvi.xyz/network#product-roadmap)
 
 ## Add Capsules to a React app
 
