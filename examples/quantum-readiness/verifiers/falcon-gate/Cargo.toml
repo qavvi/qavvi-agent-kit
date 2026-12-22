@@ -1,0 +1,33 @@
+[package]
+name = "falcon_gate"
+version = "0.1.0"
+description = "Quantum Readiness challenge 4: Falcon Gate"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+pinocchio = { version = "=0.12.0", default-features = false, features = ["cpi"] }
+pinocchio-system = "=0.7.1"
+# Falcon-512 verification (unaudited). Standard SHAKE256, never the TURBO variant.
+solana-falcon512 = "=0.2.1"
+# sha256: the sol_sha256 syscall on-chain; the `sha2` feature only matters for host builds.
+solana-sha256-hasher = { version = "3.1", features = ["sha2"] }
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+
+# Same as Vector: the verifier's modular arithmetic is checked upstream, and
+# runtime overflow checks inside it cost about 120k CU per verify.
+[profile.release.package.solana-falcon512]
+overflow-checks = false
+
+[profile.release.package.solana-shake]
+overflow-checks = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

@@ -1,5 +1,9 @@
 # Qavvi on Solana devnet
 
+**[10/10 on Solana’s Quantum Readiness Challenges](https://solana.com/quantum/readiness-challenges/u/Qavvi)**
+
+Replay the signed transactions below or [build the three signature verifiers](verifiers/README.md). The examples use test assets. An Ed25519 fee payer submitted the transactions, and Solana programs checked the post-quantum signatures.
+
 [Qavvi’s challenge profile](https://solana.com/quantum/readiness-challenges/u/96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH) · [One-Time Vault](src/one-time/README.md) · [Q-Day Audit](src/qday/README.md) · [Build the program](vault-program/README.md)
 
 ## Can the same vault pay twice?
@@ -40,10 +44,11 @@ bun run test
 bun src/qday/export.ts --offline
 ```
 
-To compare all 20 records with Solana devnet and check current permissions, reconnect to the network and run the following read-only commands. The vault verifier also simulates rejected attempts without sending transactions.
+To compare all 31 records with Solana devnet and check current permissions, reconnect to the network and run the following read-only commands. The vault verifier also simulates rejected attempts without sending transactions.
 
 ```sh
 bun run recheck
+bun src/check-verifiers.ts
 bun src/one-time/verify.ts 4BXR6Y9BbvzQ6eKwBvsdMpKfCrL1JHntmkJGbg7eQVfi
 bun src/qday/export.ts --live
 ```
@@ -52,7 +57,7 @@ Signatures and recorded instructions can be verified locally. Slots, execution r
 
 ## Public records
 
-The first nine records cover registration, a Vector transfer, a Raydium swap and payments from the same Squads vault before and after a key rotation. The remaining records cover the test mint, returning the swap proceeds to the builder for rent, the program deployment, the payout and the change of upgrade authority. Challenge numbers in filenames identify the associated exercise. [Solana’s board](https://solana.com/quantum/readiness-challenges/u/96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH) is the source for judged passes.
+The first nine records cover registration, a Vector transfer, a Raydium swap and payments from the same Squads vault before and after a key rotation. The next eleven records cover the test mint, returning the swap proceeds to the builder for rent, the program deployment, the payout and the change of upgrade authority. The final eleven cover three more program deployments, two Falcon payments in one transaction, ML-DSA key preparation and verification, and a multi-transaction SLH-DSA upload and verification. Challenge numbers in filenames identify the associated exercise. [Solana’s board](https://solana.com/quantum/readiness-challenges/u/96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH) is the source for judged passes.
 
 | Devnet transaction | Slot | Bytes | Compute units |
 | --- | ---: | ---: | ---: |
@@ -76,6 +81,19 @@ The first nine records cover registration, a Vector transfer, a Raydium swap and
 | [03-deploy](https://explorer.solana.com/tx/2NrvwCGt1sao7Jot2QhFTqqCL3N7ZjcVHDg2zyj56ZxMHazddGZJ8q8Nn9bU3Muqr59NGUrj7oKruaNpJjv8CEV?cluster=devnet) | 535,991,182 | 516 | 2,670 |
 | [03-vault](https://explorer.solana.com/tx/21au6QwreeGceALVwMx9MwVc3K7Lmg9MX38LwxwZfcwNJxrMkj9skMtYeDimfbeP3KsN6YtJJUxxZRHUfoshW1nC?cluster=devnet) | 535,991,357 | 1,201 | 41,800 |
 | [10-handover](https://explorer.solana.com/tx/4mCqroJuyRE9tWmSGS3XYiQev2UhNHSd1zfE774xbHiWz2hqG35qm1VjcodZ51FwZU3c4xRBgg9HTRATtrj5pJcR?cluster=devnet) | 535,992,209 | 253 | 2,370 |
+| [04-deploy](https://explorer.solana.com/tx/4Yuh8EnGAMWzb28ujLNKGPsHSzugu2fLeBbr3kcjB8GRzzQFnK2asS3V8eLmDABYp7qSyoWfEvWKXs5CFHkn8QcQ?cluster=devnet) | 535,998,616 | 516 | 2,670 |
+| [04-gate](https://explorer.solana.com/tx/4ijmAAsEwUcs5VF3cheZgJnzD1SmuCwqEXctRfRVXFjhxu8Uy9fheatoYVq3HSUBHv6unvAdYrW5Q5WWsrCTLZDX?cluster=devnet) | 535,998,932 | 2,580 | 388,897 |
+| [05-deploy](https://explorer.solana.com/tx/HQLJWWZ1rccJdq5eKD7MMDuHNyirMrfbNyQWykhqokFZjdshgSyU8ctmNTssxkjFiBHQEf8U7c9QA39Wan3MKFu?cluster=devnet) | 536,000,028 | 516 | 2,670 |
+| [05-prepare](https://explorer.solana.com/tx/4vJMcFZwifapeuSJR5qaTJNA51n4qLm9AcxWpwLmPi7pvP9Ft9tz7w6wALpvZe4m3oDbV6yjmKzBPYPGVUi39cQh?cluster=devnet) | 536,000,048 | 1,599 | 1,049,799 |
+| [05-replay-setup](https://explorer.solana.com/tx/H8V1TQbm5wQ6bfWKC4dDzzwrrjLEpK77BbeUUdu91HzpcRMQhrL2FdY1XTxQ3erz1yyixeHC2MHsX2sQ3pwbKQt?cluster=devnet) | 536,000,056 | 1,599 | 1,051,195 |
+| [05-verify](https://explorer.solana.com/tx/2nBPCuVyiLeQTQMnVRH2teE6TVPpSc7BEMuQwRfwmXhsLCmyh96YEtVK9JeSz14nG6dyUdPJ9eBTMJAthi9Q4PDP?cluster=devnet) | 536,000,063 | 2,679 | 261,564 |
+| [09-deploy](https://explorer.solana.com/tx/45AvseCs1KaS6bwGs6PXz3pd9jy1dN1WU1Jf4DYuvC1Lgqa4yxw6miWkZFrvMuVSy6Ythis3Y8QnnK7EnJUByuCw?cluster=devnet) | 535,998,868 | 516 | 2,670 |
+| [09-upload-0](https://explorer.solana.com/tx/3sFMSZSRCRZVXthWpvjLz4LQVosVYpKufjj4BEXk7vrjVf7h8ruK96U6rcZ83Y52t1hos4k12gBSPARFmBHVHVFo?cluster=devnet) | 535,999,180 | 2,880 | 4,560 |
+| [09-upload-2619](https://explorer.solana.com/tx/5VxkYtNZFv5wcoD2yZHF6daigoKRmz85F48iXdTu3mEaQLx4D6LNaEFbn21f3GqC1nKH3xgqWB1xwumjVDCatcrL?cluster=devnet) | 535,999,187 | 2,880 | 3,196 |
+| [09-upload-5238](https://explorer.solana.com/tx/5UQ5dHz4Sevbh99Jt7ykTVUJaLia8iavvQzWB1VYw7YMUHNZULirRh6WhQss3rhNnx5JCZsqME1Yd7snR4bHDP1N?cluster=devnet) | 535,999,206 | 2,879 | 3,196 |
+| [09-verify](https://explorer.solana.com/tx/3mTq1uFriQes1qqBmxf7KLpucRXbv2rW69axfFX37U6yJ9jSmDGRw2D5QRh2NvjeNJAB5wK6KVERY6D12aJcNYkV?cluster=devnet) | 535,999,252 | 287 | 369,604 |
+
+The [Falcon](evidence/04-tests.json), [ML-DSA](evidence/05-tests.json) and [SLH-DSA](evidence/09-tests.json) simulation summaries record accepted calls and expected rejection codes. These local observations are separate from the signed transactions and Solana’s challenge scores.
 
 ## Source and scope
 

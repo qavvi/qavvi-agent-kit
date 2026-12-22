@@ -17,7 +17,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
-      - name: Replay the vault and Q-Day Audit offline
+      - name: Check the SLH-DSA known-answer vector and rejection cases
+        if: matrix.node == '24.22.1'
+        run: cargo test --locked --tests --manifest-path examples/quantum-readiness/verifiers/sphincs/Cargo.toml
+      - name: Replay the quantum readiness transactions and Q-Day Audit offline
         if: matrix.node == '24.22.1'
         working-directory: examples/quantum-readiness
         run: |

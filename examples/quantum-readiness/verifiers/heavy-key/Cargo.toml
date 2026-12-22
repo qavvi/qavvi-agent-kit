@@ -1,0 +1,16 @@
+[workspace]
+members = ["programs/heavy-key"]
+resolver = "2"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+
+# The verifier's modular arithmetic is checked upstream; runtime overflow checks
+# there only cost compute (Vector does the same).
+[profile.release.package.solana-ml-dsa]
+overflow-checks = false
+
+[profile.release.package.solana-shake]
+overflow-checks = false

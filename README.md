@@ -29,6 +29,7 @@ For the MCP bridge, confidential AI tools and repository examples, [install the 
 | Wallet approval screen | Stop before asking for approval if the transaction bytes changed after review. | [React hook](docs/react.md) · [Wallet Standard](docs/capsule-wallet.md) |
 | Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
 | Payment recovery | Match a saved review and wallet signature to a finalized mainnet payment. | [Verification CLI](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) |
+| Solana Quantum Readiness Challenges | [10/10 passed on devnet](https://solana.com/quantum/readiness-challenges/u/Qavvi). Replay Falcon-512, ML-DSA-44 and SLH-DSA signature checks. | [Build the verifiers](examples/quantum-readiness/verifiers/README.md) |
 | One-time vault and Q-Day Audit | Verify a single payout, reconstruct a deployed program and check who can mint tokens or change its code. | [Replay the devnet records](examples/quantum-readiness/README.md) |
 | Vector authorization | Distinguish the fee payer from the wallet, check a Raydium swap against policy and compare a Squads key rotation offline. | [Verify the signed devnet records](docs/vector.md) |
 | Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) or [GitHub Action](docs/readiness.md#check-a-transaction-in-github-actions) |

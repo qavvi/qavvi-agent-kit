@@ -1,0 +1,32 @@
+[
+  {
+    "label": "prove",
+    "slot": "535999175",
+    "units": "277",
+    "expectedError": 0
+  },
+  {
+    "label": "valid SLH-DSA signature",
+    "slot": "535999245",
+    "units": "369604",
+    "expectedError": 0
+  },
+  {
+    "label": "changed signature byte",
+    "slot": "535999245",
+    "units": "355603",
+    "expectedError": 1
+  },
+  {
+    "label": "wrong message",
+    "slot": "535999245",
+    "units": "349923",
+    "expectedError": 1
+  },
+  {
+    "label": "bounds",
+    "slot": "535999246",
+    "units": "85",
+    "expectedError": 2
+  }
+]

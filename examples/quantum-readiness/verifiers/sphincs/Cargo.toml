@@ -1,0 +1,28 @@
+[package]
+name = "sphincs"
+version = "0.1.0"
+description = "Solana Quantum Readiness Challenges, Challenge 9: SPHINCS+ the Hard Way (SLH-DSA-SHA2-128s verifier)"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+pinocchio = { version = "=0.12.0", default-features = false, features = ["cpi"] }
+pinocchio-system = "=0.7.1"
+solana-address = { version = "2", features = ["decode", "curve25519", "sha2"] }
+# sha256: the sol_sha256 syscall on chain; the `sha2` feature is for host tests.
+solana-sha256-hasher = { version = "3.1", features = ["sha2"] }
+
+[dev-dependencies]
+serde_json = "1"
+hex = "0.4"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

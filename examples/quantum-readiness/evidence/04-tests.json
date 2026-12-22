@@ -1,0 +1,38 @@
+[
+  {
+    "label": "prove",
+    "slot": "535998915",
+    "units": "266",
+    "expectedError": 0
+  },
+  {
+    "label": "two signed payments",
+    "slot": "535998924",
+    "units": "388897",
+    "expectedError": 0
+  },
+  {
+    "label": "wrong recipient",
+    "slot": "535998924",
+    "units": "209584",
+    "expectedError": 6000
+  },
+  {
+    "label": "wrong amount",
+    "slot": "535998925",
+    "units": "219013",
+    "expectedError": 6000
+  },
+  {
+    "label": "same signed payment twice",
+    "slot": "535998925",
+    "units": "388689",
+    "expectedError": 6000
+  },
+  {
+    "label": "stale payment after top up",
+    "slot": "535998935",
+    "units": "160327",
+    "expectedError": 6000
+  }
+]

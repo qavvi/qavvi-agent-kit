@@ -11,6 +11,17 @@ export const labels = [
   "07-airlock",
   "08-rotation",
   "08-proof",
+  "04-deploy",
+  "04-gate",
+  "05-deploy",
+  "05-prepare",
+  "05-replay-setup",
+  "05-verify",
+  "09-deploy",
+  "09-upload-0",
+  "09-upload-2619",
+  "09-upload-5238",
+  "09-verify",
 ] as const;
 
 export const deploymentLabels = [

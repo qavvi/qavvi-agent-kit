@@ -1,0 +1,26 @@
+[
+  {
+    "label": "prove",
+    "slot": "536000041",
+    "units": "256",
+    "expectedError": 0
+  },
+  {
+    "label": "unfinished key rejected",
+    "slot": "536000041",
+    "units": "241940",
+    "expectedError": 6001
+  },
+  {
+    "label": "changed message rejected",
+    "slot": "536000065",
+    "units": "261584",
+    "expectedError": 6000
+  },
+  {
+    "label": "unrelated signature rejected",
+    "slot": "536000065",
+    "units": "261607",
+    "expectedError": 6000
+  }
+]

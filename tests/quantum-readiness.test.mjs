@@ -4,6 +4,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import bs58 from "bs58";
+import { falcon512padded } from "@noble/post-quantum/falcon.js";
+import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
+import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
 import { Signature, VerifyingKey } from "@blueshift-gg/solana-winternitz";
 import { inspectReadiness } from "qavvi-agent-kit/solana/readiness";
 import {
@@ -186,4 +189,178 @@ test("the Falcon signer authorized one test unit and received upgrade authority"
   ]);
   assert.equal(returned.instructionsBound, true);
   assert.equal(returned.members[0].wallet, falcon);
+});
+
+const gateProgram = "4tayqUxa1kfeSfdvAdiDDQmte6bGveQfK31aVUcFzfx7";
+const heavyProgram = "BLcqUrTdMnS9kwX4hp64YzpKnWSKJomfQHsPsnBZFNEV";
+const slhProgram = "3d5BcY6LaZMAsFvntnmpzhzHFpy24z8R7n7e6phd1Cob";
+const disc = (name) => hash("global:" + name).subarray(0, 8);
+const le64 = (n) => {
+  const b = Buffer.alloc(8);
+  b.writeBigUInt64LE(n);
+  return b;
+};
+
+for (const [label, address, length] of [
+  ["04-deploy", gateProgram, 112672],
+  ["05-deploy", heavyProgram, 277864],
+  ["09-deploy", slhProgram, 22560],
+]) {
+  test(
+    label +
+      " allocates the expected program and names the Qavvi devnet builder",
+    () => {
+      const { ix } = envelope(label);
+      assert.equal(ix.length, 2);
+      const [create, deploy] = ix;
+      assert.equal(create.program, system);
+      assert.deepEqual(create.accounts, [builder, address]);
+      assert.equal(create.data.readUInt32LE(), 0);
+      assert.equal(create.data.readBigUInt64LE(12), 36n);
+      assert.equal(bs58.encode(create.data.subarray(20)), loader);
+      assert.equal(deploy.program, loader);
+      assert.equal(deploy.data.readUInt32LE(), 2);
+      assert.equal(deploy.data.readBigUInt64LE(4), BigInt(length));
+      assert.deepEqual(deploy.accounts.slice(0, 3), [
+        builder,
+        pda([bs58.decode(address)], loader),
+        address,
+      ]);
+      assert.equal(deploy.accounts.at(-1), builder);
+    },
+  );
+}
+
+test("two Falcon approvals bind separate recipients, amounts and sequential nonces", () => {
+  const { ix } = envelope("04-gate");
+  assert.equal(ix.length, 4);
+  const [registration, funding, ...payments] = ix;
+  assert.equal(registration.program, gateProgram);
+  assert.deepEqual(registration.data.subarray(0, 8), disc("register"));
+  const pk = registration.data.subarray(8);
+  assert.equal(pk.length, 897);
+  const gate = pda([Buffer.from("gate"), hash(pk)], gateProgram);
+  assert.deepEqual(registration.accounts, [builder, gate, system]);
+  assert.deepEqual(funding, {
+    program: system,
+    accounts: [builder, gate],
+    data: Buffer.concat([Buffer.from([2, 0, 0, 0]), le64(2000000n)]),
+  });
+  for (const [i, transfer] of payments.entries()) {
+    const recipient = [falcon, builder][i];
+    assert.equal(transfer.program, gateProgram);
+    assert.deepEqual(transfer.accounts, [gate, recipient]);
+    assert.deepEqual(transfer.data.subarray(0, 8), disc("transfer"));
+    const bytes = transfer.data.subarray(8, 16);
+    assert.equal(bytes.readBigUInt64LE(), 1000000n);
+    const sig = transfer.data.subarray(16);
+    assert.equal(sig.length, 666);
+    const intent = (to, amount, nonce) =>
+      hash(
+        "quantum-ready:gate:",
+        bs58.decode(gate),
+        bs58.decode(to),
+        amount,
+        le64(nonce),
+      );
+    const n = BigInt(i);
+    assert(falcon512padded.verify(sig, intent(recipient, bytes, n), pk));
+    assert(!falcon512padded.verify(sig, intent(recipient, bytes, n + 1n), pk));
+    assert(!falcon512padded.verify(sig, intent(recipient, le64(1n), n), pk));
+    assert(!falcon512padded.verify(sig, intent(gate, bytes, n), pk));
+  }
+});
+
+function preparedKey(label) {
+  const { ix } = envelope(label);
+  assert.equal(ix.length, 3);
+  const pk = ix[0].data.subarray(8);
+  assert.equal(pk.length, 1312);
+  const address = pda([Buffer.from("mldsa"), hash(pk)], heavyProgram);
+  for (const [i, step] of ix.entries()) {
+    assert.equal(step.program, heavyProgram);
+    assert.deepEqual(step.accounts, [builder, address, system]);
+    assert.deepEqual(
+      step.data,
+      i === 0 ? Buffer.concat([disc("init"), pk]) : disc("extend"),
+    );
+  }
+  return { pk, address };
+}
+
+test("the judge key and the separate public ML-DSA-44 replay key are distinct", () => {
+  const judge = preparedKey("05-prepare");
+  assert.equal(
+    hash(judge.pk).toString("hex"),
+    "9d38b4fff32e32f2148cb664e82833f3dc92c4f8ee39f766fbf8997b1578ea8e",
+  );
+  const { pk, address } = preparedKey("05-replay-setup");
+  assert.notEqual(address, judge.address);
+  const { ix } = envelope("05-verify");
+  assert.equal(ix.length, 1);
+  const v = ix[0];
+  assert.equal(v.program, heavyProgram);
+  assert.deepEqual(v.accounts, [address]);
+  assert.deepEqual(v.data.subarray(0, 8), disc("verify"));
+  const msg = v.data.subarray(8, 40),
+    sig = v.data.subarray(40);
+  assert.equal(sig.length, 2420);
+  assert(ml_dsa44.verify(sig, msg, pk));
+  assert(!ml_dsa44.verify(sig, msg, judge.pk));
+  assert(!ml_dsa44.verify(sig, hash(msg), pk));
+});
+
+test("assemble three signed writes and verify the full SLH-DSA signature", () => {
+  const slot = 535999053n;
+  const dst = pda([Buffer.from("sig"), bs58.decode(builder)], slhProgram);
+  let offset = 0;
+  let last = slot;
+  assert(BigInt(load("09-deploy").slot) < slot);
+  const chunks = [];
+  for (const start of [0, 2619, 5238]) {
+    assert.equal(offset, start);
+    const name = "09-upload-" + start;
+    const { ix } = envelope(name);
+    assert.equal(ix.length, 1);
+    const write = ix[0];
+    assert(BigInt(load(name).slot) > last);
+    last = BigInt(load(name).slot);
+    assert.equal(write.program, slhProgram);
+    assert.deepEqual(write.accounts, [builder, dst, system]);
+    assert.deepEqual(write.data.subarray(0, 8), disc("write"));
+    assert.equal(write.data.readUInt32LE(8), start);
+    chunks.push(write.data.subarray(12));
+    offset += write.data.length - 12;
+  }
+  const sig = Buffer.concat(chunks);
+  assert.equal(sig.length, 7856);
+  const { ix } = envelope("09-verify");
+  assert(BigInt(load("09-verify").slot) > last);
+  assert.equal(ix.length, 1);
+  assert.equal(ix[0].program, slhProgram);
+  assert.deepEqual(ix[0].accounts, [dst]);
+  const data = ix[0].data;
+  assert.deepEqual(data.subarray(0, 8), disc("verify"));
+  const pk = data.subarray(8, 40),
+    msg = data.subarray(40);
+  assert.equal(
+    pk.toString("hex"),
+    "6285ba8c91cf2c3d215de15c0a3919b340a7734dcf789f189b79fc78769f1c6d",
+  );
+  assert.equal(
+    msg.toString("hex"),
+    "eb4991d604cd32728591574e2197baeb3093ba4c7b221f2295b300b05e5915c7",
+  );
+  assert(slh_dsa_sha2_128s.verify(sig, msg, pk));
+  assert(!slh_dsa_sha2_128s.verify(sig, hash(msg), pk));
+  for (const pos of [
+    0,
+    16,
+    32,
+    ...Array.from({ length: 7 }, (_, i) => 2928 + i * 704),
+  ]) {
+    const changed = Buffer.from(sig);
+    changed[pos] ^= 1;
+    assert(!slh_dsa_sha2_128s.verify(changed, msg, pk));
+  }
 });

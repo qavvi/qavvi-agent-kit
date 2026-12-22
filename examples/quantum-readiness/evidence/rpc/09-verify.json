@@ -1,0 +1,42 @@
+{
+  "blockTime": "1797974977",
+  "meta": {
+    "computeUnitsConsumed": "369604",
+    "costUnits": "370650",
+    "err": null,
+    "fee": "5000",
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program 3d5BcY6LaZMAsFvntnmpzhzHFpy24z8R7n7e6phd1Cob invoke [1]",
+      "Program 3d5BcY6LaZMAsFvntnmpzhzHFpy24z8R7n7e6phd1Cob consumed 369604 of 1400000 compute units",
+      "Program 3d5BcY6LaZMAsFvntnmpzhzHFpy24z8R7n7e6phd1Cob success"
+    ],
+    "postBalances": [
+      "481050858",
+      "422300",
+      "20558800"
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      "481055858",
+      "422300",
+      "20558800"
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": "535999252",
+  "transaction": [
+    "gQEAAgwAAADScgd8ZZCBRdA5czODEeuRpDuXYOdkXxUVHxCeQMDIVwEDeEEMRrUUiIYSBsUW6ljaMyvhye/LKWoQ9SBNmUbxYZIm9QM/dZlnV+cu3fogoT/QHr2sxEOvZLrxyhuWjIIxmryhpqdkwXBWp0QPeTgpyVYMaHOmLubYC9o8nDDFEWHGwFwVAAAAAAQBAUgAAoWhjTB4xliWYoW6jJHPLD0hXeFcCjkZs0Cnc03PeJ8Ym3n8eHafHG3rSZHWBM0ycoWRV04hl7rrMJO6THsiHyKVswCwXlkVx4pgdrcpPqEzrX+ZYQ3hWXz0eQfYMagP8rNSxCceWg846MInqvkNuJWneB5eXIdqUJvLH5r2zz+jLt2gh2yHXA4=",
+    "base64"
+  ],
+  "transactionIndex": "5",
+  "version": 1
+}
