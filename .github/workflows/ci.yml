@@ -9,8 +9,10 @@ jobs:
         node: [22, "24.22.1"]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -32,6 +34,17 @@ jobs:
           bun src/qday/export.ts --offline
       - name: Test the browser P-256 verifier against the recorded Intel quote
         run: node --import='data:text/javascript,globalThis.window%3D%7B%7D' --test tests/capsule-tdx.test.mjs
+      - name: Exercise merchant handlers and competing ledger writes
+        if: matrix.node == '24.22.1'
+        run: |
+          node examples/solana/merchant/offline.mjs
+          node scripts/order-contention/run.mjs
+      - name: Exercise PostgreSQL on an isolated local socket
+        if: matrix.node == '24.22.1'
+        run: |
+          driver=$(mktemp -d)
+          npm install --prefix "$driver" --ignore-scripts --no-audit --no-fund pg@8.23.1
+          NODE_PATH="$driver/node_modules" node scripts/postgres-check/run.mjs
       - run: npm pack --dry-run
       - name: Verify Vector records and replay the Edgenet sample from an isolated Capsules install
         if: matrix.node == '24.22.1'
@@ -49,6 +62,9 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund "$package"
           node --input-type=module -e 'import {openPaymentOrderStore} from "@qavvi/capsules/order-store"; import {parseAuthorityApprovalPolicy, verifyAuthorityApproval} from "@qavvi/capsules/authority-approval"; import {verifyUsdcPaymentRecovery} from "@qavvi/capsules/usdc"'
           node_modules/.bin/qavvi-check-usdc --help
+          node_modules/.bin/qavvi-recover-usdc --help
+          node --input-type=module -e 'import {openPostgresPaymentOrderStore} from "@qavvi/capsules/postgres-store"; import {openPaymentOrderStore} from "@qavvi/capsules/order-store"'
+          test -s node_modules/@qavvi/capsules/src/capsules/postgres-store.sql
           node --input-type=module -e 'import {parseUsdcAmount, formatUsdcAmount, reviewMainnetUsdcPayment, claimMainnetUsdcPayment} from "@qavvi/capsules/usdc"; import {reviewProjectUsdcPayment} from "@qavvi/capsules/payment/server"; import assert from "node:assert/strict"; assert.equal(formatUsdcAmount(parseUsdcAmount("9007199254.740993")), "9007199254.740993")'
           node --input-type=module -e 'import {readAuthorityBatch} from "@qavvi/capsules/authorities"; import {checkAuthorityLock} from "@qavvi/capsules/authority-lock"'
           mint="F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump"
@@ -62,9 +78,13 @@ jobs:
           node_modules/.bin/qavvi-vector history "$h/swap.json" "$h/before.json" "$h/change.json" "$h/after.json" --state "$h/state.json" --policy "$h/policy.json" > /dev/null
           node --input-type=module -e 'import {inspectVectorSwapSettlement} from "@qavvi/capsules/vector-settlement"'
           node_modules/.bin/qavvi-vector-settlement "$vector/06-swap.json" --state "$vector/06-swap-prior.json" --policy "$vector/06-swap-policy.json" --output-decimals 6 --max-fee 5000 --max-payer-debit 1513950 --record "$settlement"
+          mkdir history
+          cp "$accounts/qavvi.json" history/mint.json
+          node_modules/.bin/qavvi-replay-authorities mint.lock.json --sha256 "$pin" --dir history
           node --input-type=module -e 'import {createTdxVerifier} from "@qavvi/capsules/tdx/verify"'
           node -e 'require("node:assert").ok(!Object.keys(require("./package-lock.json").packages).some(p => p.endsWith("/elliptic")))'
           npm install --ignore-scripts --no-audit --no-fund litesvm@1.6.4 @solana/kit@8.7.0
+          NODE_PATH="$PWD/node_modules" node --test "$GITHUB_WORKSPACE/tests/usdc-rehearsal.test.mjs" "$GITHUB_WORKSPACE/tests/merchant-rehearsal.test.mjs"
           node_modules/.bin/qavvi-readiness "$sample" --require-ml --replay
           node_modules/.bin/qavvi-audit-consensus --demo
           node_modules/.bin/qavvi-verify-consensus --demo

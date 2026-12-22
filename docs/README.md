@@ -14,7 +14,7 @@ Build the candidate from the repository with `npm ci --ignore-scripts` and `npm 
 
 - [Require signed deployment approvals](authority-checks.md) and [integrate external signers](authority-approval.md).
 - [Try USDC in a local VM](usdc-rehearsal.md), [connect your wallet](usdc-guard.md), [verify settlement](usdc-settlement.md) and [recover a payment](usdc-recovery.md).
-- [Record and reconcile orders](order-store.md) for SOL and USDC.
+- Record and reconcile SOL and USDC orders with [SQLite](order-store.md) or [PostgreSQL](postgres-store.md). The Agent Kit includes [merchant HTTP handlers](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/solana/merchant) for your existing server.
 
 ## Install the Solana SDK
 

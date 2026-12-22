@@ -41,9 +41,11 @@ This checks the approved lock, application, network, release sequence, quorum an
 ```sh
 npx --no-install qavvi-authorities check authorities.lock.json \
   --approval approvals.json --policy policy.json \
-  --policy-sha256 "$APPROVED_POLICY_SHA256" --live
+  --policy-sha256 "$APPROVED_POLICY_SHA256" --live --save accounts.json
 ```
 
-The command verifies approvals before contacting RPC, compares the accounts in a single finalized snapshot and checks the approval expiry again. Pin a recent minimum slot with `--min-slot` when freshness matters. Use `--record accounts.json` instead of `--live` to reproduce a captured observation. A stored observation can match even if the deployment changed later.
+Choose a fresh output file for every capture. Keep it outside your source tree. If the [GitHub Action](https://github.com/qavvi/solana-readiness-action/tree/47ff0806d7f81f5e7d8308d3c0c35d07f0fc352f/authorities) uses the protected variable `QAVVI_AUTHORITY_POLICY_SHA256`, run `export APPROVED_POLICY_SHA256="$QAVVI_AUTHORITY_POLICY_SHA256"` in the same trusted shell first.
+
+The command verifies approvals before contacting RPC, compares the accounts in a single finalized snapshot and checks the approval expiry again. Pin a recent minimum slot with `--min-slot` when freshness matters. Replace the entire `--live --save accounts.json` argument group with `--record accounts.json` to reproduce a captured observation. Reading an archive and saving a new one are mutually exclusive. A stored observation can match even if the deployment changed later.
 
 Exit 0 means the requested checks passed. Exit 2 means invalid input, an unacceptable approval or unavailable evidence. Exit 3 means a changed or incompletely understood account. Stop deployment on either nonzero result. Investigate the change before issuing a new approval. Advance the protected minimum sequence and replace the protected policy digest whenever the approved release changes.

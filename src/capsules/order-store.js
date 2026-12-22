@@ -1,6 +1,5 @@
 // Node-only merchant ledger. The public API exposes no raw database handle,
 // unsigned approval override, RPC selection, signing or transaction submission.
-import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -10,44 +9,24 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fields } from "./wire.js";
 import {
-  mainnetBlockhash,
-  mainnetGenesis,
-  mainnetSettlementRpc,
-} from "./devnet-rpc.js";
-import { verifyMainnetPayment } from "./payment-settlement.js";
-import { wallet } from "./payment-terms.js";
-import { createTransferMessage } from "./transfer.js";
-import { createMainnetUsdcPayment, usdcMint } from "./usdc.js";
-import { verifyMainnetUsdcPayment } from "./usdc-settlement.js";
-import { amount as units, fields } from "./wire.js";
+  check,
+  orderId,
+  terms,
+  prepareOrder,
+  checkCreated,
+  statusOf,
+  reservation,
+  signingDeadline,
+  checkConsumed,
+  snapshotEvidence,
+  verifyOrderPayment,
+  checkSnapshot,
+} from "./order-policy.js";
 
 const app = 0x514f5244; // QORD
 const version = 1;
-const windowSlots = 300;
-const signLifetime = 60_000;
-const settleLifetime = 300_000;
-
-function check(ok, message = "Invalid payment order.") {
-  if (!ok) throw Error(message);
-}
-
-function orderId(id) {
-  check(
-    typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id),
-    "Invalid payment order ID.",
-  );
-  return id;
-}
-
-function digest(challenge) {
-  check(
-    typeof challenge === "string" && /^[0-9a-f]{64}$/.test(challenge),
-    "Invalid payment challenge.",
-  );
-  return createHash("sha256").update(challenge).digest("hex");
-}
-
 // Separate append-only records for each stage. One global namespace protects
 // IDs, challenges, messages and transaction IDs across both asset profiles.
 const schema = [
@@ -183,69 +162,6 @@ function initialize(db, create) {
 const lookup = `SELECT o.*, c.consumed_at, c.review_expires, p.signature, p.slot, p.fee, p.credited_at
 FROM orders o LEFT JOIN consumed c USING(id) LEFT JOIN credits p USING(id) WHERE o.id=?`;
 
-function state(row, now) {
-  if (row.signature !== null) return "paid";
-  if (row.consumed_at !== null)
-    return now < row.settle_by ? "pending" : "reconcile";
-  return now < row.sign_by ? "open" : "expired";
-}
-
-function statusOf(row, now) {
-  return Object.freeze({
-    id: row.id,
-    asset: row.asset,
-    state: state(row, now),
-    firstSlot: row.first_slot,
-    lastSlot: row.last_slot,
-    signBy: row.sign_by,
-    settleBy: row.settle_by,
-    ...(row.signature !== null && {
-      signature: row.signature,
-      slot: row.slot,
-      fee: row.fee,
-      creditedAt: row.credited_at,
-    }),
-  });
-}
-
-function terms(input) {
-  const asset = Object.getOwnPropertyDescriptor(input ?? {}, "asset")?.value;
-  check(asset === "SOL" || asset === "USDC", "Expected SOL or USDC.");
-  const valueKey = asset === "SOL" ? "lamports" : "amount";
-  const keys = [
-    "id",
-    "asset",
-    "sender",
-    "recipient",
-    valueKey,
-    "maxFeeLamports",
-  ];
-  const limited = Object.hasOwn(input, "slotWindow");
-  const {
-    id,
-    sender,
-    recipient,
-    [valueKey]: value,
-    maxFeeLamports,
-    slotWindow,
-  } = fields(input, limited ? [...keys, "slotWindow"] : keys);
-  orderId(id);
-  check(wallet(sender) !== wallet(recipient));
-  units(value);
-  units(maxFeeLamports);
-  const slots = limited ? fields(slotWindow, ["firstSlot", "lastSlot"]) : null;
-  if (slots)
-    check(
-      Number.isSafeInteger(slots.firstSlot) &&
-        Number.isSafeInteger(slots.lastSlot) &&
-        slots.firstSlot > 0 &&
-        slots.lastSlot >= slots.firstSlot &&
-        slots.lastSlot - slots.firstSlot < windowSlots,
-      "Invalid payment slot window.",
-    );
-  return { id, asset, sender, recipient, value, maxFeeLamports, slots };
-}
-
 export function openPaymentOrderStore(options) {
   const { file, identity, create: fresh } = databasePath(options);
   const db = new DatabaseSync(file);
@@ -309,213 +225,65 @@ export function openPaymentOrderStore(options) {
     throw error;
   }
 
-  function status(id) {
+  function status(id, expected) {
     orderId(id);
+    const required = expected === undefined ? null : terms(expected);
     return transaction(false, (now) => {
       const row = db.prepare(lookup).get(id);
       if (!row) return undefined;
-      return statusOf(row, now);
+      return statusOf(row, now, required);
     });
   }
 
   async function create(input) {
-    const { id, asset, sender, recipient, value, maxFeeLamports, slots } =
-      terms(input);
-    check(!status(id), "Payment order already exists.");
-    if ((await mainnetSettlementRpc("getGenesisHash", [])) !== mainnetGenesis)
-      throw Error("Unexpected Solana network.");
-    const issued = Date.now();
-    const block = await mainnetBlockhash();
-    const context = block?.context?.slot;
-    check(
-      Number.isSafeInteger(context) &&
-        context > 0 &&
-        Number.isSafeInteger(context + windowSlots),
-      "Invalid mainnet blockhash slot.",
-    );
-    const firstSlot = Math.max(context + 1, slots?.firstSlot ?? context + 1);
-    const lastSlot = Math.min(
-      context + windowSlots,
-      slots?.lastSlot ?? context + windowSlots,
-    );
-    check(
-      firstSlot <= lastSlot,
-      "Payment slot window does not overlap the current blockhash.",
-    );
-    const recentBlockhash = block?.value?.blockhash;
-    const amounts = asset === "SOL" ? { lamports: value } : { amount: value };
-    const transfer = { sender, recipient, ...amounts };
-    const message =
-      asset === "SOL"
-        ? createTransferMessage({ ...transfer, recentBlockhash, format: "v0" })
-        : createMainnetUsdcPayment({ ...transfer, recentBlockhash });
-    const challenge = randomBytes(32).toString("hex");
-    const signBy = issued + signLifetime;
-    const settleBy = issued + settleLifetime;
+    const validated = terms(input);
+    check(!status(validated.id), "Payment order already exists.");
+    const { order, issued, values } = await prepareOrder(validated);
     transaction(true, (now) => {
-      check(
-        now >= issued && now < signBy,
-        "Payment order expired during creation.",
-      );
+      checkCreated(issued, order.signBy, now);
       db.prepare("INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
-        id,
-        asset,
-        sender,
-        recipient,
-        value,
-        maxFeeLamports,
-        message,
-        digest(challenge),
-        firstSlot,
-        lastSlot,
-        issued,
-        signBy,
-        settleBy,
+        ...values,
       );
     });
-    return Object.freeze({
-      id,
-      asset,
-      payment: Object.freeze({ ...transfer, message, challenge }),
-      maxFeeLamports,
-      firstSlot,
-      lastSlot,
-      signBy,
-      settleBy,
-    });
+    return order;
   }
 
   function consume(input) {
-    const { id, challenge, expiresAt } = fields(input, [
-      "id",
-      "challenge",
-      "expiresAt",
-    ]);
-    orderId(id);
-    const hash = digest(challenge);
-    check(Number.isSafeInteger(expiresAt), "Invalid review deadline.");
+    const { id, hash, expiresAt } = reservation(input);
     const deadline = transaction(true, (now) => {
       const row = db.prepare(lookup).get(id);
-      if (
-        !row ||
-        row.digest !== hash ||
-        now < row.issued_at ||
-        state(row, now) !== "open" ||
-        expiresAt <= now ||
-        expiresAt > now + 90_000
-      )
-        return 0;
-      db.prepare("INSERT INTO consumed VALUES (?,?,?)").run(id, now, expiresAt);
-      return Math.min(row.sign_by, expiresAt);
+      const until = signingDeadline(row, hash, expiresAt, now);
+      if (until)
+        db.prepare("INSERT INTO consumed VALUES (?,?,?)").run(
+          id,
+          now,
+          expiresAt,
+        );
+      return until;
     });
-    // If the commit outlives the review, burn the challenge and refuse signing.
     return deadline !== 0 && Date.now() < deadline;
   }
 
   function consumed(id, now) {
-    const row = db.prepare(lookup).get(id);
-    check(
-      row &&
-        row.consumed_at !== null &&
-        row.consumed_at >= row.issued_at &&
-        row.consumed_at < row.sign_by &&
-        now >= row.consumed_at,
-      "No pending payment for this order.",
-    );
-    return row;
+    return checkConsumed(db.prepare(lookup).get(id), now, false);
   }
 
   function pending(id, now) {
-    const row = consumed(id, now);
-    check(state(row, now) === "pending", "No pending payment for this order.");
-    return row;
+    return checkConsumed(db.prepare(lookup).get(id), now, true);
   }
 
   async function verifyEvidence(input, read) {
-    const { id, review, signature } = fields(input, [
-      "id",
-      "review",
-      "signature",
-    ]);
-    orderId(id);
-    const row = transaction(false, (now) => read(id, now));
-    // Only the digest is stored. Authenticate the disclosed challenge before
-    // passing it to the pinned verifier. All other terms come from SQLite.
-    const saved = structuredClone(review);
-    const challenge = saved?.challenge;
-    check(
-      digest(challenge) === row.digest,
-      "Payment challenge does not match this order.",
-    );
-    // Match the deadline consumed by the wallet callback to the very same
-    // receipt authenticated below. Use the wallet's 15 s clock allowance.
-    const receipt = saved?.capsule?.evidence?.receipt;
-    check(
-      Number.isSafeInteger(receipt?.issuedAt) &&
-        receipt.issuedAt >= row.issued_at - 15_000 &&
-        receipt.issuedAt <= row.consumed_at + 15_000 &&
-        receipt.expiresAt === row.review_expires,
-      "Payment review does not match the consumed signing window.",
-    );
-    const sol = row.asset === "SOL";
-    const verify = sol ? verifyMainnetPayment : verifyMainnetUsdcPayment;
-    const payment = await verify({
-      review: saved,
-      expectedSignature: signature,
-      expectedMessage: row.message,
-      expectedChallenge: challenge,
-      sender: row.sender,
-      recipient: row.recipient,
-      maxFeeLamports: row.max_fee,
-      ...(sol ? { lamports: row.units } : { amount: row.units }),
-    });
-    check(
-      payment.signature === signature &&
-        payment.network === "mainnet-beta" &&
-        payment.hardwareVerified === true &&
-        payment.sender === row.sender &&
-        payment.recipient === row.recipient &&
-        Number.isSafeInteger(payment.fee) &&
-        payment.fee > 0 &&
-        BigInt(payment.fee) <= units(row.max_fee) &&
-        Number.isSafeInteger(payment.slot) &&
-        payment.slot >= row.first_slot &&
-        payment.slot <= row.last_slot &&
-        (sol
-          ? payment.kind === "sol-transfer" && payment.lamports === row.units
-          : payment.kind === "spl-transfer" &&
-            payment.amount === row.units &&
-            payment.mint === usdcMint &&
-            payment.decimals === 6),
-      "Finalized payment does not match the merchant order.",
-    );
-    return { row, payment };
+    const evidence = snapshotEvidence(input);
+    const row = transaction(false, (now) => read(evidence.id, now));
+    return { row, payment: await verifyOrderPayment(row, evidence) };
   }
 
-  // Only the append of a matching credit may change these facts during RPC.
   function recheck(row, payment, latest) {
-    const credit = ["signature", "slot", "fee", "credited_at"];
-    check(
-      Object.keys(row).every((key) => {
-        if (row.signature === null && credit.includes(key)) return true;
-        if (key === "message")
-          return Buffer.from(row.message).equals(latest.message);
-        return latest[key] === row[key];
-      }),
-      "Payment terms changed during verification.",
-    );
     const existing = db
       .prepare("SELECT id FROM credits WHERE signature=?")
       .get(payment.signature);
-    check(
-      latest.signature === null
-        ? !existing
-        : existing?.id === row.id &&
-            latest.signature === payment.signature &&
-            latest.slot === payment.slot &&
-            latest.fee === payment.fee,
-      "Finalized payment conflicts with a recorded credit.",
-    );
+
+    checkSnapshot(row, payment, latest, existing);
   }
 
   async function verifyAndClaim(input) {

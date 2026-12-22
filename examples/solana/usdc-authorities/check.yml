@@ -1,0 +1,32 @@
+# Copy to .github/workflows/ after reviewing the Action and mainnet lock.
+name: Check USDC checkout dependencies
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  usdc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.watch.outputs.passed }}
+      issues: ${{ steps.watch.outputs.issues }}
+      slot: ${{ steps.watch.outputs.slot }}
+      changed-fields: ${{ steps.watch.outputs.changed-fields }}
+      deployment-changed: ${{ steps.watch.outputs.deployment-changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check the USDC mint and classic SPL Token executable
+        id: watch
+        uses: qavvi/solana-readiness-action/authorities@47ff0806d7f81f5e7d8308d3c0c35d07f0fc352f
+        with:
+          lock: examples/solana/usdc-authorities/mainnet.lock.json
+          # Keep the approved digest independent of the candidate lock.
+          sha256: 'a3fe93c131eca615fdd47e3bec278b578eee9027c51426f79684508eb704373f'
+          network: mainnet
+          live: 'true'
+          min-slot: '484780017'

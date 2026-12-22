@@ -109,7 +109,14 @@ export interface PaymentOrderStore {
   }) => boolean;
 
   /** Read local state without rechecking RPC. Never infer non-payment from a pending order. */
-  readonly status: (id: string) => PaymentOrderStatus | undefined;
+  readonly status: {
+    (id: string): PaymentOrderStatus | undefined;
+    /** Throws if any expected terms differ or the stored window lies outside the supplied limits. */
+    (
+      id: string,
+      expected: SolOrderTerms | UsdcOrderTerms,
+    ): (PaymentOrderStatus & { readonly termsMatched: true }) | undefined;
+  };
 
   /** Verify a private review and finalized RPC record, then durably mark this order paid once. */
   readonly verifyAndClaim: (

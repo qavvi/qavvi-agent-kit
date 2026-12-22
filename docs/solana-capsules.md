@@ -4,6 +4,14 @@ Qavvi Capsules encrypt Solana transactions for review before a wallet signs. You
 
 This source branch adds offline Vector verification (see `docs/vector.md` in the checkout) for v1 envelopes, signature checks and fixed-input Raydium swap policies. Use the branch build to try it. The published 0.30.1 package predates this feature.
 
+## Merchant integration in the source preview
+
+To accept SOL or native USDC, build the source candidate with `npm ci --ignore-scripts` and `npm run capsules:pack` in the Agent Kit checkout. Install its generated `qavvi-capsules-*.tgz` in your application. npm 0.30.1 predates the merchant stores.
+
+- Use [SQLite](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/order-store.md) on one durable host or [PostgreSQL](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/postgres-store.md) across application instances.
+- Mount the [payment handlers](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/solana/merchant) behind your session and order lookups.
+- [Recover USDC](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/usdc-recovery.md) from an encrypted archive and check the original order before crediting it.
+
 ## Install
 
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile. Use Node.js 24.22.1 or later on macOS or Linux for the live hardware check.
