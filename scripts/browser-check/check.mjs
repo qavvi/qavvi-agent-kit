@@ -1,6 +1,7 @@
 // Exercise a packed SDK as a consumer. Neither the SDK checkout nor the
 // optional browser tools participate in resolution of the app's imports.
 import assert from "node:assert/strict";
+import { checkCheckout } from "./checkout.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -222,4 +223,5 @@ await test("Packed SDK in offline Chromium", async (t) => {
       assert.equal(requests, 0);
     },
   );
+  await checkCheckout({ t, browser, bundle, installed });
 });

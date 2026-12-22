@@ -22,6 +22,12 @@ Expect one matched slot, 484765545. This fixture demonstrates the format. For de
 
 ## Check an archive
 
+With the source candidate installed, use the standalone command. Set `REVIEWED_PIN` from a separately trusted configuration.
+
+```sh
+npx --no-install qavvi-replay-authorities baseline.lock.json --sha256 "$REVIEWED_PIN" --dir history
+```
+
 Use a dedicated, stable directory of raw JSON snapshots previously saved by `qavvi-authorities scan --save` or `qavvi-authorities check --live --save`. Keep the lock and report outside it. Run against a copy if a collector is still writing files.
 
 ```sh

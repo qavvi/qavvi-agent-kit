@@ -26,7 +26,7 @@ import {
 
 const format = "qavvi.authority-replay.v1";
 const limits = { files: 128, bytes: 64 * 1024 * 1024, changesPerSlot: 8 };
-const help = `node scripts/authority-replay/index.mjs LOCK --sha256 HEX --dir HISTORY [--devnet]
+const help = `qavvi-replay-authorities LOCK --sha256 HEX --dir HISTORY [--devnet]
 Compare saved public account snapshots against a separately pinned lock.
 Exit 0 all matched, 2 invalid inputs, 3 changed or incomplete authorities.
 Offline only. This does not verify network consensus.`;

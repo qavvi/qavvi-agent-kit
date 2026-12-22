@@ -37,22 +37,57 @@ Supply the canonical HTTPS origin from server configuration, such as `https://sh
 
 Both lookups can run more than once per request. Keep them read-only. The handler rechecks the session, customer and payment terms after asynchronous operations. If a session expires while the ledger commits a reservation or credit, the handler withholds the response but the commit can still stand. Sign in again and check `status` before taking any further action.
 
-## Call from the same origin
+## Connect a browser
+
+Copy [client.mjs](client.mjs) into your browser application. Its SDK imports use the Agent Kit package name for repository tests. Replace the prefix `qavvi-agent-kit/solana/` with `@qavvi/capsules/` when using the standalone archive. Install `bs58@6.0.0` alongside that SDK. Keep the ledger, database credentials and handler on your server.
+
+Take the expected fields from the order the customer reviewed before creating the payment. Never copy them out of a payment API response. For USDC use the owner addresses and integer millionths. For SOL use `asset: "SOL"` and `lamports` instead of `amount`. Both use `maxFeeLamports` for the SOL network fee.
 
 ```js
-export function paymentApi(id, csrf) {
-  return async function post(action, fields = {}) {
-    const response = await fetch("/payments/" + action, {
-      method: "POST",
-      credentials: "same-origin",
-      redirect: "error",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      body: JSON.stringify({ ...fields, id }),
-    });
-    return { code: response.status, data: await response.json() };
+import { createMerchantClient } from "./client.mjs";
+
+export function startCheckout(order, session, ui) {
+  const revision = ui.currentRevision();
+  const expected = {
+    id: order.id,
+    asset: "USDC",
+    sender: order.payer,
+    recipient: order.recipient,
+    amount: order.rawUsdc,
+    maxFeeLamports: order.maxFeeLamports,
   };
+  return createMerchantClient({
+    expected,
+    csrf: session.csrf,
+    isCurrent: () => ui.currentRevision() === revision,
+  });
+}
+
+export async function approvePayment(client, wallet, account, connection, ui) {
+  return client.sign({
+    wallet,
+    account,
+    connection,
+    preflight: {
+      rpc: ui.walletRpc,
+      allowDisclosure: ui.askBeforeSimulation,
+    },
+    confirm: ui.confirmTransfer,
+  });
 }
 ```
+
+Use an HTTPS origin. Increment the revision on logout, account or wallet selection changes, CSRF rotation and order edits, even when a user switches back. Keep `isCurrent` synchronous. Use the exact connected Wallet Standard account. Provide a trusted read-only Solana connection for blockhash validity and, for USDC, token account information. Supply a trusted RPC callback that returns the parsed JSON-RPC result. Ask permission to share the transaction for preflight. Show the verified transfer and quoted fee before requesting a signature.
+
+Call `approvePayment` once in response to a user action. The client requests a hardware review, checks the returned terms and consumes one signing attempt. It returns `signedTransaction`, `review` and `signature`. It never broadcasts. Keep the result private. Save [encrypted recovery evidence](../../../docs/usdc-recovery.md) before a separate submission and stop if saving fails. Verify the current session, order and blockhash again before submitting.
+
+## Confirm or recover a payment
+
+After submission, call `await client.claim(askBeforeSharing)` with an explicit consent prompt. The merchant receives the private review and transaction signature, enough to reconstruct signed bytes. Require an affirmative decision every time. A claim checks settlement and records credit. Use `await client.reconcile(askBeforeSharing)` to check the same evidence without issuing credit. Both calls require the original client with the signed evidence still in memory.
+
+If a request times out, the session changes, or the RPC cannot report finalization, **do not sign or send again**. Restore the original order and authenticated session. Create a fresh client with the same expected terms and call `await client.status()`. For a paid order, call `await client.receipt(savedSignature)` with the transaction ID you already saved. For an unresolved order, compare the original evidence with the finalized record before fulfillment. A pending order or expired reservation is insufficient evidence of either payment or failure.
+
+## HTTP contract
 
 Every request includes only `id` plus the fields listed below. The server resolves the amount, recipient, asset and fee limit.
 
@@ -65,21 +100,8 @@ Every request includes only `id` plus the fields listed below. The server resolv
 | `reconcile` | `review`, `signature` | Read-only historical match, even after the local deadline. Never authorizes credit |
 | `receipt` | None | Paid order ID, asset, public signature, Explorer link, slot, fee and credit time |
 
-Decode `payment.message` with `Uint8Array.from(atob(payment.message), c => c.charCodeAt(0))` before calling the [SOL guard](../../../docs/mainnet-payments.md) or [USDC guard](../../../docs/usdc-guard.md). Pass the guard’s deadline unchanged to the signing callback.
-
-```js
-const post = paymentApi(orderId, sessionCsrf);
-async function consume(challenge, expiresAt) {
-  const { code, data } = await post("consume", { challenge, expiresAt });
-  return code === 200 && data.consumed === true;
-}
-```
-
-After your wallet flow returns a public transaction ID, send that ID as `signature` alongside the original private review to `claim`. A `202` response means finalization is still unconfirmed. After any timeout or `409`, check `status` before taking action. Never retry signing or submitting automatically. The receipt is a merchant record. The Explorer link shows the public Solana transaction. [Reconciliation](../../../docs/order-store.md#check-late-evidence-without-issuing-a-credit) checks the hardware review and matching RPC record without creating a credit.
-
-
 ## Reproduce the integration tests
 
-After `npm ci --ignore-scripts` in the repository, point `NODE_PATH` at a separate directory containing `litesvm@1.6.4` and `@solana/kit@8.7.0`. Run `node --test tests/merchant-rehearsal.test.mjs` and check that both tests ran. Without the optional dependencies Node reports skips.
+After `npm ci --ignore-scripts` in the repository, point `NODE_PATH` at a separate directory containing `litesvm@1.6.4` and `@solana/kit@8.7.0`. Run `node --test tests/merchant-rehearsal.test.mjs` and check that all three tests ran. Without the optional dependencies Node reports skips.
 
-Each test uses an ephemeral wallet, real Ed25519 signatures, the local Solana VM and a temporary SQLite file. The test substitutes local hardware evidence and RPC responses. It checks recipient balances, rejected claims, ledger restarts and receipts. No funds move on Solana. Run the [contention benchmark](../../../scripts/order-contention) to exercise concurrent processes and the [Chromium check](../../../scripts/browser-check) to test the packaged browser imports.
+The SOL and USDC cases use ephemeral wallets, real Ed25519 signatures, the local Solana VM and a temporary SQLite file. The late response case must stop before signing. The test substitutes local hardware evidence and RPC responses. It checks recipient balances, rejected claims, ledger restarts and receipts. No funds move on Solana. Run the [contention benchmark](../../../scripts/order-contention) to exercise concurrent processes and the [Chromium check](../../../scripts/browser-check) to test the packaged browser imports.

@@ -56,6 +56,9 @@ jobs:
           node_modules/.bin/qavvi-authorities lock "$mint" --record "$accounts/qavvi.json" --out mint.lock.json
           pin=$(sha256sum mint.lock.json | cut -d ' ' -f1)
           node_modules/.bin/qavvi-authorities check mint.lock.json --sha256 "$pin" --record "$accounts/qavvi.json"
+          mkdir history
+          cp "$accounts/qavvi.json" history/mint.json
+          node_modules/.bin/qavvi-replay-authorities mint.lock.json --sha256 "$pin" --dir history
           node --input-type=module -e 'import {createTdxVerifier} from "@qavvi/capsules/tdx/verify"'
           node -e 'require("node:assert").ok(!Object.keys(require("./package-lock.json").packages).some(p => p.endsWith("/elliptic")))'
           npm install --ignore-scripts --no-audit --no-fund litesvm@1.6.4 @solana/kit@8.7.0

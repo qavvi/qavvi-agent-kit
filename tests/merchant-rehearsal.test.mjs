@@ -1,15 +1,20 @@
-// End-to-end merchant HTTP boundary. Private temporary ledger, local reviewer,
-// synthetic hardware evidence and RPC, real wallet signatures and VM execution.
+// Browser client in Node with in-process Web Requests, a temporary SQLite ledger,
+// simulated hardware evidence and RPC, real wallet signatures and VM execution.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
-import { associatedTokenAddress, createSolanaWorker } from "qavvi-agent-kit/solana";
+import {
+  associatedTokenAddress,
+  createSolanaWorker,
+  createTransferMessage,
+} from "qavvi-agent-kit/solana";
 import { createMerchantHandler } from "../examples/solana/merchant/handler.mjs";
 import { mainnetGenesis } from "../src/capsules/devnet-rpc.js";
 import { TOKEN_PROGRAM_ID } from "../src/capsules/token.js";
@@ -43,13 +48,15 @@ const hooks = registerHooks({
     return next(id, context);
   },
 });
-const { reviewMainnetPayment } = await import("qavvi-agent-kit/solana/payment");
-const { reviewMainnetUsdcPayment, usdcMint } = await import("qavvi-agent-kit/solana/usdc");
+const { createMerchantClient } = await import("../examples/solana/merchant/client.mjs");
+const { createMainnetUsdcPayment, usdcMint } = await import("qavvi-agent-kit/solana/usdc");
 const { openPaymentOrderStore } = await import("qavvi-agent-kit/solana/order-store");
 hooks.deregister();
 
 const units = 1_000_000n;
 const fee = 5000;
+const origin = "https://shop.example";
+const orderId = "view-1";
 const system = "11111111111111111111111111111111";
 const base64 = (bytes) => Buffer.from(bytes).toString("base64");
 
@@ -108,41 +115,39 @@ function snapshot(vm, keys, atas) {
 
 function merchant(path, order, create = true) {
   const store = openPaymentOrderStore({ path, create });
-  const origin = "https://shop.example";
+  const cookie = "session=" + randomBytes(32).toString("hex");
   const session = {
     subject: "customer",
     csrf: randomBytes(32).toString("hex"),
-    expiresAt: Date.now() + 60_000,
+    expiresAt: Date.now() + 600_000,
   };
   const handle = createMerchantHandler({
     store,
     origin,
-    sessionFor: (cookie) => (cookie === "session=shop" ? session : null),
+    sessionFor: (value) => (value === cookie ? session : null),
     orderFor: ({ id, subject }) =>
-      id === "view-1" && subject === session.subject ? { id, subject, ...order } : null,
+      id === orderId && subject === session.subject ? { id, subject, ...order } : null,
   });
-  async function post(action, payload = {}, expected = 200) {
-    const response = await handle(
-      new Request(origin + "/payments/" + action, {
-        method: "POST",
-        headers: {
-          origin,
-          cookie: "session=shop",
-          "x-csrf-token": session.csrf,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ id: "view-1", ...payload }),
-      }),
-    );
-    assert.equal(response.status, expected, action);
-    return response.json();
+  function request(url, init) {
+    const headers = new Headers(init.headers);
+    // The browser supplies these two headers. The client must set its own CSRF token.
+    assert(!headers.has("cookie") && !headers.has("origin"));
+    headers.set("cookie", cookie);
+    headers.set("origin", origin);
+    return handle(new Request(url, { ...init, headers }));
   }
-  return { post, close: store.close };
+  return { request, csrf: session.csrf, close: store.close };
 }
 
-for (const asset of ["SOL", "USDC"]) {
+for (const [asset, late] of [
+  ["SOL", false],
+  ["USDC", false],
+  ["SOL", true],
+]) {
   test(
-    "Merchant " + asset + " checkout from local approval to VM settlement and replay",
+    late
+      ? "Merchant client stops before wallet signing on a late reservation acknowledgement"
+      : "Merchant " + asset + " client from local approval to VM settlement and replay",
     { skip },
     async (t) => {
       const { LiteSVM, FailedTransactionMetadata } = load("litesvm");
@@ -159,19 +164,70 @@ for (const asset of ["SOL", "USDC"]) {
         return tx;
       };
 
-      // Mainnet genesis selects the SDK's review profile only. This stub
-      // handles all reads and never sends a request to the public endpoint.
-      let signature,
+      // Reject even attempted network use, including errors swallowed by the
+      // caller. All signed execution must happen inside the VM below.
+      let unexpected = 0;
+      function forbidden() {
+        unexpected++;
+        throw Error("Unexpected network request or transaction submission");
+      }
+      t.mock.method(Socket.prototype, "connect", forbidden);
+      const location = Object.getOwnPropertyDescriptor(globalThis, "location");
+      Object.defineProperty(globalThis, "location", { configurable: true, value: { origin } });
+      t.after(() => {
+        if (location) Object.defineProperty(globalThis, "location", location);
+        else delete globalThis.location;
+        assert.equal(unexpected, 0);
+      });
+
+      // Mainnet genesis selects the SDK's review profile only. Forward local
+      // checkout requests to the handler and serve the RPC reads from the VM.
+      const requests = [];
+      let shop,
+        signature,
+        consumed,
+        sharing,
+        dropClaim = false,
         record = null;
-      t.mock.method(globalThis, "fetch", (endpoint, init) => {
-        assert.equal(endpoint, "https://api.mainnet.solana.com");
+      t.mock.method(globalThis, "fetch", async (endpoint, init) => {
+        const url = new URL(endpoint, origin);
+        if (url.origin === origin) {
+          const action = url.pathname.split("/").pop();
+          if (!["create", "consume", "status", "claim", "reconcile", "receipt"].includes(action))
+            forbidden();
+          assert.equal(url.href, origin + "/payments/" + action);
+          assert.equal(init.credentials, "same-origin");
+          assert.equal(init.redirect, "error");
+          const body = JSON.parse(init.body);
+          if (action === "claim" || action === "reconcile") {
+            if (sharing !== action) forbidden();
+            sharing = undefined;
+            assert.equal(body.signature, signature);
+          } else if (action !== "consume") {
+            assert.deepEqual(body, { id: orderId });
+          }
+          const response = await shop.request(url, init);
+          requests.push([action, response.status]);
+          if (action === "consume" && response.ok) {
+            consumed = body;
+            // Advance only after a successful commit, before the browser sees it.
+            if (late) t.mock.method(Date, "now", () => body.expiresAt);
+          }
+          if (action === "claim" && response.ok && dropClaim) {
+            dropClaim = false;
+            await response.body.cancel();
+            throw Error("Lost response after commit");
+          }
+          return response;
+        }
+        if (url.href !== "https://api.mainnet.solana.com/") forbidden();
         const { jsonrpc, id, method, params } = JSON.parse(init.body);
         let result;
         if (method === "getGenesisHash") result = mainnetGenesis;
         else if (method === "getLatestBlockhash")
           result = bank({ blockhash: vm.latestBlockhash() });
         else {
-          assert.equal(method, "getTransaction");
+          if (method !== "getTransaction") forbidden();
           assert.deepEqual(params, [
             signature,
             { commitment: "finalized", encoding: "base64", maxSupportedTransactionVersion: 0 },
@@ -206,37 +262,55 @@ for (const asset of ["SOL", "USDC"]) {
       };
       const atas = fund(vm, order);
       const dir = mkdtempSync(join(realpathSync(tmpdir()), "merchant-vm-"));
-      let shop;
       t.after(() => {
         shop?.close();
         rmSync(dir, { recursive: true, force: true });
       });
       const path = join(dir, "orders.sqlite");
       shop = merchant(path, order);
-      const { post } = shop;
-      const { payment, maxFeeLamports, firstSlot } = await post("create", {}, 201);
-      const message = new Uint8Array(Buffer.from(payment.message, "base64"));
-      const review = asset === "SOL" ? reviewMainnetPayment : reviewMainnetUsdcPayment;
-      const guard = await review({ ...payment, message });
+      const checkout = (current) =>
+        createMerchantClient({
+          expected: { id: orderId, ...order },
+          csrf: current.csrf,
+          isCurrent: () => current === shop,
+        });
+      const client = checkout(shop);
+      // Construct the expected wire independently of the merchant's response.
+      const terms = { sender, recipient, recentBlockhash: vm.latestBlockhash() };
+      const message =
+        asset === "SOL"
+          ? createTransferMessage({ ...terms, lamports: String(units), format: "v0" })
+          : createMainnetUsdcPayment({ ...terms, amount: String(units) });
       const unsigned = Buffer.concat([Buffer.of(1), Buffer.alloc(64), message]);
       const chains = ["solana:mainnet"];
       const feature = "solana:signTransaction";
       const account = { address: sender, publicKey, chains, features: [feature] };
+      const expectedRequests = [
+        ["create", 201],
+        ["consume", 200],
+        ["status", 200],
+      ];
+      const stopped = { code: "CHECK_STATUS" };
       let simulations = 0,
-        consumed = false,
         signed = false;
-      const wire = await guard.sign({
+      const options = {
         account,
         wallet: {
           version: "1.0.0",
           accounts: [account],
           chains,
           features: {
+            "solana:signAndSendTransaction": {
+              version: "1.0.0",
+              signAndSendTransaction: forbidden,
+            },
             [feature]: {
               version: "1.0.0",
               supportedTransactionVersions: [0],
               signTransaction({ transaction, account: selected, chain }) {
-                assert.ok(consumed && !signed && simulations === 2);
+                if (late || signed) forbidden();
+                assert.ok(consumed && simulations === 2);
+                assert.deepEqual(requests, expectedRequests);
                 assert.ok(
                   selected === account && chain === chains[0] && unsigned.equals(transaction),
                 );
@@ -249,6 +323,8 @@ for (const asset of ["SOL", "USDC"]) {
           },
         },
         connection: {
+          sendTransaction: forbidden,
+          sendRawTransaction: forbidden,
           getGenesisHash: () => mainnetGenesis,
           isBlockhashValid: valid,
           getMultipleAccountsInfoAndContext(keys, commitment) {
@@ -262,7 +338,6 @@ for (const asset of ["SOL", "USDC"]) {
           },
         },
         preflight: {
-          maxFeeLamports,
           allowDisclosure: (proof, details) => proof.hardwareVerified && details.simulate,
           rpc(method, [first]) {
             if (method === "getGenesisHash") return mainnetGenesis;
@@ -271,7 +346,7 @@ for (const asset of ["SOL", "USDC"]) {
               assert.ok(first === base64(message));
               return bank(fee);
             }
-            assert.equal(method, "simulateTransaction");
+            if (method !== "simulateTransaction") forbidden();
             assert.ok(first === base64(unsigned));
             // Only unsigned previews disable signature checks.
             let preview;
@@ -299,16 +374,27 @@ for (const asset of ["SOL", "USDC"]) {
             transfer.recentBlockhash === vm.latestBlockhash()
           );
         },
-        async consume(challenge, expiresAt) {
-          assert.equal(challenge, payment.challenge);
-          const result = await post("consume", { challenge, expiresAt });
-          consumed = result.consumed;
-          return consumed;
-        },
-      });
+      };
+      if (late) {
+        await assert.rejects(client.sign(options), stopped);
+        assert.ok(consumed && !signed);
+        assert.equal((await client.status()).state, "pending");
+        const count = requests.length;
+        await assert.rejects(client.sign(options), stopped);
+        assert.equal(requests.length, count);
+        return;
+      }
+      const signedPayment = await client.sign(options);
       secret.fill(0);
+      const { signedTransaction: wire, review } = signedPayment;
+      assert.deepEqual(requests, expectedRequests);
+      assert.equal(review.challenge, consumed.challenge);
+      assert.equal(review.capsule.evidence.receipt.expiresAt, consumed.expiresAt);
       assert.ok(signed && Buffer.from(wire.subarray(65)).equals(message));
-      assert.equal((await post("status")).state, "pending");
+      await assert.rejects(client.sign(options), stopped);
+      assert.equal(requests.length, 3);
+      const { state, firstSlot } = await client.status();
+      assert.equal(state, "pending");
 
       vm.warpToSlot(2n);
       assert.equal(slot(), firstSlot);
@@ -336,8 +422,28 @@ for (const asset of ["SOL", "USDC"]) {
       }
 
       signature = bs58.encode(executed.signature());
-      const evidence = { review: guard.review, signature };
-      assert.equal((await post("claim", evidence, 202)).error, "not_finalized");
+      assert.equal(signature, signedPayment.signature);
+      const allowSharing = async (details) => {
+        assert.equal(details.id, orderId);
+        assert.equal(details.asset, asset);
+        assert.equal(details.recipient, recipient);
+        assert.equal(details[valueKey], String(units));
+        sharing = details.action;
+        return true;
+      };
+      const count = requests.length;
+      await assert.rejects(
+        client.claim(async () => false),
+        stopped,
+      );
+      await assert.rejects(
+        client.reconcile(async () => false),
+        stopped,
+      );
+      assert.equal(requests.length, count);
+      await assert.rejects(client.claim(allowSharing), { code: "QAVVI_NOT_FINALIZED" });
+      assert.deepEqual(requests.at(-1), ["claim", 202]);
+      await assert.rejects(client.receipt(signature), stopped);
       const correct = {
         slot: slot(),
         version,
@@ -356,27 +462,59 @@ for (const asset of ["SOL", "USDC"]) {
       record = structuredClone(correct);
       if (asset === "SOL") record.meta.postBalances[1]--;
       else record.meta.postTokenBalances[1].uiTokenAmount.amount = "1";
-      assert.equal((await post("claim", evidence, 409)).error, "check_status");
-      assert.equal((await post("status")).state, "pending");
+      await assert.rejects(client.claim(allowSharing), stopped);
+      assert.deepEqual(requests.at(-1), ["claim", 409]);
+      assert.equal((await client.status()).state, "pending");
       record = correct;
       // A valid execution record alone must never authorize a credit.
       const { verifyHardware } = local.trust;
       local.trust.verifyHardware = () => false;
-      assert.equal((await post("claim", evidence, 409)).error, "check_status");
+      await assert.rejects(client.claim(allowSharing), stopped);
+      assert.deepEqual(requests.at(-1), ["claim", 409]);
       local.trust.verifyHardware = verifyHardware;
-      const matched = await post("reconcile", evidence);
+      const matched = await client.reconcile(allowSharing);
       assert.ok(matched.matched && matched.authorizesCredit === false);
-      assert.equal((await post("status")).state, "pending");
-      const paid = await post("claim", evidence);
+      assert.equal((await client.status()).state, "pending");
+      let acknowledged;
+      if (asset === "USDC") {
+        // A lost success response must not trigger another claim or signature.
+        dropClaim = true;
+        const count = requests.length;
+        await assert.rejects(client.claim(allowSharing), stopped);
+        assert.deepEqual(requests.slice(count), [["claim", 200]]);
+        assert.equal(dropClaim, false);
+      } else {
+        acknowledged = await client.claim(allowSharing);
+      }
+      assert.equal((await client.status()).state, "paid");
+      const paid = await client.receipt(signature);
+      if (acknowledged) assert.deepEqual(paid, acknowledged);
       assert.equal(paid.state, "paid");
       assert.equal(paid.asset, asset);
       assert.equal(paid.signature, signature);
       assert.equal(paid.slot, slot());
       assert.equal(paid.fee, actualFee);
+      await assert.rejects(client.claim(allowSharing), stopped);
+      assert.deepEqual(requests.at(-1), ["claim", 409]);
       shop.close();
       shop = merchant(path, order, false);
-      assert.equal((await shop.post("claim", evidence, 409)).error, "check_status");
-      assert.deepEqual(await shop.post("receipt"), paid);
+      await assert.rejects(client.status(), stopped);
+      const fresh = checkout(shop);
+      assert.equal((await fresh.status()).state, "paid");
+      // Replay the original evidence directly at the restarted handler. A new
+      // browser client has no claim evidence, even after reading a receipt.
+      const replay = await shop.request(origin + "/payments/claim", {
+        method: "POST",
+        headers: { "x-csrf-token": shop.csrf, "content-type": "application/json" },
+        body: JSON.stringify({ id: orderId, review, signature }),
+      });
+      assert.equal(replay.status, 409);
+      assert.deepEqual(await replay.json(), { error: "check_status" });
+      await assert.rejects(fresh.receipt(bs58.encode(randomBytes(64))), stopped);
+      assert.deepEqual(await fresh.receipt(signature), paid);
+      const afterRecovery = requests.length;
+      await assert.rejects(fresh.claim(allowSharing), stopped);
+      assert.equal(requests.length, afterRecovery);
     },
   );
 }
