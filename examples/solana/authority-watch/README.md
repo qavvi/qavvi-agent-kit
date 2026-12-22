@@ -2,6 +2,8 @@
 
 A token can have its mint authority disabled while the program handling that token can still change. This example tracks the two layers together. It also watches USDC, a separate mint on the original SPL Token program.
 
+For a second observation before release, [compare two RPC providers](corroborate.md) against this same lock.
+
 The [reviewable lock](mainnet.lock.json) records these public accounts in order at finalized RPC slot **484,766,472**.
 
 | Position | Account | What the lock records |
