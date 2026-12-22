@@ -1,29 +1,10 @@
-<p align="center">
-  <a href="https://qavvi.xyz/developers"><img src="assets/qavvi-capsules.png" alt="Qavvi. Post-quantum infrastructure for Solana." width="1200" /></a>
-</p>
+[![Qavvi. Post-quantum infrastructure for Solana. Install @qavvi/capsules from npm.](assets/capsules-sdk.jpg)](https://qavvi.xyz/developers)
 
-<h1 align="center">Qavvi Agent Kit</h1>
-<p align="center"><strong>Post-quantum infrastructure for Solana</strong></p>
-<p align="center">Build a SOL checkout on mainnet with Qavvi Capsules.<br />Review payments inside sealed hardware and match each settled transfer to its order.</p>
+# Qavvi Capsules SDK
 
-<p align="center">
-  <a href="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml"><img src="https://github.com/qavvi/qavvi-agent-kit/actions/workflows/ci.yml/badge.svg" alt="Validate agent kit" /></a>
-  <a href="https://www.npmjs.com/package/@qavvi/capsules"><img src="https://img.shields.io/npm/v/@qavvi/capsules?style=flat-square&amp;labelColor=243321&amp;color=d9ff80" alt="@qavvi/capsules on npm" /></a>
-  <a href="docs/sealed-protocol.md"><img src="https://img.shields.io/badge/Encryption-ML--KEM--768_%2B_X25519-d9ff80?style=flat-square&amp;labelColor=243321" alt="Encryption key exchange with ML-KEM-768 and X25519" /></a>
-  <a href="docs/mainnet-payments.md"><img src="https://img.shields.io/badge/Review-ML--DSA--65-d9ff80?style=flat-square&amp;labelColor=243321" alt="Review signatures with ML-DSA-65" /></a>
-  <a href="docs/capsule-tdx.md"><img src="https://img.shields.io/badge/Hardware-Intel_TDX-d9ff80?style=flat-square&amp;labelColor=243321" alt="Intel TDX hardware attestation" /></a>
-</p>
+Add encrypted transaction reviews to your Solana app. A worker inside sealed hardware checks the recipient and amount, then signs the review with a post-quantum signature. The SDK blocks wallet approval if the transaction changes.
 
-<p align="center">
-  <a href="docs/solana-capsules.md">Capsules SDK</a> ·
-  <a href="docs/mainnet-payments.md">Payment guide</a> ·
-  <a href="https://github.com/qavvi/solana-readiness-action">Readiness Action</a> ·
-  <a href="docs/private-relay.md">Confidential AI</a> ·
-  <a href="docs/client-setup/README.md">Agent setup</a> ·
-  <a href="docs/README.md">All docs</a> ·
-  <a href="SECURITY.md">Security</a> ·
-  <a href="LICENSE">MIT License</a>
-</p>
+[Get started](#try-a-capsule) · [React guide](docs/react.md) · [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) · [All docs](docs/README.md)
 
 ## Try a Capsule
 
@@ -58,10 +39,10 @@ For server integrations, create a project in the [developer console](https://qav
 
 ## How a Capsule protects a SOL payment
 
-![The app encrypts the transfer locally, the Intel TDX worker reviews it, and the user approves it in their wallet.](assets/capsule-review.svg)
+![The app encrypts the transfer locally, the Intel TDX worker reviews it, and the user approves it in their wallet.](assets/capsule-flow.jpg)
 
-1. **Encrypt locally.** The SDK verifies the worker’s hardware report, software measurements and one-time encryption key. It then encrypts the unsigned transfer and your rules for that worker.
-2. **Review inside sealed hardware.** Intel TDX isolates the reviewer from the host operating system. The reviewer opens the Capsule, checks the recipient and amount, and signs the review with ML-DSA-65.
+1. **[Encrypt locally](docs/sealed-protocol.md).** The SDK verifies the worker’s hardware report, software measurements and one-time encryption key. It then encrypts the unsigned transfer and your rules for that worker.
+2. **[Review in sealed hardware](docs/capsule-tdx.md).** Intel TDX isolates the reviewer from the host operating system. The reviewer opens the Capsule, checks the recipient and amount, and signs the review with ML-DSA-65.
 3. **Sign in your wallet.** The SDK verifies the review against the exact transaction bytes. After you approve, your wallet signs the mainnet transfer with Ed25519.
 
 The mainnet checkout accepts one v0 System Program SOL transfer between ordinary wallets. It excludes tokens, swaps, extra instructions and address lookup tables. Fee checks and simulation expose transaction details to your RPC provider. Settlement is public.
@@ -80,7 +61,7 @@ Export a complete signed transaction as `signed.bin`. This offline check verifie
 npx --no-install qavvi-readiness signed.bin --min-free 256
 ```
 
-[Add the size check to CI](docs/readiness.md)
+[Add the size check to CI](docs/readiness.md#check-a-transaction-in-github-actions) · [See the latest CI runs](https://github.com/qavvi/qavvi-agent-kit/actions/workflows/solana-readiness.yml) · [Replay 36 transactions in JavaScript and Rust](tests/interop/solana-kit)
 
 ## Consensus research
 
