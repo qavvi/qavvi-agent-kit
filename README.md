@@ -41,6 +41,8 @@ F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
 
 [Solana Explorer](https://explorer.solana.com/address/F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump) · [Pump.fun](https://pump.fun/coin/F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump) · [Holder benefits](https://qavvi.xyz/network#product-roadmap)
 
+Qavvi plans to distribute the first SOL airdrop to eligible $QAVVI holders on **January 1, 2027**. The two airdrops share 40% of verified creator fees. See the [rewards dashboard](https://qavvi.xyz/dashboard#rewards) for eligibility updates and confirmed payouts.
+
 ## Add Capsules to a React app
 
 [Start with the React guide](docs/react.md) or [run the TypeScript example](examples/react). Check a sample payment in verified hardware without a wallet. The `usePaymentReview` hook keeps the signing step separate.
