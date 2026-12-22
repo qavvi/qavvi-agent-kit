@@ -1,0 +1,44 @@
+{
+  "format": "qavvi.authorities.v1",
+  "genesisHash": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "slot": 484766472,
+  "entries": [
+    {
+      "address": "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump",
+      "fields": {
+        "Extension MetadataPointer": "present",
+        "Extension TokenMetadata": "present",
+        "Freeze": null,
+        "Metadata address": "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump",
+        "Metadata pointer": null,
+        "Mint": null,
+        "Update metadata": null,
+        "decimals": "6",
+        "kind": "mint",
+        "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+      }
+    },
+    {
+      "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "fields": {
+        "Freeze": "7dGbd2QZcCKcTndnHcTL8q7SMVXAkp688NTQYwrRCrar",
+        "Mint": "BJE5MMbqXjVwjAF7oxwPYXnTXDyspzZyt4vwenNw5ruG",
+        "decimals": "6",
+        "kind": "mint",
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+      }
+    },
+    {
+      "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      "fields": {
+        "Upgrade": "AeLmXCbPaQHGWRLr2saFsEVfmMNuKnxRAbWCT9P5twgz",
+        "codeBytes": "1382016",
+        "codeSha256": "15a2e615a42e20f31714bbaaee43002ae6f1cda2e8d7118243117ab3c1342e2d",
+        "deployedSlot": "460497271",
+        "kind": "program",
+        "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+        "programData": "DoU57AYuPFu2QU514RktNPG22QhApEjnKxnBcu4BHDTY"
+      }
+    }
+  ]
+}

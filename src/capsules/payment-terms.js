@@ -4,7 +4,7 @@ import { mainnetGenesis } from "./devnet-rpc.js";
 import { reviewTransfer } from "./transfer.js";
 import { address, amount } from "./wire.js";
 
-function wallet(value) {
+export function wallet(value) {
   const bytes = bs58.decode(address(value));
   try {
     const point = ed25519.Point.fromBytes(bytes);

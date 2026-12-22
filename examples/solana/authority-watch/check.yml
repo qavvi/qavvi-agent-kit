@@ -1,0 +1,31 @@
+# Copy into .github/workflows/ only after reviewing the Action and baseline.
+name: Check Solana mainnet authorities
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.watch.outputs.passed }}
+      issues: ${{ steps.watch.outputs.issues }}
+      slot: ${{ steps.watch.outputs.slot }}
+      changed-fields: ${{ steps.watch.outputs.changed-fields }}
+      deployment-changed: ${{ steps.watch.outputs.deployment-changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Compare three accounts in one finalized RPC observation
+        id: watch
+        uses: qavvi/solana-readiness-action/authorities@95727050ade65ee1fb34258a5fac3102d30632c8
+        with:
+          lock: examples/solana/authority-watch/mainnet.lock.json
+          # Pin reviewed bytes independently. Never derive the digest in the job.
+          sha256: '5b401042f09ce5aae0e0772a766cd028f13b85ef5d84a8f2c2585eebcb0ae558'
+          network: mainnet
+          live: 'true'

@@ -4,6 +4,18 @@
 
 [Choose an integration](what-is-qavvi.md) · [Understand the architecture](architecture.md) · [Open the developer portal](https://qavvi.xyz/developers)
 
+## Check a deployment before release
+
+Use the [authority reader](authorities.md) and [lock file](authority-lock.md) from source to compare mint permissions, multisig signers and deployed program bytes with a trusted baseline. The read-only commands require no signing keys. npm 0.30.1 predates them.
+
+### Source preview
+
+Build the candidate from the repository with `npm ci --ignore-scripts` and `npm run capsules:pack`. Install the generated archive in your application. These features are separate from the npm 0.30.1 release.
+
+- [Require signed deployment approvals](authority-checks.md) and [integrate external signers](authority-approval.md).
+- [Try USDC in a local VM](usdc-rehearsal.md), [connect your wallet](usdc-guard.md), [verify settlement](usdc-settlement.md) and [recover a payment](usdc-recovery.md).
+- [Record and reconcile orders](order-store.md) for SOL and USDC.
+
 ## Install the Solana SDK
 
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your app. For a live hardware review, use Node.js 24.22.1 or later on macOS or Linux.

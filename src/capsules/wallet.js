@@ -1,5 +1,5 @@
 import bs58 from "bs58";
-import { signReviewedTransfer } from "./solana.js";
+import { inspectSolanaTransaction, signReviewedTransfer } from "./solana.js";
 import { amount, fields } from "./wire.js";
 
 const featureName = "solana:signTransaction";
@@ -47,6 +47,7 @@ function walletPreflight(settings, connection, message, selected) {
   unsigned[0] = 1;
   unsigned.set(bytes, 65);
   let minContextSlot = 0;
+  let disclosedReview;
   let approvedReview;
   function observe(slot) {
     check(
@@ -146,11 +147,23 @@ function walletPreflight(settings, connection, message, selected) {
   }
   return {
     message: bytes,
+    async authorizeRpc(review) {
+      active(review);
+      const details = Object.freeze({ maxFeeLamports, simulate });
+      if ((await allowDisclosure(review, details)) !== true) return false;
+      active(review);
+      disclosedReview = review;
+      return true;
+    },
     // Carry the core verifier's account slots into the fee and simulation
     // checks. Never allow the RPC view to go backwards across confirmation.
     connection: {
-      getGenesisHash: () => connection.getGenesisHash(),
+      getGenesisHash() {
+        active(disclosedReview);
+        return connection.getGenesisHash();
+      },
       async getMultipleAccountsInfoAndContext(...args) {
+        active(disclosedReview);
         const state = await connection.getMultipleAccountsInfoAndContext(
           ...args,
         );
@@ -158,15 +171,16 @@ function walletPreflight(settings, connection, message, selected) {
         return state;
       },
       async isBlockhashValid(...args) {
+        active(disclosedReview);
         const result = await connection.isBlockhashValid(...args);
         if (result?.context !== undefined) observe(result.context?.slot);
         return result;
       },
     },
     async preview(review) {
-      const details = Object.freeze({ maxFeeLamports, simulate });
       check(
-        (await allowDisclosure(review, details)) === true,
+        disclosedReview?.commitment === review.commitment &&
+          disclosedReview.reviewId === review.reviewId,
         "Preflight disclosure not approved.",
       );
       const preflight = await inspect(review);
@@ -254,9 +268,29 @@ export async function signWithWallet({
           options.message,
           selected,
         );
+  // The signing core is shared with the measured hardware image. Obtain
+  // disclosure consent here, before even the first token account read.
+  // Freeze the input for both independent verification passes. Neither
+  // user callbacks nor extensions can replace it while consent is pending.
+  if (guard) {
+    options.connection = guard.connection;
+    options.message = guard.message;
+    options.capsule = structuredClone(options.capsule);
+    const inspected = await inspectSolanaTransaction(options);
+    options.policy = inspected.policy;
+    check(
+      inspected.transfer.sender === sender &&
+        inspected.transfer.format === format &&
+        chains.get(inspected.policy.genesisHash) === chain,
+      "Wallet selection differs from the verified review.",
+    );
+    check(
+      (await guard.authorizeRpc(inspected)) === true,
+      "Preflight disclosure not approved.",
+    );
+  }
   return signReviewedTransfer({
     ...options,
-    ...(guard && { connection: guard.connection, message: guard.message }),
     async confirm(review) {
       check(
         review.transfer.sender === sender &&
