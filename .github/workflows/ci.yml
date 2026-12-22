@@ -28,9 +28,15 @@ jobs:
           package="$PWD/qavvi-capsules-$version.tgz"
           sample="$PWD/benchmarks/readiness-transfer.json"
           shasum -a 256 -c benchmarks/SHA256SUMS
+          accounts="$PWD/tests/fixtures/authorities"
           cd "$(mktemp -d)"
           npm init --yes
           npm install --ignore-scripts --no-audit --no-fund "$package"
+          node --input-type=module -e 'import {readAuthorityBatch} from "@qavvi/capsules/authorities"; import {checkAuthorityLock} from "@qavvi/capsules/authority-lock"'
+          mint="F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump"
+          node_modules/.bin/qavvi-authorities lock "$mint" --record "$accounts/qavvi.json" --out mint.lock.json
+          pin=$(sha256sum mint.lock.json | cut -d ' ' -f1)
+          node_modules/.bin/qavvi-authorities check mint.lock.json --sha256 "$pin" --record "$accounts/qavvi.json"
           node --input-type=module -e 'import {createTdxVerifier} from "@qavvi/capsules/tdx/verify"'
           node -e 'require("node:assert").ok(!Object.keys(require("./package-lock.json").packages).some(p => p.endsWith("/elliptic")))'
           npm install --ignore-scripts --no-audit --no-fund litesvm@1.6.4 @solana/kit@8.7.0

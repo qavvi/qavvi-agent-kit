@@ -4,6 +4,10 @@
 
 [Choose an integration](what-is-qavvi.md) · [Understand the architecture](architecture.md) · [Open the developer portal](https://qavvi.xyz/developers)
 
+## Check a deployment before release
+
+Use the [authority reader](authorities.md) and [lock file](authority-lock.md) from source to compare mint permissions, multisig signers and deployed program bytes with a trusted baseline. The read-only commands require no signing keys. npm 0.30.1 predates them.
+
 ## Install the Solana SDK
 
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your app. For a live hardware review, use Node.js 24.22.1 or later on macOS or Linux.

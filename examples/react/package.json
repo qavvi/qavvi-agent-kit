@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
-    "@qavvi/capsules": "file:../../qavvi-capsules-0.30.1.tgz",
+    "@qavvi/capsules": "file:../../qavvi-capsules-0.31.0-rc.1.tgz",
     "buffer": "6.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"

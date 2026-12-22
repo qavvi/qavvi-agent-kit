@@ -15,6 +15,10 @@ The command checks an unsigned SOL transfer in Intel TDX with example accounts a
 
 [Run a local swap example](#try-a-swap-offline) · [Verify an SDK archive](#verify-an-sdk-archive) · [View the source](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules)
 
+## Pin a Solana deployment
+
+In the source preview, [scan public authorities](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/authority-lock.md) and compare a fresh mainnet observation with the mint, program code and multisig configuration you reviewed. The CLI reads public accounts without connecting a wallet.
+
 ## Accept SOL in your app
 
 A wallet can check exactly what it is about to sign. A merchant can verify that the same payment settled before crediting an order. [Follow the payment guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md) for the wallet callbacks and a SQLite checkout.

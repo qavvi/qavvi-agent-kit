@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0-rc.1 (source preview)
+
+- [Read mainnet authority records](docs/authorities.md) for upgradeable programs, classic SPL and Token-2022 mints and SPL multisigs. Up to ten accounts share one finalized RPC context.
+- [Pin the account set in CI](docs/authority-lock.md). Check the lock digest and reject drift in program bytes, deployment slots, role addresses and signer thresholds. Normal supply changes do not fail the check.
+- Replay public mainnet and devnet observations offline. RPC state and consensus verification are distinct.
+
 ## 0.30.1
 
 - Removed `elliptic` from the Capsules install. The [TDX verifier](docs/capsule-tdx.md) now uses Noble for browser P-256 verification. The three low-severity npm findings in 0.30.0 all traced to [one advisory](https://github.com/advisories/GHSA-848j-6mx2-7j84). The verifier only checks signatures.

@@ -26,6 +26,7 @@ For the MCP bridge, confidential AI tools and repository examples, [install the 
 | Build | What your app can check | Start here |
 | --- | --- | --- |
 | SOL checkout on mainnet | Compare the payment with your order before signing, then verify the recipient and amount that settled. | [Checkout guide](docs/mainnet-payments.md) · [Server example](examples/solana/payment-checkout.mjs) |
+| Release checks | Pin mint roles, SPL multisig members and deployed program hashes. Stop a release if a trusted account changes. | [Authority lock from source](docs/authority-lock.md) |
 | Wallet approval screen | Stop before asking for approval if the transaction bytes changed after review. | [React hook](docs/react.md) · [Wallet Standard](docs/capsule-wallet.md) |
 | Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
 | Payment recovery | Match a saved review and wallet signature to a finalized mainnet payment. | [Verification CLI](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) |
