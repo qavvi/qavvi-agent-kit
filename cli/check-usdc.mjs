@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Review only. There is no wallet, transaction signature or broadcast path.
+// No connected wallet or broadcast path. Rehearsal signs only a local
+// LiteSVM transaction with a fresh throwaway key and synthetic blockhash.
 import { randomBytes } from "node:crypto";
 import {
   mainnetBlockhash,
@@ -13,7 +14,24 @@ import {
   usdcMint,
 } from "../src/capsules/usdc.js";
 
+async function review(options) {
+  if (Object.hasOwn(process.env, "QAVVI_API_KEY")) {
+    const { reviewProjectUsdcPayment } = await import(
+      "../src/capsules/payment-server.js"
+    );
+    return reviewProjectUsdcPayment(options, process.env.QAVVI_API_KEY);
+  }
+  return reviewMainnetUsdcPayment(options);
+}
+
+const rehearsal = process.argv.length === 3 && process.argv[2] === "--rehearse";
+
 async function check() {
+  if (rehearsal) {
+    const { rehearseUsdcPayment } = await import("./usdc-rehearsal.mjs");
+    console.log(JSON.stringify(await rehearseUsdcPayment(review), null, 2));
+    return;
+  }
   if (process.argv.length !== 2) throw Error("Invalid arguments.");
   if ((await mainnetSettlementRpc("getGenesisHash", [])) !== mainnetGenesis)
     throw Error("Unexpected Solana network.");
@@ -34,11 +52,7 @@ async function check() {
     }),
     challenge: randomBytes(32).toString("hex"),
   };
-  const { workerPin, transfer } = Object.hasOwn(process.env, "QAVVI_API_KEY")
-    ? await (
-        await import("../src/capsules/payment-server.js")
-      ).reviewProjectUsdcPayment(options, process.env.QAVVI_API_KEY)
-    : await reviewMainnetUsdcPayment(options);
+  const { workerPin, transfer } = await review(options);
   console.log(
     JSON.stringify(
       {
@@ -60,14 +74,16 @@ async function check() {
 }
 if (process.argv.length === 3 && process.argv[2] === "--help")
   console.log(
-    "Usage: qavvi-check-usdc\nVerifies a hardware review for an unsigned 1 USDC message with example accounts. Requires network access. Does not check balances, sign or send.",
+    "Usage: qavvi-check-usdc [--rehearse]\nVerifies a hardware review for an unsigned 1 USDC message with example accounts. Requires network access. Does not check balances, sign or send.\n--rehearse adds local signing and execution using a disposable LiteSVM account. No mainnet submission.",
   );
 else
   check().catch(() => {
     console.error(
-      process.argv.length !== 2
-        ? "Usage: qavvi-check-usdc"
-        : "USDC review failed. Check the SDK version, mainnet RPC and hardware service. No funds sent.",
+      rehearsal
+        ? "USDC rehearsal failed. Check hardware availability, litesvm@1.6.4 and @solana/kit@8.7.0. No funds sent."
+        : process.argv.length !== 2
+          ? "Usage: qavvi-check-usdc [--rehearse]"
+          : "USDC review failed. Check the SDK version, mainnet RPC and hardware service. No funds sent.",
     );
     process.exitCode = 1;
   });

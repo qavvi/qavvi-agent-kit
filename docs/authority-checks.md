@@ -1,0 +1,49 @@
+# Require signed authority changes in CI
+
+Use a signed lock to decide which program bytes and token controls your application accepts. The ML-DSA-65 signatures represent your reviewers’ approval of the lock. A fresh RPC read answers a separate question about current account state. Neither result proves Solana consensus.
+
+This CLI is included in the source preview. Build with `npm run capsules:pack` and install the local archive. The published 0.30.1 package predates these commands.
+
+## Set the trust policy
+
+Follow [the approval guide](authority-approval.md) to produce an exact lock file and its detached approvals. Independently enroll the public keys and choose a threshold. Keep key custody and policy administration separate from pull request authors.
+
+In a trusted setup process, serialize these six fields in this order. The CLI expects two spaces of indentation and a single final line feed. It rejects duplicate keys, unexpected fields and supplied clocks.
+
+```js
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+
+export function savePolicy({ sha256, genesisHash, applicationId, publicKeys, threshold, minSequence }) {
+  const text = JSON.stringify(
+    { sha256, genesisHash, applicationId, publicKeys, threshold, minSequence },
+    null, 2,
+  ) + "\n";
+  writeFileSync("policy.json", text, { flag: "wx" });
+  return createHash("sha256").update(text).digest("hex");
+}
+```
+
+The `sha256` field pins the lock itself. The value returned by `savePolicy` pins the whole policy, including the lock digest and your designated signers. Review that policy and set the returned digest as `APPROVED_POLICY_SHA256` in protected CI configuration. Never recompute this trusted value from the candidate files inside the deployment job. Protect both the workflow and the code that runs the check.
+
+## Verify approvals offline
+
+```sh
+npx --no-install qavvi-authorities verify-approval authorities.lock.json \
+  --approval approvals.json --policy policy.json \
+  --policy-sha256 "$APPROVED_POLICY_SHA256"
+```
+
+This checks the approved lock, application, network, release sequence, quorum and time window. It returns public key fingerprints and release metadata. It makes no account reads.
+
+## Compare accounts before deploying
+
+```sh
+npx --no-install qavvi-authorities check authorities.lock.json \
+  --approval approvals.json --policy policy.json \
+  --policy-sha256 "$APPROVED_POLICY_SHA256" --live
+```
+
+The command verifies approvals before contacting RPC, compares the accounts in a single finalized snapshot and checks the approval expiry again. Pin a recent minimum slot with `--min-slot` when freshness matters. Use `--record accounts.json` instead of `--live` to reproduce a captured observation. A stored observation can match even if the deployment changed later.
+
+Exit 0 means the requested checks passed. Exit 2 means invalid input, an unacceptable approval or unavailable evidence. Exit 3 means a changed or incompletely understood account. Stop deployment on either nonzero result. Investigate the change before issuing a new approval. Advance the protected minimum sequence and replace the protected policy digest whenever the approved release changes.

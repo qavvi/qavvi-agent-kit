@@ -31,3 +31,11 @@ export declare function createMainnetUsdcPayment(
 export declare function parseUsdcAmount(value: string): string;
 /** Format a positive raw u64 as a minimal six-place or shorter decimal. */
 export declare function formatUsdcAmount(amount: string): string;
+
+export {
+  createUsdcPaymentRecovery,
+  unlockUsdcPaymentRecovery,
+  verifyUsdcPaymentRecovery,
+  usdcPaymentRecoveryVersion,
+} from "./usdc-recovery.js";
+export type { UsdcPaymentRecoveryArchive } from "./usdc-recovery.js";

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.0-rc.3 (source preview)
+
+- [Require release approvals](docs/authority-checks.md) from multiple ML-DSA-65 keys before checking program deployments and mint controls. Applications pin their own signer policy and minimum release sequence.
+- [Rehearse a USDC transfer](docs/usdc-rehearsal.md) with live hardware review and a disposable account in LiteSVM. The transfer stays local.
+- [Save encrypted USDC recovery evidence](docs/usdc-recovery.md) and verify a payment after reopening the application.
+- [Track SOL and USDC orders](docs/order-store.md) in a Node SQLite ledger. Reserve one signing attempt, credit once and inspect late payments without changing the ledger.
+
 ## 0.31.0-rc.2 (source preview)
 
 - [Review native USDC payments](docs/usdc-guard.md) for existing Solana token accounts. The SDK checks the exact amount, mint and recipient before a single wallet signing attempt.

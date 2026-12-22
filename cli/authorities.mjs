@@ -29,6 +29,12 @@ qavvi-authorities inspect ADDRESS... --record accounts.json
 qavvi-authorities lock ADDRESS... (--record accounts.json | --live) --out authorities.lock.json
 qavvi-authorities check authorities.lock.json --sha256 HEX (--record accounts.json | --live) [--save accounts.json]
 
+qavvi-authorities verify-approval LOCK --approval FILE --policy POLICY --policy-sha256 HEX [--devnet]
+qavvi-authorities check LOCK --approval FILE --policy POLICY --policy-sha256 HEX (--record FILE | --live)
+Verify-approval checks the ML-DSA-65 signatures against your pinned policy
+offline. Check with the same flags also compares the Solana accounts.
+Supply the SHA-256 of the policy from a separate trusted configuration.
+
 Scan reads public accounts at one finalized Solana slot. Default network is
 mainnet. Use --devnet to opt in to devnet. Use --min-slot N to reject older records.
 Live reads use the public endpoint or QAVVI_AUTHORITY_RPC_URL (HTTPS).
@@ -98,6 +104,34 @@ function emit(obj, allowed) {
   if (!allowed) process.exitCode = 3;
 }
 
+async function approved(text, v, genesisHash) {
+  const pin = v["policy-sha256"];
+  try {
+    const {
+      verifyAuthorityApproval,
+      parseAuthorityApprovalPolicy,
+      maxAuthorityPolicyBytes,
+      maxAuthorityApprovalBytes,
+    } = await import("../src/capsules/authority-approval.js");
+    const policy = parseAuthorityApprovalPolicy(
+      read(v.policy, maxAuthorityPolicyBytes),
+      {
+        sha256: pin,
+        genesisHash,
+      },
+    );
+    return verifyAuthorityApproval(
+      text,
+      read(v.approval, maxAuthorityApprovalBytes),
+      policy,
+    );
+  } catch {
+    throw new InputError(
+      "Authority approval failed. Check the lock, policy pin, signatures and validity period.",
+    );
+  }
+}
+
 async function run() {
   const s = { type: "string" },
     b = { type: "boolean" };
@@ -112,6 +146,9 @@ async function run() {
       save: s,
       out: s,
       sha256: s,
+      approval: s,
+      policy: s,
+      "policy-sha256": s,
       record: s,
       "min-slot": s,
       help: b,
@@ -127,16 +164,22 @@ async function run() {
     console.log(help);
     return;
   }
-  check(["scan", "inspect", "lock", "check"].includes(cmd));
-  check(args.length >= 1 && args.length <= (cmd === "check" ? 1 : 10));
+  const approvalOnly = cmd === "verify-approval";
+  const checking = cmd === "check" || approvalOnly;
+  check(checking || ["scan", "inspect", "lock"].includes(cmd));
+  check(args.length >= 1 && args.length <= (checking ? 1 : 10));
   for (const value of Object.values(v))
     check(value === true || (typeof value === "string" && value.length > 0));
   const live = cmd === "scan" || Boolean(v.live);
-  check(live !== Boolean(v.record));
+  const flags = [v.approval, v.policy, v["policy-sha256"]].filter(Boolean);
+  check(flags.length === 0 || (checking && flags.length === 3 && !v.sha256));
+  if (approvalOnly)
+    check(flags.length === 3 && !live && !v.record && !v["min-slot"]);
+  else check(live !== Boolean(v.record));
   check(!v.live || cmd === "lock" || cmd === "check");
   check(!v.save || (live && cmd !== "lock"));
   check((cmd === "lock") === Boolean(v.out));
-  check((cmd === "check") === Boolean(v.sha256));
+  check(checking === Boolean(v.sha256 || v.approval));
   const genesisHash = v.devnet ? authorityDevnet : authorityMainnet;
   const minContextSlot =
     v["min-slot"] === undefined ? undefined : Number(v["min-slot"]);
@@ -156,9 +199,11 @@ async function run() {
           : "https://api.mainnet-beta.solana.com"),
     );
   let snapshots, output, allowed;
-  if (cmd === "check") {
+  if (checking) {
     const text = read(args[0], maxAuthorityLockBytes);
-    const expected = { ...options, sha256: v.sha256 };
+    const approval = v.approval ? await approved(text, v, genesisHash) : null;
+    if (approvalOnly) return emit(approval, true);
+    const expected = { ...options, sha256: approval?.sha256 ?? v.sha256 };
     try {
       parseAuthorityLock(text, expected);
     } catch {
@@ -172,6 +217,14 @@ async function run() {
       snapshots = result.reads.map((r) => r.snapshot);
     } else {
       output = checkAuthorityLock(text, load(v.record), expected);
+    }
+    if (approval) {
+      const now = Math.floor(Date.now() / 1000);
+      check(
+        now >= approval.issuedAt && now < approval.expiresAt,
+        "Approval outside its validity period.",
+      );
+      output = { ...output, approval };
     }
     allowed = output.matched;
   } else {

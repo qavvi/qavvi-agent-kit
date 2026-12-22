@@ -32,6 +32,7 @@ jobs:
           cd "$(mktemp -d)"
           npm init --yes
           npm install --ignore-scripts --no-audit --no-fund "$package"
+          node --input-type=module -e 'import {openPaymentOrderStore} from "@qavvi/capsules/order-store"; import {parseAuthorityApprovalPolicy, verifyAuthorityApproval} from "@qavvi/capsules/authority-approval"; import {verifyUsdcPaymentRecovery} from "@qavvi/capsules/usdc"'
           node_modules/.bin/qavvi-check-usdc --help
           node --input-type=module -e 'import {parseUsdcAmount, formatUsdcAmount, reviewMainnetUsdcPayment, claimMainnetUsdcPayment} from "@qavvi/capsules/usdc"; import {reviewProjectUsdcPayment} from "@qavvi/capsules/payment/server"; import assert from "node:assert/strict"; assert.equal(formatUsdcAmount(parseUsdcAmount("9007199254.740993")), "9007199254.740993")'
           node --input-type=module -e 'import {readAuthorityBatch} from "@qavvi/capsules/authorities"; import {checkAuthorityLock} from "@qavvi/capsules/authority-lock"'

@@ -50,3 +50,10 @@ export function formatUsdcAmount(amount) {
   const fraction = padded.slice(-6).replace(/0+$/, "");
   return padded.slice(0, -6) + (fraction ? "." + fraction : "");
 }
+
+export {
+  createUsdcPaymentRecovery,
+  unlockUsdcPaymentRecovery,
+  verifyUsdcPaymentRecovery,
+  usdcPaymentRecoveryVersion,
+} from "./usdc-recovery.js";
