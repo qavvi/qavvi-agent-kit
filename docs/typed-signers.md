@@ -4,6 +4,10 @@ Wallet and SDK developers can check who signed a Solana v2 transaction, which sc
 
 The Solana Foundation [merged SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/pull/759) on December 17, 2026. [Edgenet](https://edgenet.solana.com/) runs the new format on a separate test cluster. Check [Solana's activation status](https://solana.com/upgrades/post-quantum-transaction-signing) before relying on support elsewhere. The [v1 devnet swap](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/pq-swaps.md) uses an Ed25519 fee payer and a program that verifies the trade authorization. The ML-DSA-65 signature on a Capsule review authenticates the review separately.
 
+## Compare JavaScript and Rust
+
+[Replay 36 signed transactions](https://github.com/qavvi/qavvi-agent-kit/tree/main/tests/interop/solana-kit) with Capsules, Solana Kit and Solana Pay Kit. The fixtures include an Ed25519 sender and an ML-DSA-44 fee payer. You can reproduce the partial and fully signed bytes from [our Pay Kit test submission](https://github.com/solana-foundation/pay-kit/pull/449) without a wallet or RPC connection.
+
 ## Run a test
 
 From an Agent Kit checkout with dependencies installed, run the example on Node 22.13 or newer.
