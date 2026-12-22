@@ -8,6 +8,9 @@ import {
   verifyVectorSignatures,
   verifyVectorSwap,
   compareVectorRotation,
+  readVectorCheckpoint,
+  verifyVectorHistory,
+  verifyVectorRotation,
 } from "../src/capsules/vector.js";
 
 const help = `qavvi-vector inspect TX
@@ -15,13 +18,17 @@ qavvi-vector signatures TX --keys PUBLIC_KEYS.json
 qavvi-vector verify TX --state PRIOR_STATE.json
 qavvi-vector swap TX --state PRIOR_STATE.json --policy SWAP_POLICY.json
 qavvi-vector rotation BEFORE CHANGE AFTER --keys ORIGINAL_PUBLIC_KEYS.json
+qavvi-vector checkpoint VECTOR_ADDRESS GET_ACCOUNT_INFO.json
+qavvi-vector history [SWAP] BEFORE CHANGE AFTER --state CHECKPOINTS.json --policy POLICY.json
 
 TX is a signed v1 binary file or a base64 getTransaction result (.json).
 All commands run offline. Provide only public keys and public nonce state.
 Inspect decodes instructions. Signatures checks the named digest only.
 Verify binds the signed digest to the instructions and supplied prior state.
-Rotation compares Squads intents and checks the member change. It does not
-establish execution, historical account state or finality.`;
+Rotation compares Squads intents and checks the member change only.
+Checkpoint reads a trusted XMSS or ML-DSA-44 account snapshot.
+History binds both payments and the migration to the supplied state and policy.
+None establish execution, historical account state or finality.`;
 
 function requireValid(ok) {
   if (!ok) throw Error("Invalid input");
@@ -69,6 +76,26 @@ function run() {
   requireValid(
     tokens.filter((t) => t.kind === "option").length === Object.keys(v).length,
   );
+  if (mode === "history") {
+    requireValid(
+      (inputs.length === 3 || inputs.length === 4) &&
+        v.policy &&
+        v.state &&
+        v.keys === undefined,
+    );
+    const check =
+      inputs.length === 4 ? verifyVectorHistory : verifyVectorRotation;
+    return check(...inputs.map(wire), json(v.state), json(v.policy));
+  }
+  if (mode === "checkpoint") {
+    requireValid(inputs.length === 2 && Object.keys(v).length === 0);
+    const data = json(inputs[1], 64 * 1024);
+    requireValid(!Object.hasOwn(data, "error"));
+    return readVectorCheckpoint(
+      Object.hasOwn(data, "result") ? data.result : data,
+      inputs[0],
+    );
+  }
   requireValid(inputs.length === (mode === "rotation" ? 3 : 1));
   requireValid((mode === "swap") === (v.policy !== undefined));
   let result;
@@ -83,10 +110,11 @@ function run() {
   else if (mode === "rotation" && v.keys && v.state === undefined)
     result = compareVectorRotation(...inputs.map(wire), json(v.keys));
   else throw Error("Invalid options");
-  console.log(JSON.stringify(result, null, 2));
+  return result;
 }
 try {
-  run();
+  const result = run();
+  if (result !== undefined) console.log(JSON.stringify(result, null, 2));
 } catch {
   console.error(
     "Vector check failed. Check the signed bytes, expected public keys, prior state and supported layout. Use --help for usage.",

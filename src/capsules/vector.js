@@ -7,7 +7,7 @@ import { falcon512 } from "@noble/post-quantum/falcon.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { Signature, VerifyingKey } from "@blueshift-gg/solana-xmss";
 import { inspectReadiness } from "./readiness-inspect.js";
-import { address, amount, fields, pda } from "./wire.js";
+import { address, amount, fields, findPda, pda } from "./wire.js";
 
 const vector = "DbtwJUKgyCDmYds6k1137Pq28hX9g12LtfCWLkDHAzib";
 const sysvar = "Sysvar1nstructions1111111111111111111111111";
@@ -190,13 +190,11 @@ function parse(wire) {
       scheme,
       authority: authorities[i],
     })),
-    before: ixs
-      .slice(0, first)
-      .map(({ programId, accounts, dataBase64 }) => ({
-        programId,
-        accounts,
-        dataBase64,
-      })),
+    before: ixs.slice(0, first).map(({ programId, accounts, dataBase64 }) => ({
+      programId,
+      accounts,
+      dataBase64,
+    })),
     instructions,
     migration,
     signaturesChecked: false,
@@ -264,7 +262,8 @@ function verifyMember(member, pin, message) {
   if (scheme === "ML-DSA-44") return ml_dsa44.verify(signature, message, key);
   const sig = Signature.fromBytes(signature);
   check(
-    same(header.slice(1, 42), key) &&
+    sig.leaf() < 255 &&
+      same(header.slice(1, 42), key) &&
       new DataView(header.buffer).getUint32(42, true) === sig.leaf() + 1,
     "Unsupported XMSS key transition.",
   );
@@ -279,8 +278,7 @@ function verifyMember(member, pin, message) {
   return true;
 }
 
-function verify(wire, expected, bind) {
-  const parsed = parse(wire);
+function verifyParsed(parsed, expected, bind) {
   const { members, report } = parsed;
   check(
     Array.isArray(expected) && expected.length === members.length,
@@ -313,10 +311,78 @@ function verify(wire, expected, bind) {
   return { ...report, signaturesChecked: true, instructionsBound: bind };
 }
 export function verifyVectorSignatures(wire, expected) {
-  return verify(wire, expected, false);
+  return verifyParsed(parse(wire), expected, false);
 }
 export function verifyVectorAuthorization(wire, priorState) {
-  return verify(wire, priorState, true);
+  return verifyParsed(parse(wire), priorState, true);
+}
+
+// Save the public state before each payment. Initialize and Migrate install
+// fresh nonces that cannot be read from their signed transaction bytes.
+// The caller must trust the source and timing of the account observation.
+export function readVectorCheckpoint(result, expectedVector) {
+  const slot = result?.context?.slot;
+  const account = result?.value;
+  const encoded = account?.data;
+  check(
+    Number.isSafeInteger(slot) &&
+      slot > 0 &&
+      account?.owner === vector &&
+      account.executable === false &&
+      Array.isArray(encoded) &&
+      encoded.length === 2 &&
+      encoded[1] === "base64" &&
+      typeof encoded[0] === "string" &&
+      encoded[0].length <= 4 * Math.ceil(21968 / 3),
+    "Expected a base64 Vector account observation.",
+  );
+  const bytes = decode(encoded[0]);
+  const view = new DataView(bytes.buffer);
+  check(
+    (bytes.length === 157 || bytes.length === 21968) &&
+      b64(bytes) === encoded[0] &&
+      (account.space === undefined ||
+        account.space === bytes.length ||
+        account.space === String(bytes.length)) &&
+      view.getBigUint64(96, true) > 0n &&
+      view.getBigUint64(96, true) <= BigInt(slot),
+    "Invalid Vector account snapshot.",
+  );
+  const verifier = bs58.encode(bytes.slice(64, 96));
+  const scheme = verifiers.get(verifier)?.[0];
+  const xmss = scheme === "XMSS";
+  check(
+    (xmss || scheme === "ML-DSA-44") &&
+      bytes.length === (xmss ? 157 : 21968) &&
+      view.getUint16(106, true) === (xmss ? 45 : 1312),
+    "Expected a complete XMSS or ML-DSA-44 Vector account.",
+  );
+  const vectorId = address(expectedVector);
+  const accountPda = findPda(
+    [new TextEncoder().encode("vector"), bytes.slice(32, 64)],
+    vector,
+  );
+  check(
+    accountPda.address === vectorId &&
+      accountPda.bump === bytes[104] &&
+      findPda([bs58.decode(vectorId)], vector).bump === bytes[105],
+    "Vector account address or bump mismatch.",
+  );
+  const key = bytes.slice(112, 112 + (xmss ? 41 : 1312));
+  const previousNonce = address(bs58.encode(bytes.slice(0, 32)));
+  const checkpoint = {
+    vector: vectorId,
+    scheme,
+    publicKeyBase64: b64(key),
+    previousNonce,
+  };
+  if (xmss) {
+    VerifyingKey.fromBytes(key);
+    const minimumLeaf = view.getUint32(153, true);
+    check(minimumLeaf < 256, "XMSS key exhausted.");
+    return { ...checkpoint, minimumLeaf };
+  }
+  return checkpoint;
 }
 
 // Narrow Squads Smart Account profile. Match the complete ExecuteTransactionSync
@@ -385,30 +451,73 @@ function vaultIntent(report) {
   return { settings, vault, to, lamports: String(lamports) };
 }
 
-export function compareVectorRotation(before, rotation, after, expected) {
-  const start = verifyVectorSignatures(before, expected);
+function checkRoles({ tx, ixs, members }, intent) {
+  const keys = new Set([0]);
+  for (const ix of ixs) {
+    keys.add(ix.programIndex);
+    for (const id of ix.accountIndices) keys.add(id);
+  }
+  const writable = [
+    tx.feePayer,
+    ...members.map((m) => m.vector),
+    ...(intent ? [intent.vault, intent.to] : []),
+  ];
+  check(
+    keys.size === tx.accountKeys.length &&
+      new Set(writable).size === writable.length &&
+      tx.writableAccountIndices.length === writable.length &&
+      tx.writableAccountIndices.every((i) =>
+        writable.includes(tx.accountKeys[i]),
+      ),
+    "Unexpected account privileges in vault history.",
+  );
+}
+
+function rotationReport(before, rotation, after, expected, replacement) {
+  const bind = replacement !== undefined;
+  const first = parse(before);
+  const start = verifyParsed(first, expected, bind);
   const from = vaultIntent(start);
   const replacing = start.members.findIndex((m) => m.scheme === "XMSS");
   check(replacing >= 0 && start.members[1 - replacing].scheme === "Falcon-512");
-  const initial = parse(before).members[replacing];
+  const initial = first.members[replacing];
   const minimumLeaf = new DataView(initial.header.buffer).getUint32(42, true);
-  const change = verifyVectorAuthorization(rotation, [
-    { ...expected[replacing], previousNonce: start.message, minimumLeaf },
-  ]);
+  const middle = parse(rotation);
+  const change = verifyParsed(
+    middle,
+    [{ ...expected[replacing], previousNonce: start.message, minimumLeaf }],
+    true,
+  );
   check(
     change.migration?.to === "ML-DSA-44" &&
       change.migration.vector === initial.vector,
   );
-  const revised = expected.map((m, i) =>
-    i === replacing
-      ? {
+  if (bind) {
+    // Migrate completes the new identity with a fresh nonce. Only the
+    // non-rotating member keeps the first payment's message as its nonce.
+    check(
+      replacement.vector === initial.vector &&
+        replacement.scheme === change.migration.to &&
+        replacement.publicKeyBase64 === change.migration.publicKeyBase64 &&
+        replacement.previousNonce !== change.message &&
+        replacement.previousNonce !== start.message &&
+        replacement.previousNonce !== expected[replacing].previousNonce,
+      "Expected an independent checkpoint for the authorized replacement key.",
+    );
+  }
+  const revised = expected.map((m, i) => {
+    if (i !== replacing)
+      return bind ? { ...m, previousNonce: start.message } : m;
+    return bind
+      ? replacement
+      : {
           vector: m.vector,
           scheme: "ML-DSA-44",
           publicKeyBase64: change.migration.publicKeyBase64,
-        }
-      : m,
-  );
-  const end = verifyVectorSignatures(after, revised);
+        };
+  });
+  const last = parse(after);
+  const end = verifyParsed(last, revised, bind);
   const to = vaultIntent(end);
   check(
     start.feePayer === change.feePayer &&
@@ -417,6 +526,11 @@ export function compareVectorRotation(before, rotation, after, expected) {
       from.vault === to.vault,
     "Mismatched fee payer or vault.",
   );
+  if (bind) {
+    checkRoles(first, from);
+    checkRoles(middle);
+    checkRoles(last, to);
+  }
   return {
     feePayer: start.feePayer,
     feePayerScheme: start.feePayerScheme,
@@ -439,9 +553,101 @@ export function compareVectorRotation(before, rotation, after, expected) {
     },
     signaturesChecked: true,
     rotationBound: true,
-    paymentsBound: false,
+    paymentsBound: bind,
     executionVerified: false,
     finalityVerified: false,
+  };
+}
+
+export function compareVectorRotation(before, rotation, after, expected) {
+  return rotationReport(before, rotation, after, expected);
+}
+
+function historyPins(state) {
+  const { falcon, xmss, replacement } = fields(state, [
+    "falcon",
+    "xmss",
+    "replacement",
+  ]);
+  const keys = ["vector", "scheme", "publicKeyBase64", "previousNonce"];
+  const pins = {
+    falcon: fields(falcon, keys),
+    xmss: fields(xmss, [...keys, "minimumLeaf"]),
+    replacement: fields(replacement, keys),
+  };
+  check(
+    pins.falcon.scheme === "Falcon-512" &&
+      pins.xmss.scheme === "XMSS" &&
+      pins.replacement.scheme === "ML-DSA-44",
+    "Expected Falcon, XMSS and replacement ML-DSA checkpoints.",
+  );
+  return pins;
+}
+
+function matchPayment(payment, expected) {
+  const { recipient, lamports } = fields(expected, ["recipient", "lamports"]);
+  check(
+    address(recipient) === payment.recipient &&
+      amount(lamports) === BigInt(payment.lamports),
+    "Vault payment does not match the requested recipient and amount.",
+  );
+}
+
+export function verifyVectorRotation(before, rotation, after, state, policy) {
+  const { falcon, xmss, replacement } = historyPins(state);
+  const rules = fields(policy, [
+    "feePayer",
+    "settings",
+    "vault",
+    "before",
+    "after",
+  ]);
+  const result = rotationReport(
+    before,
+    rotation,
+    after,
+    [falcon, xmss],
+    replacement,
+  );
+  check(
+    result.paymentsBound &&
+      result.feePayer === address(rules.feePayer) &&
+      result.settings === address(rules.settings) &&
+      result.vault === address(rules.vault),
+    "Vault history does not match the requested payer or vault.",
+  );
+  matchPayment(result.before, rules.before);
+  matchPayment(result.after, rules.after);
+  return { ...result, policyMatched: true, priorStateVerified: false };
+}
+
+export function verifyVectorHistory(
+  swap,
+  before,
+  rotation,
+  after,
+  state,
+  policy,
+) {
+  const pins = historyPins(state);
+  const rules = fields(policy, ["swap", "rotation"]);
+  const trade = verifyVectorSwap(swap, [pins.falcon], rules.swap);
+  pins.falcon.previousNonce = trade.message;
+  const result = verifyVectorRotation(
+    before,
+    rotation,
+    after,
+    pins,
+    rules.rotation,
+  );
+  check(
+    result.feePayer === trade.feePayer,
+    "Mismatched swap and vault fee payers.",
+  );
+  return {
+    ...result,
+    swapBound: true,
+    swap: { transactionId: trade.transactionId, ...trade.swap },
   };
 }
 

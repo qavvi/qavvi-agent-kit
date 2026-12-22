@@ -42,12 +42,17 @@ jobs:
           sample="$PWD/benchmarks/readiness-transfer.json"
           vector="$PWD/tests/fixtures/vector"
           shasum -a 256 -c benchmarks/SHA256SUMS
+          settlement="$PWD/examples/quantum-readiness/evidence/rpc/06-swap.json"
           cd "$(mktemp -d)"
           npm init --yes
           npm install --ignore-scripts --no-audit --no-fund "$package"
           node --input-type=module -e 'import {verifyVectorSwap,compareVectorRotation} from "@qavvi/capsules/vector"'
           node_modules/.bin/qavvi-vector swap "$vector/06-swap.json" --state "$vector/06-swap-prior.json" --policy "$vector/06-swap-policy.json" > /dev/null
           node_modules/.bin/qavvi-vector rotation "$vector/07-airlock.json" "$vector/08-rotation.json" "$vector/08-proof.json" --keys "$vector/07-airlock-keys.json" > /dev/null
+          h="$vector/../vector-history"
+          node_modules/.bin/qavvi-vector history "$h/swap.json" "$h/before.json" "$h/change.json" "$h/after.json" --state "$h/state.json" --policy "$h/policy.json" > /dev/null
+          node --input-type=module -e 'import {inspectVectorSwapSettlement} from "@qavvi/capsules/vector-settlement"'
+          node_modules/.bin/qavvi-vector-settlement "$vector/06-swap.json" --state "$vector/06-swap-prior.json" --policy "$vector/06-swap-policy.json" --output-decimals 6 --max-fee 5000 --max-payer-debit 1513950 --record "$settlement"
           node --input-type=module -e 'import {createTdxVerifier} from "@qavvi/capsules/tdx/verify"'
           node -e 'require("node:assert").ok(!Object.keys(require("./package-lock.json").packages).some(p => p.endsWith("/elliptic")))'
           npm install --ignore-scripts --no-audit --no-fund litesvm@1.6.4 @solana/kit@8.7.0

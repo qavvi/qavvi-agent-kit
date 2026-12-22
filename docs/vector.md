@@ -20,7 +20,7 @@ node cli/vector.mjs swap "$d/06-swap.json" \
   --state "$d/06-swap-prior.json" --policy "$d/06-swap-policy.json"
 ```
 
-The [Raydium swap](https://explorer.solana.com/tx/2vgnz4zy1pyjqvpB3anprupHMDzvLtjyVHc14XP8JgecitYkyf5JCbJNwz6VKRyWXdqUAD1UaYELWgxgpWiLexJW?cluster=devnet) authorized 10,000,000 lamports of input and required at least 98,113 base units of the output token. The verifier checks the Falcon-512 signature and reconstructs the digest using the supplied prior nonce. It checks the account setup, wrapped SOL funding, Raydium CPMM pool and vaults, token accounts, trade limits and return of the wrapped SOL account balance to the wallet. The minimum is a signed constraint. Actual output requires separate execution evidence.
+The [Raydium swap](https://explorer.solana.com/tx/2vgnz4zy1pyjqvpB3anprupHMDzvLtjyVHc14XP8JgecitYkyf5JCbJNwz6VKRyWXdqUAD1UaYELWgxgpWiLexJW?cluster=devnet) authorized 10,000,000 lamports of input and required at least 98,113 base units of the output token. The verifier checks the Falcon-512 signature and reconstructs the digest using the supplied prior nonce. It checks the account setup, wrapped SOL funding, Raydium CPMM pool and vaults, token accounts, trade limits and return of the wrapped SOL account balance to the wallet. The minimum is a signed constraint. Actual output requires separate execution evidence. [Reconcile the observed swap output](vector-settlement.md) against the signed minimum.
 
 ```sh
 node cli/vector.mjs rotation "$d/07-airlock.json" "$d/08-rotation.json" \
@@ -33,6 +33,38 @@ The rotation check follows a single Squads Smart Account vault through [a paymen
 - `paymentsBound: false` means the payment signatures check out against the digests in those records. The comparison lacks the full prior nonce history for both payments. Treat their recipients and amounts as decoded instructions.
 - All Vector reports return `executionVerified: false` and `finalityVerified: false`. They cannot establish account history, transaction order, balances, inclusion or consensus.
 
+## Bind both payments across a key rotation
+
+For a new integration, capture the member states **before** they sign. Run the following check on [offline interoperability fixtures](../tests/fixtures/vector-history). These four records use throwaway keys and an invalid blockhash. They were generated with the vendored Vector Kit, never broadcast and are separate from Qavvi’s devnet history.
+
+```sh
+h=tests/fixtures/vector-history
+node cli/vector.mjs history "$h/swap.json" "$h/before.json" \
+  "$h/change.json" "$h/after.json" --state "$h/state.json" --policy "$h/policy.json"
+```
+
+The checker requires both signatures on each vault payment, the XMSS authorization for the replacement key and the exact Squads settings, vault, recipient and lamports for each transfer. It follows the original Falcon account from the authorized swap to the first payment. Both members use the first payment digest as their next nonce. Only XMSS participates in the migration. Falcon keeps the first payment digest for the second payment. The migrated member signs the second payment with the authorized ML-DSA-44 key and a fresh nonce.
+
+To check just the three vault records, omit the swap, pin Falcon’s nonce immediately before the first payment and supply only the `rotation` object from [the policy](../tests/fixtures/vector-history/policy.json). Both forms reject missing checkpoints. A result with `paymentsBound: true` and `policyMatched: true` verifies the instructions against your assumptions. The state observations, execution, ordering and consensus remain unverified.
+
+### Capture the three checkpoints
+
+Use a trusted source for each [state entry](../tests/fixtures/vector-history/state.json). Save the observations with their slots and independently pin your public keys, prior states and intended payments. Never use an untrusted record as its own policy.
+
+1. **falcon** holds the Falcon-512 wire public key and prior nonce before the first operation. Capture the public key separately because the on-chain account stores it in prepared form.
+2. **xmss** holds the XMSS state and minimum leaf before the first payment.
+3. **replacement** holds the same Vector address, the ML-DSA-44 key and its new nonce after migration and before the second payment.
+
+For either of the last two entries, save the base64 [getAccountInfo](https://solana.com/docs/rpc/http/getaccountinfo) response for the rotating member, then extract the public checkpoint offline. Use the Vector address, distinct from its system wallet address.
+
+```sh
+node cli/vector.mjs checkpoint "$VECTOR_ADDRESS" account.json
+```
+
+The reader validates account owner, address derivation, bumps, layout and initialization. It trusts the RPC observation and does not authenticate the RPC server, capture time or membership. Save it before another authorization changes the nonce.
+
+The public devnet archive lacks the two pre-payment snapshots for the rotating member. [Vector initialization and migration](https://github.com/tiago18c/vector/blob/01ff26a2e534227039ebb5707552da252cf146d4/programs/vector/src/instructions/mod.rs) use the account seed and a [parent bank hash from SlotHashes](https://solana.com/developers/docs/core/accounts/account-types) for a fresh nonce. A transaction blockhash cannot substitute. Qavvi’s [later snapshot](../examples/quantum-readiness/evidence/10-snapshot.json) already contains the second payment’s digest. Use the narrower comparison above for these historical records.
+
 ## Choose the level of verification
 
 | Command | SDK function | Required evidence |
@@ -42,8 +74,11 @@ The rotation check follows a single Squads Smart Account vault through [a paymen
 | `verify TX --state STATE` | `verifyVectorAuthorization` | Prior state for each member to bind that digest to the instructions |
 | `swap TX --state STATE --policy POLICY` | `verifyVectorSwap` | Prior state and the app’s expected accounts and trading limits |
 | `rotation BEFORE CHANGE AFTER --keys KEYS` | `compareVectorRotation` | Three signed records and original public keys in signing order |
+| `checkpoint ADDRESS ACCOUNT` | `readVectorCheckpoint` | Trusted XMSS or ML-DSA account observation and expected Vector address |
+| `history BEFORE CHANGE AFTER --state STATE --policy POLICY` | `verifyVectorRotation` | Three signed records, checkpoints and exact vault payment policy |
+| `history SWAP BEFORE CHANGE AFTER --state STATE --policy POLICY` | `verifyVectorHistory` | Four signed records, checkpoints and both swap and rotation policies |
 
-Pass a binary transaction or a `.json` base64 Solana transaction record to the CLI. The SDK functions take signed bytes as a `Uint8Array`. Import them from `qavvi-agent-kit/solana/vector` in this repository or `@qavvi/capsules/vector` in a local build made with `npm run capsules:pack`. The CLI prints JSON on success and returns exit code 2 on invalid input or a failed check. SDK functions throw on failure.
+Pass a binary transaction or a `.json` base64 Solana transaction record to the CLI. The transaction functions take signed bytes as a `Uint8Array`. For `readVectorCheckpoint(result, expectedVector)`, pass the RPC response’s `result` and the independently pinned address. Import them from `qavvi-agent-kit/solana/vector` in this repository or `@qavvi/capsules/vector` in a local build made with `npm run capsules:pack`. The CLI prints JSON on success and returns exit code 2 on invalid input or a failed check. SDK functions throw on failure.
 
 ## Supply your own trusted inputs
 

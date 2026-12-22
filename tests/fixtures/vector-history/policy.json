@@ -1,0 +1,27 @@
+{
+  "swap": {
+    "feePayer": "ERVLX5ACh461YR7WdDmNAmzBPKzpa41X43GQTEjKZUGY",
+    "wallet": "CvPA89Ke3m63PQFqXywZQBfKMe8Ztk4akEC2t87kuNeP",
+    "pool": "8czgyDbMEvpe3AuPYZDTCf6RAHDDXj26vxB6igoEPRUr",
+    "config": "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy",
+    "inputVault": "BQnfTWtsRNX1EvDCZ291WSnxG4dmvSsdp1xaBr5hqymU",
+    "outputVault": "8axAYEqQijwDXtzGow4Ua5Gd7CDoqCt5Vkc5qg4BgyKG",
+    "observation": "5Td4X6fnm6TznKBNuJSSQm33FzvfmrudEZ2CDDMsJa3Z",
+    "outputMint": "87Jbyo23bymo9nD9NrocFPWhjJANps77dpwtkzFQ5tU8",
+    "maxInputLamports": "10000000",
+    "minOutputUnits": "98113"
+  },
+  "rotation": {
+    "feePayer": "ERVLX5ACh461YR7WdDmNAmzBPKzpa41X43GQTEjKZUGY",
+    "settings": "5BemfkRhxY2SVEvpkT2imBrVmx4595q4qMbC65snHnQN",
+    "vault": "GSyML4DcQKakG6GCPhqmkTQg95uS81GMXarteWBHBB2U",
+    "before": {
+      "recipient": "2Rb2H3As8v6Jv1FNVBb7u6u8vXDuQCPU5GsceXzLTprY",
+      "lamports": "1130000"
+    },
+    "after": {
+      "recipient": "89tUWqP4eZE7nkEskSKwu5LnSA1woagV38BdNSHgjVvA",
+      "lamports": "700000"
+    }
+  }
+}

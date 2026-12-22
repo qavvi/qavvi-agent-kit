@@ -62,18 +62,17 @@ export function verifyVectorAuthorization(
   wire: Uint8Array,
   priorState: readonly VectorPriorState[],
 ): VectorReport<true, true>;
+/** Extract prior state from a trusted base64 getAccountInfo result. No RPC call. */
+export function readVectorCheckpoint(
+  result: unknown,
+  expectedVector: string,
+): VectorHistoryState["xmss"] | VectorHistoryState["replacement"];
 export interface VaultIntent {
   transactionId: string;
   recipient: string;
   lamports: string;
 }
-/** Compare two signed Squads intents and the intervening direct member migration. */
-export function compareVectorRotation(
-  before: Uint8Array,
-  rotation: Uint8Array,
-  after: Uint8Array,
-  expected: readonly VectorKey[],
-): {
+export interface VectorRotationReport<Bound extends boolean> {
   feePayer: string;
   feePayerScheme: "Ed25519";
   vault: string;
@@ -87,9 +86,44 @@ export function compareVectorRotation(
   after: VaultIntent;
   signaturesChecked: true;
   rotationBound: true;
-  paymentsBound: false;
+  paymentsBound: Bound;
   executionVerified: false;
   finalityVerified: false;
+}
+
+/** Compare signed digests and member migration without binding the payments. */
+export function compareVectorRotation(
+  before: Uint8Array,
+  rotation: Uint8Array,
+  after: Uint8Array,
+  expected: readonly VectorKey[],
+): VectorRotationReport<false>;
+
+/** Public state immediately before each member's first action in the history. */
+export interface VectorHistoryState {
+  falcon: VectorPriorState & { scheme: "Falcon-512" };
+  xmss: VectorPriorState & { scheme: "XMSS" };
+  replacement: VectorPriorState & { scheme: "ML-DSA-44" };
+}
+
+export interface VectorRotationPolicy {
+  feePayer: string;
+  settings: string;
+  vault: string;
+  before: Pick<VaultIntent, "recipient" | "lamports">;
+  after: Pick<VaultIntent, "recipient" | "lamports">;
+}
+
+/** Check the full authorization chain conditional on the supplied prior state. */
+export function verifyVectorRotation(
+  before: Uint8Array,
+  rotation: Uint8Array,
+  after: Uint8Array,
+  state: VectorHistoryState,
+  policy: VectorRotationPolicy,
+): VectorRotationReport<true> & {
+  policyMatched: true;
+  priorStateVerified: false;
 };
 
 /** Expected addresses from trusted application configuration. Both limits use integer base units. */
@@ -118,4 +152,17 @@ export function verifyVectorSwap(
     minimumOutputUnits: string;
     outputAccount: string;
   };
+};
+
+/** Bind the Falcon nonce for the first payment to a preceding authorized swap. */
+export function verifyVectorHistory(
+  swap: Uint8Array,
+  before: Uint8Array,
+  rotation: Uint8Array,
+  after: Uint8Array,
+  state: VectorHistoryState,
+  policy: { swap: VectorSwapPolicy; rotation: VectorRotationPolicy },
+): ReturnType<typeof verifyVectorRotation> & {
+  swapBound: true;
+  swap: ReturnType<typeof verifyVectorSwap>["swap"] & { transactionId: string };
 };
