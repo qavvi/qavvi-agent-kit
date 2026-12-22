@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.0-rc.2 (source preview)
+
+- [Review native USDC payments](docs/usdc-guard.md) for existing Solana token accounts. The SDK checks the exact amount, mint and recipient before a single wallet signing attempt.
+- Request disclosure consent before contacting the preflight RPC, including token account lookups. The separate wallet confirmation still comes after simulation.
+- [Reconcile a USDC payment](docs/usdc-settlement.md) using the reviewed message, wallet signature, finalized balance changes and fee limit. Merchants handle durable credit.
+- Run `qavvi-check-usdc` with a fresh blockhash and verified hardware. The command cannot send funds.
+- [Check program and mint authorities in CI](examples/solana/authority-watch) with a pinned GitHub Action and a three-account mainnet policy.
+
 ## 0.31.0-rc.1 (source preview)
 
 - [Read mainnet authority records](docs/authorities.md) for upgradeable programs, classic SPL and Token-2022 mints and SPL multisigs. Up to ten accounts share one finalized RPC context.

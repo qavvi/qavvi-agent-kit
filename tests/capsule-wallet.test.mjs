@@ -494,6 +494,31 @@ test("preflight requires explicit disclosure and transaction approval, with simu
   assert.deepEqual(events, [...quote, "confirm", "consume", ...quote, "sign"]);
 });
 
+test("preflight disclosure gates every connection and RPC call for SOL and SPL", async (t) => {
+  for (const token of [false, true]) {
+    const { options, calls, events } = await fixture(t, mainnet, "v0", token);
+    const preflight = checks(options, events);
+    const unexpected = t.mock.fn(() => assert.fail("Unapproved RPC access"));
+    options.connection = {
+      getGenesisHash: unexpected,
+      isBlockhashValid: unexpected,
+      getMultipleAccountsInfoAndContext: unexpected,
+    };
+    preflight.allowDisclosure = async (review) => {
+      assert.deepEqual(review.policy, options.policy);
+      events.push("deny");
+      return false;
+    };
+    await assert.rejects(
+      signWithWallet({ ...options, preflight, authorizeRpc: () => true }),
+      /disclosure not approved/,
+    );
+    assert.equal(unexpected.mock.callCount(), 0);
+    assert.deepEqual(events, ["deny"]);
+    assert.deepEqual(calls, []);
+  }
+});
+
 test("unexpected fee, stale RPC, replacement blockhash and failed simulation prevent approval", async (t) => {
   const { options, events } = await fixture(t);
   const preflight = checks(options, events);

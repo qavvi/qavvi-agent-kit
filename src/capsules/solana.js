@@ -550,6 +550,7 @@ export async function checkBeforeSigning({
   confirm,
   consume,
   verifyHardware,
+  authorizeRpc,
 }) {
   check(
     typeof confirm === "function" && typeof consume === "function",
@@ -566,6 +567,16 @@ export async function checkBeforeSigning({
     challenge,
   });
   fresh(review);
+  // Wallet preflight needs consent before even the first mint or account
+  // lookup. Give it only the verified summary, never the private opening.
+  if (authorizeRpc !== undefined) {
+    check(
+      typeof authorizeRpc === "function" &&
+        (await authorizeRpc(review)) === true,
+      "Preflight disclosure not approved.",
+    );
+    fresh(review);
+  }
   check(
     (await connection.getGenesisHash()) === review.policy.genesisHash,
     "Wrong Solana network.",

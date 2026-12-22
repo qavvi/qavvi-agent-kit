@@ -1,4 +1,8 @@
 import type {
+  MainnetUsdcPaymentGuard,
+  ReviewMainnetUsdcPaymentOptions,
+} from "./usdc-guard.js";
+import type {
   MainnetPaymentGuard,
   ReviewMainnetPaymentOptions,
 } from "./payment-guard.js";
@@ -8,3 +12,9 @@ export function reviewProjectPayment(
   options: ReviewMainnetPaymentOptions,
   apiKey: string,
 ): Promise<MainnetPaymentGuard>;
+
+/** Node only. The API key is sent only to Qavvi's two pinned review endpoints. */
+export function reviewProjectUsdcPayment(
+  options: ReviewMainnetUsdcPaymentOptions,
+  apiKey: string,
+): Promise<MainnetUsdcPaymentGuard>;

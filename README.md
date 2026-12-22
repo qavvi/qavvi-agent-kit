@@ -29,6 +29,8 @@ For the MCP bridge, confidential AI tools and repository examples, [install the 
 | Release checks | Pin mint roles, SPL multisig members and deployed program hashes. Stop a release if a trusted account changes. | [Authority lock from source](docs/authority-lock.md) |
 | Wallet approval screen | Stop before asking for approval if the transaction bytes changed after review. | [React hook](docs/react.md) · [Wallet Standard](docs/capsule-wallet.md) |
 | Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
+| USDC checkout (source preview) | Review one exact native USDC payment and verify what arrived in the merchant account. | [Wallet integration](docs/usdc-guard.md) · [Settlement](docs/usdc-settlement.md) |
+| Mainnet monitoring (source preview) | Detect changes to token controls or deployed program bytes in your build. | [GitHub Action example](examples/solana/authority-watch) |
 | Payment recovery | Match a saved review and wallet signature to a finalized mainnet payment. | [Verification CLI](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) |
 | Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) or [GitHub Action](docs/readiness.md#check-a-transaction-in-github-actions) |
 

@@ -47,6 +47,7 @@ function walletPreflight(settings, connection, message, selected) {
   unsigned[0] = 1;
   unsigned.set(bytes, 65);
   let minContextSlot = 0;
+  let disclosedReview;
   let approvedReview;
   function observe(slot) {
     check(
@@ -146,11 +147,23 @@ function walletPreflight(settings, connection, message, selected) {
   }
   return {
     message: bytes,
+    async authorizeRpc(review) {
+      active(review);
+      const details = Object.freeze({ maxFeeLamports, simulate });
+      if ((await allowDisclosure(review, details)) !== true) return false;
+      active(review);
+      disclosedReview = review;
+      return true;
+    },
     // Carry the core verifier's account slots into the fee and simulation
     // checks. Never allow the RPC view to go backwards across confirmation.
     connection: {
-      getGenesisHash: () => connection.getGenesisHash(),
+      getGenesisHash() {
+        active(disclosedReview);
+        return connection.getGenesisHash();
+      },
       async getMultipleAccountsInfoAndContext(...args) {
+        active(disclosedReview);
         const state = await connection.getMultipleAccountsInfoAndContext(
           ...args,
         );
@@ -158,17 +171,14 @@ function walletPreflight(settings, connection, message, selected) {
         return state;
       },
       async isBlockhashValid(...args) {
+        active(disclosedReview);
         const result = await connection.isBlockhashValid(...args);
         if (result?.context !== undefined) observe(result.context?.slot);
         return result;
       },
     },
     async preview(review) {
-      const details = Object.freeze({ maxFeeLamports, simulate });
-      check(
-        (await allowDisclosure(review, details)) === true,
-        "Preflight disclosure not approved.",
-      );
+      check(disclosedReview === review, "Preflight disclosure not approved.");
       const preflight = await inspect(review);
       active(review);
       approvedReview = Object.freeze({ ...review, preflight });
@@ -256,6 +266,7 @@ export async function signWithWallet({
         );
   return signReviewedTransfer({
     ...options,
+    authorizeRpc: guard?.authorizeRpc,
     ...(guard && { connection: guard.connection, message: guard.message }),
     async confirm(review) {
       check(
