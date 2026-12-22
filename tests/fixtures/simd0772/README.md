@@ -34,6 +34,37 @@ RPC, private keys or network access are required to read the vectors.
    invalid packets or reject a proof. Neither outcome can grant weight
    to an invalid vote.
 
+## Compare another implementation
+
+Start with the late proof case. From this folder, use Node.js 22 or later
+to export one file containing the packet bytes, validator records and
+arrival order. No npm install is needed.
+
+```sh
+node compare.mjs input late-proof-across-rotation > replay.json
+node compare.mjs expected late-proof-across-rotation > expected.json
+```
+
+Feed only `replay.json` to your client. Each entry in `cases` has a
+`name`, `records` and ordered `steps`. For each step, deliver all three
+datagrams from `votes[step.vote]` and record the resulting state. Write
+the results to `observed.json` in the shape of `expected.json`, including
+the full proposal revision. Use numbers for votes and stake, and decimal
+strings or `null` for `lastSlot` and `gap`.
+
+```sh
+node compare.mjs check late-proof-across-rotation < observed.json
+```
+
+After the second vote the direct proof passes, but `lastSlot` stays
+at `"1050"` with `gap` set to `"11"`. The late vote at slot 1199 clears
+the gap and advances `lastSlot` to `"1204"`.
+
+Omit the case name from all three commands to compare all seven cases
+in file order. The checker exits with a nonzero status on the first
+difference, including skipped or reordered steps. It compares reported
+results only. Each client must verify the packets itself.
+
 ## Expected results
 
 | Case | Expected behavior |
