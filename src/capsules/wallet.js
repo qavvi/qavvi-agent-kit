@@ -1,5 +1,5 @@
 import bs58 from "bs58";
-import { signReviewedTransfer } from "./solana.js";
+import { inspectSolanaTransaction, signReviewedTransfer } from "./solana.js";
 import { amount, fields } from "./wire.js";
 
 const featureName = "solana:signTransaction";
@@ -178,7 +178,11 @@ function walletPreflight(settings, connection, message, selected) {
       },
     },
     async preview(review) {
-      check(disclosedReview === review, "Preflight disclosure not approved.");
+      check(
+        disclosedReview?.commitment === review.commitment &&
+          disclosedReview.reviewId === review.reviewId,
+        "Preflight disclosure not approved.",
+      );
       const preflight = await inspect(review);
       active(review);
       approvedReview = Object.freeze({ ...review, preflight });
@@ -264,10 +268,29 @@ export async function signWithWallet({
           options.message,
           selected,
         );
+  // The signing core is shared with the measured hardware image. Obtain
+  // disclosure consent here, before even the first token account read.
+  // Freeze the input for both independent verification passes. Neither
+  // user callbacks nor extensions can replace it while consent is pending.
+  if (guard) {
+    options.connection = guard.connection;
+    options.message = guard.message;
+    options.capsule = structuredClone(options.capsule);
+    const inspected = await inspectSolanaTransaction(options);
+    options.policy = inspected.policy;
+    check(
+      inspected.transfer.sender === sender &&
+        inspected.transfer.format === format &&
+        chains.get(inspected.policy.genesisHash) === chain,
+      "Wallet selection differs from the verified review.",
+    );
+    check(
+      (await guard.authorizeRpc(inspected)) === true,
+      "Preflight disclosure not approved.",
+    );
+  }
   return signReviewedTransfer({
     ...options,
-    authorizeRpc: guard?.authorizeRpc,
-    ...(guard && { connection: guard.connection, message: guard.message }),
     async confirm(review) {
       check(
         review.transfer.sender === sender &&
