@@ -1,0 +1,53 @@
+# Replay saved Solana authority checks
+
+A program may have changed its upgrade key yesterday and restored the original key today. A current check can miss that event. This command compares **every recorded slot** against a separately approved [authority lock](../../docs/authority-lock.md). It fails if any observation changed or has incomplete coverage.
+
+Run from the Agent Kit source checkout with its SDK dependencies installed and Node.js 22.13 or newer on macOS or Linux. The script needs no additional packages, network, wallet or signing keys. It reads local files and prints one JSON report to standard output.
+
+## Try the recorded Qavvi mint
+
+Start with a new output directory. This offline example rebuilds a lock from a public test fixture and compares it with the expected fixture digest.
+
+```sh
+mkdir -p replay-example/history
+cp tests/fixtures/authorities/qavvi.json replay-example/history/mint.json
+node cli/authorities.mjs lock F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump \
+  --record replay-example/history/mint.json --out replay-example/mint.lock.json
+node scripts/authority-replay/index.mjs replay-example/mint.lock.json \
+  --sha256 496439788061ba2e593e5c6b6f2b9000c885f9a69fe8592f04813a5f5fd3b47a \
+  --dir replay-example/history
+```
+
+Expect one matched slot, 484765545. This fixture demonstrates the format. For deployment checks, have reviewers verify the lock's accounts, authorities and program hashes independently. Store its exact SHA-256 in protected configuration. Never derive the trusted pin from candidate files during the replay.
+
+## Check an archive
+
+Use a dedicated, stable directory of raw JSON snapshots previously saved by `qavvi-authorities scan --save` or `qavvi-authorities check --live --save`. Keep the lock and report outside it. Run against a copy if a collector is still writing files.
+
+```sh
+node scripts/authority-replay/index.mjs security/authorities.lock.json \
+  --sha256 "$AUTHORITY_SHA256" --dir history > authority-history.json
+```
+
+Mainnet is the default. Add `--devnet` only for a separately pinned devnet archive. The script checks the exact file digest and network before reading observations. This mode does not verify detached approvals. If required, run the [signed approval check](../../docs/authority-checks.md) as a separate prerequisite with the same lock and its approved digest.
+
+Each file contains one raw account snapshot or an array of distinct accounts at a single slot. Split files for the same slot are grouped by public address. The tool checks every pinned address exactly once per slot, in lock order. Filenames never determine chronology.
+
+- Identical records across files are counted as duplicates. Different bytes for the same account and slot fail the entire replay, even if only supply differs.
+- Each slot must be at least the lock's baseline slot. Missing accounts, unlisted accounts, mixed networks and malformed data fail the run. No invalid file is silently skipped.
+- Use physical paths without symlinks, regular files without hard links and one directory containing only `.json` files. The limits are 128 files, 4 MiB per snapshot file, 64 MiB of snapshots in total and 128 KiB for the lock. Split larger archives into separate runs with the same approved lock.
+- Preserve the SDK's raw UTF-8 JSON. Compact and indented forms work. Duplicate keys, alternative escape sequences and lossy numbers fail validation.
+
+## Interpret the result
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every observed slot had complete coverage and matched the lock. |
+| 2 | Invalid pin, history or arguments. The `issue` code describes the failure. When present, `fileIndex` is one-based in sorted filename order. |
+| 3 | At least one slot changed or had unsupported authority fields. Inspect `results` even if the last slot matched. |
+
+The report lists results in increasing slot order. `changedSlots` and `incompleteSlots` can overlap. Each slot includes the total changed field count, up to eight changes with before and after values, and the count omitted. Use the [single-observation CLI](../../docs/authority-lock.md#stop-a-release-on-changes) for the full comparison with a complete saved batch in lock order. Mint `distinctSupplyValues` is informational. Supply changes across slots do not count as authority drift.
+
+The pin covers the lock only. It does not authenticate the origin, completeness or freshness of your snapshots. A matching archive cannot detect changes between recorded slots, establish present account state or verify Solana consensus. The report always sets `consensusVerified` to false.
+
+Run the offline tests with `node --test scripts/authority-replay/index.test.mjs`.

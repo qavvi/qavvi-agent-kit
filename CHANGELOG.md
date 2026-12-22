@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.0-rc.4 (source preview)
+
+- [Check an encrypted USDC payment archive](docs/usdc-recovery.md#from-the-terminal) from the terminal. Opt in to hardware and settlement verification with independent order terms.
+- Share SOL and USDC orders across application instances using [PostgreSQL](docs/postgres-store.md) or keep using a local [SQLite ledger](docs/order-store.md). Both use the same review and settlement checks.
+- Compare current order terms before displaying a receipt. The [HTTP handlers](examples/solana/merchant) enforce this check and support both ledgers.
+- [Replay a directory of saved account observations](scripts/authority-replay) against a pinned baseline. Each captured slot is checked, including earlier changes that reverted.
+- Exercise the [PostgreSQL restart checks](scripts/postgres-check), [SQLite contention tests](scripts/order-contention) and [offline Chromium checks](scripts/browser-check) from the source checkout.
+
 ## 0.31.0-rc.3 (source preview)
 
 - [Require release approvals](docs/authority-checks.md) from multiple ML-DSA-65 keys before checking program deployments and mint controls. Applications pin their own signer policy and minimum release sequence.

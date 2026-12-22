@@ -1,6 +1,7 @@
 // Mount this handler on an existing HTTPS application. It never listens,
 // requests a wallet signature, sends a transaction or logs a request.
 import { createHash, timingSafeEqual } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 const actions = new Map([
   ["/payments/create", ["id"]],
@@ -11,6 +12,9 @@ const actions = new Map([
   ["/payments/receipt", ["id"]],
 ]);
 const hex = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const signatureText = (value) =>
+  typeof value === "string" && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(value);
+const positive = (value) => Number.isSafeInteger(value) && value > 0;
 const object = (value) => value && Object.getPrototypeOf(value) === Object.prototype;
 const shape = (value, keys) =>
   object(value) &&
@@ -54,8 +58,7 @@ async function parse(request, keys) {
     throw Error();
   if (
     keys.includes("review") &&
-    (typeof input.signature !== "string" ||
-      !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(input.signature) ||
+    (!signatureText(input.signature) ||
       !shape(input.review, [
         "version",
         "message",
@@ -89,9 +92,24 @@ function authorized(session, csrf) {
   );
 }
 
+function terms(id, order) {
+  const { asset, sender, recipient, maxFeeLamports, slotWindow } = order;
+  return {
+    id,
+    asset,
+    sender,
+    recipient,
+    maxFeeLamports,
+    ...(asset === "SOL" ? { lamports: order.lamports } : { amount: order.amount }),
+    ...(slotWindow !== undefined && { slotWindow: structuredClone(slotWindow) }),
+  };
+}
+
 function receipt(id, row) {
   if (row.state !== "paid") return reject(409, "uncredited");
   const { asset, signature, slot, fee, creditedAt } = row;
+  if (!signatureText(signature) || !positive(slot) || !positive(fee) || !positive(creditedAt))
+    return reject(409, "check_status");
   return respond(200, {
     id,
     state: "paid",
@@ -138,47 +156,86 @@ export function createMerchantHandler({ origin, sessionFor, orderFor, store }) {
       return reject(415, "json_required");
 
     const cookie = h.get("cookie");
+    const csrf = h.get("x-csrf-token");
     if (!cookie) return reject(403, "forbidden");
     let session, input, order;
     try {
       session = await sessionFor(cookie);
-      if (!authorized(session, h.get("x-csrf-token"))) return reject(403, "forbidden");
+      if (!authorized(session, csrf)) return reject(403, "forbidden");
     } catch {
       return reject(403, "forbidden");
     }
-    const subject = session.subject;
+    const { subject, expiresAt: sessionDeadline } = session;
+    const active = (current) =>
+      Date.now() < sessionDeadline && authorized(current, csrf) && current.subject === subject;
     try {
       input = await parse(request, keys);
     } catch {
       return reject(400, "invalid_request");
     }
     const { id } = input;
+    if (!active(session)) return reject(403, "forbidden");
     try {
       order = await orderFor({ id, subject });
     } catch {
       return reject(503, "unavailable");
     }
     if (!order || order.id !== id || order.subject !== subject) return reject(404, "not_found");
-    if (!authorized(session, h.get("x-csrf-token")) || session.subject !== subject)
-      return reject(403, "forbidden");
+    if (!active(session)) return reject(403, "forbidden");
 
     // Customers with the same local order number still use distinct ledger IDs.
     const ledgerId = createHash("sha256")
       .update(JSON.stringify([subject, id]))
       .digest("hex");
     try {
+      const expected = terms(ledgerId, order);
+      const { asset, maxFeeLamports } = expected;
+      // A database or RPC read can outlive a session or an order revision.
+      // Discard stale responses. Never retry a possibly committed operation.
+      async function recheck() {
+        if (!active(session)) return reject(403, "forbidden");
+        let current, latest;
+        try {
+          current = await sessionFor(cookie);
+          if (!active(current)) return reject(403, "forbidden");
+        } catch {
+          return reject(403, "forbidden");
+        }
+        try {
+          latest = await orderFor({ id, subject });
+        } catch {
+          return reject(503, "unavailable");
+        }
+        if (!active(current) || !active(session)) return reject(403, "forbidden");
+        if (!latest || latest.id !== id || latest.subject !== subject)
+          return reject(404, "not_found");
+        if (!isDeepStrictEqual(expected, terms(ledgerId, latest)))
+          return reject(409, "check_status");
+      }
+
+      async function checkedStatus() {
+        const row = await store.status(ledgerId, expected);
+        // Older SDK builds silently ignore the second argument.
+        if (
+          row !== undefined &&
+          (row?.termsMatched !== true || row.id !== ledgerId || row.asset !== asset)
+        )
+          throw Error();
+        return row;
+      }
+
       if (url.pathname === "/payments/create") {
-        const { asset, sender, recipient, maxFeeLamports, slotWindow } = order;
-        const created = await store.create({
-          id: ledgerId,
-          asset,
-          sender,
-          recipient,
-          maxFeeLamports,
-          ...(asset === "SOL" ? { lamports: order.lamports } : { amount: order.amount }),
-          ...(slotWindow !== undefined && { slotWindow }),
-        });
+        const created = await store.create(expected);
+        const failure = await recheck();
+        if (failure) return failure;
         const { payment, signBy, settleBy, firstSlot, lastSlot } = created;
+        if (
+          created.id !== ledgerId ||
+          created.asset !== asset ||
+          !positive(signBy) ||
+          signBy <= Date.now()
+        )
+          return reject(409, "check_status");
         return respond(201, {
           id,
           asset,
@@ -196,18 +253,43 @@ export function createMerchantHandler({ origin, sessionFor, orderFor, store }) {
           },
         });
       }
+      const row = await checkedStatus();
+      const failure = await recheck();
+      if (failure) return failure;
+      if (!row) return reject(404, "not_found");
       if (url.pathname === "/payments/consume") {
         const { challenge, expiresAt } = input;
-        return (await store.consume({ id: ledgerId, challenge, expiresAt })) === true
+        const consumed = await store.consume({ id: ledgerId, challenge, expiresAt });
+        const failure = await recheck();
+        if (failure) return failure;
+        return consumed === true &&
+          positive(row.signBy) &&
+          Date.now() < Math.min(expiresAt, row.signBy)
           ? respond(200, { consumed: true })
           : reject(409, "signing_stopped");
       }
       if (url.pathname === "/payments/reconcile") {
-        const { order: latest, settlement } = await store.reconcile({
+        const {
+          order: latest,
+          settlement,
+          authorizesCredit,
+        } = await store.reconcile({
           id: ledgerId,
           review: input.review,
           signature: input.signature,
         });
+        const failure = await recheck();
+        if (failure) return failure;
+        if (
+          authorizesCredit !== false ||
+          latest.id !== ledgerId ||
+          latest.asset !== asset ||
+          settlement.signature !== input.signature ||
+          (latest.state === "paid" && latest.signature !== input.signature) ||
+          !positive(settlement.fee) ||
+          !positive(settlement.slot)
+        )
+          return reject(409, "check_status");
         return respond(200, {
           id,
           asset: latest.asset,
@@ -224,15 +306,19 @@ export function createMerchantHandler({ origin, sessionFor, orderFor, store }) {
           review: input.review,
           signature: input.signature,
         });
+        const latest = await checkedStatus();
+        const failure = await recheck();
+        if (failure) return failure;
+        if (latest?.signature !== input.signature) return reject(409, "check_status");
+        return receipt(id, latest);
       }
-      const row = await store.status(ledgerId);
-      if (!row) return reject(404, "not_found");
       if (url.pathname === "/payments/status") {
         const { asset, state, signBy, settleBy, firstSlot, lastSlot } = row;
         return respond(200, { id, asset, state, signBy, settleBy, firstSlot, lastSlot });
       }
       return receipt(id, row);
     } catch (error) {
+      if (!active(session)) return reject(403, "forbidden");
       if (error?.code === "QAVVI_NOT_FINALIZED") return reject(202, "not_finalized");
       return reject(409, "check_status");
     }

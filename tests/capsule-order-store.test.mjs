@@ -279,6 +279,30 @@ for (const asset of ["SOL", "USDC"]) {
         assert(!bytes.includes(secret));
       const restarted = connect();
       assert.deepEqual(restarted.status(order.id), final);
+      const slotWindow = {
+        firstSlot: order.firstSlot,
+        lastSlot: order.lastSlot,
+      };
+      assert.deepEqual(restarted.status(order.id, { ...args, slotWindow }), {
+        ...final,
+        termsMatched: true,
+      });
+      for (const changed of [
+        { id: "other" },
+        { sender: args.recipient, recipient: args.sender },
+        { [asset === "SOL" ? "lamports" : "amount"]: "2" },
+        { maxFeeLamports: "999999" },
+        { slotWindow: { ...slotWindow, lastSlot: order.lastSlot - 1 } },
+        { slotWindow: { ...slotWindow, firstSlot: order.firstSlot + 1 } },
+      ])
+        assert.throws(
+          () => restarted.status(order.id, { ...args, ...changed }),
+          /terms/,
+        );
+      assert.throws(() =>
+        restarted.status(order.id, asset === "SOL" ? usdc : sol),
+      );
+      assert.deepEqual(restarted.status(order.id), final);
       const reads = rpc.reads.length;
       await assert.rejects(restarted.verifyAndClaim(input), /pending/);
       assert.equal(restarted.consume(approval(order)), false);

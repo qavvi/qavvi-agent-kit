@@ -41,8 +41,10 @@ This checks the approved lock, application, network, release sequence, quorum an
 ```sh
 npx --no-install qavvi-authorities check authorities.lock.json \
   --approval approvals.json --policy policy.json \
-  --policy-sha256 "$APPROVED_POLICY_SHA256" --live
+  --policy-sha256 "$APPROVED_POLICY_SHA256" --live --save accounts.json
 ```
+
+Choose a fresh output file for every capture. Keep it outside your source tree. If the [GitHub Action](https://github.com/qavvi/solana-readiness-action/tree/47ff0806d7f81f5e7d8308d3c0c35d07f0fc352f/authorities) uses the protected variable `QAVVI_AUTHORITY_POLICY_SHA256`, run `export APPROVED_POLICY_SHA256="$QAVVI_AUTHORITY_POLICY_SHA256"` in the same trusted shell first.
 
 The command verifies approvals before contacting RPC, compares the accounts in a single finalized snapshot and checks the approval expiry again. Pin a recent minimum slot with `--min-slot` when freshness matters. Use `--record accounts.json` instead of `--live` to reproduce a captured observation. A stored observation can match even if the deployment changed later.
 

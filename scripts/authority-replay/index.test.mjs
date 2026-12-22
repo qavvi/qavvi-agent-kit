@@ -1,0 +1,255 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { spawnSync } from "node:child_process";
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { authorityDevnet } from "../../src/capsules/authorities.js";
+import { createAuthorityLock } from "../../src/capsules/authority-lock.js";
+
+const base = fileURLToPath(new URL(".", import.meta.url));
+const script = join(base, "index.mjs");
+const load = (name) =>
+  JSON.parse(
+    readFileSync(
+      join(base, "../../tests/fixtures/authorities", name + ".json"),
+      "utf8",
+    ),
+  );
+const qavvi = load("qavvi"),
+  usdc = load("usdc");
+const later = (record, slots) => ({ ...record, slot: record.slot + slots });
+function modified(record, edit) {
+  const copy = structuredClone(record);
+  const bytes = Buffer.from(copy.account.data[0], "base64");
+  const result = edit(bytes) ?? bytes;
+  copy.account.data[0] = result.toString("base64");
+  copy.account.space = result.length;
+  return copy;
+}
+
+function history(t, rows = [qavvi]) {
+  const cwd = mkdtempSync(join(base, ".test-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const path = (name) => join(cwd, name);
+  mkdirSync(path("records"));
+  const { text, sha256 } = createAuthorityLock(rows, {
+    addresses: rows.map((record) => record.address),
+    genesisHash: rows[0].genesisHash,
+  });
+  writeFileSync(path("baseline.json"), text);
+  function save(name, record) {
+    const file = path("records/" + name);
+    writeFileSync(
+      file,
+      typeof record === "string" || Buffer.isBuffer(record)
+        ? record
+        : JSON.stringify(record),
+    );
+    return file;
+  }
+  function run(
+    status = 0,
+    { lock = "baseline.json", dir = "records", pin = sha256, extra = [] } = {},
+  ) {
+    const args = [script, lock, "--sha256", pin, "--dir", dir, ...extra];
+    const result = spawnSync(process.execPath, args, {
+      env: {},
+      cwd,
+      encoding: "utf8",
+      timeout: 10000,
+      maxBuffer: 1024 * 1024,
+    });
+    assert.equal(result.status, status, result.stdout.slice(0, 200));
+    assert.equal(result.stderr, "");
+    assert.ok(
+      !result.stdout.includes(cwd) &&
+        !result.stdout.includes("PRIVATE_CONTENT"),
+    );
+    const output = JSON.parse(result.stdout);
+    assert.equal(output.consensusVerified, false);
+    assert.equal(output.matched, status === 0);
+    return output;
+  }
+  return { path, save, run, sha256 };
+}
+
+test("split records and SDK batches use slot and lock order, with supply changes informational", (t) => {
+  const { save, run } = history(t, [qavvi, usdc]);
+  const changedSupply = modified(usdc, (bytes) => {
+    bytes[36] ^= 1;
+  });
+  save(
+    "00.json",
+    JSON.stringify([later(changedSupply, 9), later(qavvi, 9)], null, 2) + "\n",
+  );
+  save("10.json", usdc);
+  save("20.json", qavvi);
+  save("30.json", Object.fromEntries(Object.entries(qavvi).reverse()));
+  const result = run();
+  assert.deepEqual(result, run());
+  assert.equal(result.files, 4);
+  assert.equal(result.duplicateRecords, 1);
+  assert.equal(result.slots, 2);
+  assert.equal(result.matchedSlots, 2);
+  assert.deepEqual(result.accounts, [
+    { address: qavvi.address, distinctSupplyValues: 1 },
+    { address: usdc.address, distinctSupplyValues: 2 },
+  ]);
+  assert.deepEqual(
+    result.results.map((r) => r.slot),
+    [qavvi.slot, qavvi.slot + 9],
+  );
+});
+
+test("any drift fails the history even after an authority returns to its original state", (t) => {
+  const { save, run } = history(t);
+  const minted = modified(qavvi, (bytes) => {
+    bytes[0] = 1;
+    bytes.fill(9, 4, 36);
+  });
+  save("one.json", qavvi);
+  save("two.json", later(minted, 1));
+  save("three.json", later(qavvi, 2));
+  const result = run(3);
+  assert.equal(result.matchedSlots, 2);
+  assert.equal(result.changedSlots, 1);
+  assert.deepEqual(
+    result.results.map((r) => r.matched),
+    [true, false, true],
+  );
+  const [{ address, field, before, after }] = result.results[1].changes;
+  assert.equal(address, qavvi.address);
+  assert.equal(field, "Mint");
+  assert.equal(before, null);
+  assert.equal(typeof after, "string");
+});
+
+test("unknown mint extensions fail coverage and cap the list of displayed changes", (t) => {
+  const { save, run } = history(t);
+  save(
+    "one.json",
+    modified(qavvi, (bytes) =>
+      Buffer.concat([
+        bytes,
+        ...Array.from({ length: 12 }, (_, i) => Buffer.of(100 + i, 0, 1, 0, i)),
+      ]),
+    ),
+  );
+  const result = run(3);
+  assert.equal(result.incompleteSlots, 1);
+  const [row] = result.results;
+  assert.deepEqual(row.incomplete, [qavvi.address]);
+  assert.equal(row.changes.length, 8);
+  assert.ok(row.omittedChanges > 0);
+  assert.equal(row.omittedChanges + row.changes.length, row.changedFields);
+});
+
+test("conflicting raw records in one slot fail even when only supply differs", (t) => {
+  const { save, run } = history(t);
+  save("a.json", qavvi);
+  save(
+    "b.json",
+    modified(qavvi, (bytes) => {
+      bytes[36] ^= 1;
+    }),
+  );
+  const result = run(2);
+  assert.equal(result.issue, "conflicting-record");
+  assert.equal(result.slot, qavvi.slot);
+});
+
+test("wrong pins and networks, repeated flags and unexpected CLI modes fail", (t) => {
+  const { save, run, sha256 } = history(t);
+  save("row.json", qavvi);
+  assert.equal(run(2, { pin: "0".repeat(64) }).issue, "invalid-lock");
+  assert.equal(run(2, { extra: ["--devnet"] }).issue, "invalid-lock");
+  for (const flags of [
+    { pin: "" },
+    { pin: sha256.toUpperCase() },
+    { extra: ["--sha256", sha256] },
+    { extra: ["--live"] },
+  ])
+    assert.equal(run(2, flags).issue, "invalid-arguments");
+  const development = { ...qavvi, genesisHash: authorityDevnet };
+  const dev = history(t, [development]);
+  dev.save("row.json", development);
+  assert.equal(
+    dev.run(0, { extra: ["--devnet"] }).genesisHash,
+    authorityDevnet,
+  );
+});
+
+test("missing, stale, foreign and mixed-slot batches cannot produce a partial success", (t) => {
+  const { save, run } = history(t, [qavvi, usdc]);
+  assert.equal(run(2).issue, "empty-history");
+  save("row.json", qavvi);
+  assert.deepEqual(run(2).missing, [usdc.address]);
+  for (const [data, issue] of [
+    [[qavvi, later(usdc, 1)], "invalid-batch"],
+    [[qavvi, qavvi], "invalid-batch"],
+    [later(qavvi, -1), "before-baseline"],
+    [{ ...qavvi, genesisHash: authorityDevnet }, "invalid-record"],
+    [{ ...qavvi, address: "unknown" }, "unexpected-account"],
+  ]) {
+    save("row.json", data);
+    assert.equal(run(2).issue, issue);
+  }
+});
+
+test("one malformed file fails the whole run without leaking filenames or contents", (t) => {
+  const { save, run } = history(t);
+  save("one.json", qavvi);
+  for (const value of ["PRIVATE_CONTENT", Buffer.of(255), {}, null, []]) {
+    save("two-PRIVATE_CONTENT.json", value);
+    assert.equal(run(2).fileIndex, 2);
+  }
+  save(
+    "two-PRIVATE_CONTENT.json",
+    JSON.stringify(qavvi).replace('"version":1', '"version":2,"version":1'),
+  );
+  assert.equal(run(2).issue, "ambiguous-json");
+  save("other.txt", "PRIVATE_CONTENT");
+  assert.equal(run(2).issue, "invalid-directory");
+});
+
+test("reject links in the lock, directory and snapshots", (t) => {
+  const { path, save, run } = history(t);
+  const record = save("row.json", qavvi);
+  symlinkSync("baseline.json", path("link"));
+  symlinkSync("records", path("alias"), "dir");
+  assert.equal(run(2, { lock: "link" }).issue, "unsafe-path");
+  assert.equal(run(2, { dir: "alias" }).issue, "unsafe-path");
+  const linked = path("records/linked.json");
+  symlinkSync("row.json", linked);
+  assert.equal(run(2).issue, "unsafe-path");
+  rmSync(linked);
+  linkSync(record, linked);
+  assert.equal(run(2).issue, "unsafe-path");
+});
+
+test("empty, oversized and excessive sets fail before any history is accepted", (t) => {
+  const { path, save, run } = history(t);
+  const sample = save("empty.json", "");
+  assert.equal(run(2).issue, "invalid-size");
+  truncateSync(sample, 4 * 1024 * 1024 + 1);
+  assert.equal(run(2).issue, "invalid-size");
+  // Sparse files exercise the directory budget before data is decoded.
+  truncateSync(sample, 1);
+  for (let i = 0; i < 16; i++)
+    truncateSync(save(i + ".json", ""), 4 * 1024 * 1024);
+  assert.equal(run(2).issue, "history-too-large");
+  for (let i = 16; i < 128; i++) save(i + ".json", "");
+  assert.equal(run(2).issue, "too-many-files");
+  truncateSync(path("baseline.json"), 128 * 1024 + 1);
+  assert.equal(run(2).issue, "invalid-size");
+});

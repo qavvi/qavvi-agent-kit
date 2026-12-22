@@ -55,7 +55,7 @@ await test("Packed SDK in offline Chromium", async (t) => {
       logLevel: "silent",
     });
   }
-  for (const path of ["payment/server", "order-store"]) {
+  for (const path of ["payment/server", "order-store", "postgres-store"]) {
     const name = "@qavvi/capsules/" + path;
     await t.test(name + " is Node-only", async () => {
       installed.resolve(name);

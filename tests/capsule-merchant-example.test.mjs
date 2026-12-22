@@ -239,10 +239,16 @@ test("fixed failure bodies, no automatic retry, no raw provider errors or disclo
   const { post, store, sessionFor, orderFor } = setup(t);
   const unavailable = { code: 409, body: { error: "check_status" } };
   assert.deepEqual(await post("create"), unavailable);
+  assert.deepEqual(await post("receipt"), unavailable);
+  store.status.mock.mockImplementation(async (id) => ({
+    id,
+    asset: "SOL",
+    state: "pending",
+    termsMatched: true,
+  }));
   assert.deepEqual(await post("claim", { id, signature, review }), unavailable);
   assert.deepEqual(await post("reconcile", { id, signature, review }), unavailable);
-  assert.deepEqual(await post("receipt"), unavailable);
-  for (const method of ["create", "verifyAndClaim", "reconcile", "status"])
+  for (const method of ["create", "verifyAndClaim", "reconcile"])
     assert.equal(store[method].mock.callCount(), 1);
   store.verifyAndClaim.mock.mockImplementation(() => {
     throw Object.assign(Error(review.opening), { code: "QAVVI_NOT_FINALIZED" });
@@ -252,7 +258,7 @@ test("fixed failure bodies, no automatic retry, no raw provider errors or disclo
     body: { error: "not_finalized" },
   });
   assert.equal(store.verifyAndClaim.mock.callCount(), 2);
-  assert.equal(store.status.mock.callCount(), 1);
+  assert.equal(store.status.mock.callCount(), 4);
   orderFor.mock.mockImplementation(() => {
     throw Error(review.opening);
   });
@@ -273,7 +279,9 @@ test("receipts project only paid public fields, reconciliation never invokes cla
     slot: 42,
     creditedAt: 123456789,
   };
-  store.status.mock.mockImplementation(() => ({
+  store.status.mock.mockImplementation(async (key) => ({
+    id: key,
+    termsMatched: true,
     ...row,
     review,
     privateValue: review.opening,
@@ -284,8 +292,8 @@ test("receipts project only paid public fields, reconciliation never invokes cla
     transactionUrl: "https://explorer.solana.com/tx/" + signature,
   };
   assert.deepEqual((await post("receipt")).body, expected);
-  store.reconcile.mock.mockImplementation(() => ({
-    order: { ...row, state: "reconcile" },
+  store.reconcile.mock.mockImplementation(async ({ id }) => ({
+    order: { ...row, id, state: "reconcile" },
     settlement: { ...row, review },
     authorizesCredit: false,
   }));
@@ -302,14 +310,127 @@ test("receipts project only paid public fields, reconciliation never invokes cla
   assert.equal(store.consume.mock.callCount(), 0);
 });
 
-test("the real SQLite store isolates two customers using the same order number", async (t) => {
+const paid = (id) => ({
+  id,
+  asset: "SOL",
+  termsMatched: true,
+  state: "paid",
+  signature,
+  fee: 5000,
+  slot: 42,
+  creditedAt: Date.now(),
+});
+
+test("old status APIs cannot authorize a receipt, signing or verification", async (t) => {
+  const { post, store } = setup(t);
+  store.status.mock.mockImplementation(async (key) => {
+    const row = paid(key);
+    delete row.termsMatched;
+    return row;
+  });
+  for (const [route, body] of Object.entries({
+    status: { id },
+    receipt: { id },
+    consume: { id, challenge: random(), expiresAt: Date.now() + 10000 },
+    claim: { id, signature, review },
+    reconcile: { id, signature, review },
+  }))
+    assert.deepEqual(await post(route, body), { code: 409, body: { error: "check_status" } });
+  for (const method of ["consume", "verifyAndClaim", "reconcile"])
+    assert.equal(store[method].mock.callCount(), 0);
+});
+
+test("async lookups cannot release a receipt for an expired session or changed order", async (t) => {
+  for (const [change, code] of [
+    [
+      ({ session }) => {
+        session.expiresAt = Date.now();
+      },
+      403,
+    ],
+    [
+      ({ sessionFor, session }) =>
+        sessionFor.mock.mockImplementation(() => ({ ...session, subject: "customer_b" })),
+      403,
+    ],
+    [
+      ({ orderFor, order }) =>
+        orderFor.mock.mockImplementation(() => ({ ...order, subject: "customer_b" })),
+      404,
+    ],
+    [
+      ({ order }) => {
+        order.lamports = "999";
+      },
+      409,
+    ],
+  ]) {
+    const app = setup(t);
+    app.store.status.mock.mockImplementation(async (key) => {
+      change(app);
+      return paid(key);
+    });
+    const result = await app.post("receipt");
+    assert.equal(result.code, code);
+    assert.deepEqual(Object.keys(result.body), ["error"]);
+  }
+});
+
+test("competing claims cannot substitute another signature in the displayed receipt", async (t) => {
+  const { post, store } = setup(t);
+  const other = bs58.encode(randomBytes(64));
+  let credited = false;
+  store.status.mock.mockImplementation(async (key) =>
+    credited
+      ? { ...paid(key), signature: other }
+      : { id: key, asset: "SOL", termsMatched: true, state: "pending" },
+  );
+  store.verifyAndClaim.mock.mockImplementation(async () => {
+    credited = true;
+  });
+  assert.deepEqual(await post("claim", { id, signature, review }), {
+    code: 409,
+    body: { error: "check_status" },
+  });
+  assert.equal(store.verifyAndClaim.mock.callCount(), 1);
+});
+
+test("a delayed reservation cannot release an expired signing approval or retry", async (t) => {
+  const { post, store } = setup(t);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  store.status.mock.mockImplementation(async (key) => ({
+    id: key,
+    asset: "SOL",
+    state: "open",
+    signBy: now + 5000,
+    termsMatched: true,
+  }));
+  store.consume.mock.mockImplementation(async () => {
+    now += 1000;
+    return true;
+  });
+  assert.deepEqual(await post("consume", { id, challenge: random(), expiresAt: now + 1000 }), {
+    code: 409,
+    body: { error: "signing_stopped" },
+  });
+  assert.equal(store.consume.mock.callCount(), 1);
+});
+
+test("the real SQLite store isolates users and terms through an async adapter", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qavvi-merchant-"));
   const store = openPaymentOrderStore({ path: join(dir, "ledger.db"), create: true });
   t.after(() => {
     store.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const { post, session, order } = setup(t, { store });
+  const { post, session, order } = setup(t, {
+    store: {
+      ...store,
+      status: async (...args) => store.status(...args),
+      consume: async (input) => store.consume(input),
+    },
+  });
   const reads = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(url, "https://api.mainnet.solana.com");
@@ -331,6 +452,13 @@ test("the real SQLite store isolates two customers using the same order number",
   assert.equal(sol.payment.lamports, order.lamports);
   assert.equal(Buffer.from(sol.payment.message, "base64").length, 152);
   assert.equal((await post("claim", { id, signature, review })).code, 409);
+  const lamports = order.lamports;
+  order.lamports = "999";
+  const consume = { id, challenge: sol.payment.challenge, expiresAt: Date.now() + 10000 };
+  assert.equal((await post("status")).code, 409);
+  assert.equal((await post("consume", consume)).code, 409);
+  order.lamports = lamports;
+  assert.equal((await post("status")).body.state, "open");
   session.subject = order.subject = "customer_b";
   order.asset = "USDC";
   order.amount = "123";
@@ -344,18 +472,15 @@ test("the real SQLite store isolates two customers using the same order number",
     (await post("consume", { id, challenge: sol.payment.challenge, expiresAt })).code,
     409,
   );
-  assert.equal(
-    (await post("consume", { id, challenge: usdc.payment.challenge, expiresAt })).code,
-    200,
-  );
-  assert.equal(
-    (await post("consume", { id, challenge: usdc.payment.challenge, expiresAt })).code,
-    409,
-  );
+  const reserve = () => post("consume", { id, challenge: usdc.payment.challenge, expiresAt });
+  const concurrent = await Promise.all([reserve(), reserve()]);
+  assert.deepEqual(concurrent.map((response) => response.code).sort(), [200, 409]);
   assert.equal((await post("status")).body.state, "pending");
   assert.equal((await post("receipt")).code, 409);
   assert.equal((await post("claim", { id, signature, review })).code, 409);
   session.subject = order.subject = "customer_a";
+  assert.equal((await post("status")).code, 409);
+  order.asset = "SOL";
   assert.equal((await post("status")).body.state, "open");
   assert.deepEqual(reads, [
     "getGenesisHash",

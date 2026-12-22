@@ -12,7 +12,9 @@ Run from the Agent Kit checkout. The handlers are in this repository. Both tests
 
 ## Mount in your app
 
-Use Node.js 24.22.1 or later on macOS or Linux and an SDK build with `@qavvi/capsules/order-store`. [Provision a private order ledger once](../../../docs/order-store.md#provision-once). Copy `handler.mjs` alongside your server code. Call this setup function once and route same-origin `POST /payments/*` requests to the returned `handle(request)`. Call `close()` during shutdown after requests drain.
+Use Node.js 24.22.1 or later on macOS or Linux and **`@qavvi/capsules` 0.31.0-rc.4 or later**. The handler requires `store.status(id, expected)` to confirm the stored order matches the current customer’s payment terms. It rejects existing rows without `termsMatched: true`, including responses from older SDKs.
+
+[Provision a private order ledger once](../../../docs/order-store.md#provision-once). Copy `handler.mjs` alongside your server code. Call this setup function once and route same-origin `POST /payments/*` requests to the returned `handle(request)`. Call `close()` during shutdown after requests drain.
 
 ```js
 import { openMerchant } from "./handler.mjs";
@@ -32,6 +34,8 @@ Supply the canonical HTTPS origin from server configuration, such as `https://sh
 - `sessions.verifyCookie` must authenticate the session, check revocation and return `null` or `{ subject, expiresAt, csrf }`. Use a stable customer ID, Unix milliseconds and a [session-bound CSRF token](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) of 32 random bytes in lowercase hex. Use secure, HttpOnly, SameSite cookies.
 - `orders.findForCustomer` must [authorize ownership](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) on every call. Return `null` or a server-owned record with `id`, `subject`, verified payer `sender`, merchant `recipient`, `asset`, `maxFeeLamports` and either `lamports` for SOL or `amount` for USDC. Use integer strings in raw units, such as `"12500000"` for 12.50 USDC. Keep terms immutable. Never reuse an ID for the same customer.
 - Apply rate limits, request timeouts and body limits at your HTTP edge. Disable request and response logging for these routes. Only send a private review with the payer’s explicit consent.
+
+Both lookups can run more than once per request. Keep them read-only. The handler rechecks the session, customer and payment terms after asynchronous operations. If a session expires while the ledger commits a reservation or credit, the handler withholds the response but the commit can still stand. Sign in again and check `status` before taking any further action.
 
 ## Call from the same origin
 

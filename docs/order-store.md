@@ -4,6 +4,12 @@ A customer can approve a payment, close their browser and come back after a time
 
 It creates one unsigned mainnet payment per merchant order, accepts its signing challenge once, and marks the order paid only after the SDK checks the hardware review and matching finalized transaction. It cannot sign, send, refund or retry a payment.
 
+Use [PostgreSQL](postgres-store.md) for application instances on separate hosts. Keep a single authoritative store per merchant. Running both backends against the same order IDs creates two independent sets of credits.
+
+## Match your current order
+
+Pass your original server-owned order terms as the second argument to `store.status(id, expected)`. The ledger rejects an ID, asset, sender, recipient, amount or fee cap that differs. If supplied, a slot window must contain the original stored window. Missing orders return `undefined`. Require `termsMatched === true` before showing a receipt against the current order. A plain `store.status(id)` does not compare terms.
+
 ## Provision once
 
 Use Node.js 24.22.1 or later on macOS or Linux with [built-in SQLite](https://nodejs.org/api/sqlite.html). Use an SDK build that exports `@qavvi/capsules/order-store`. In the Agent Kit checkout import `qavvi-agent-kit/solana/order-store`.

@@ -37,7 +37,7 @@ for (const asset of ["SOL", "USDC"]) {
         policy: {},
       },
     };
-    let row;
+    let row, storedTerms;
     const handle = createMerchantHandler({
       origin,
       sessionFor: () => session,
@@ -45,8 +45,12 @@ for (const asset of ["SOL", "USDC"]) {
       store: {
         create({ id: key, ...args }) {
           assert.deepEqual(args, terms);
-          row = { id: key, asset, state: "open" };
+          storedTerms = structuredClone({ id: key, ...args });
+          row = { id: key, asset, state: "open", signBy: expiresAt };
           return {
+            id: key,
+            asset,
+            signBy: expiresAt,
             payment: {
               sender: args.sender,
               recipient: args.recipient,
@@ -56,7 +60,11 @@ for (const asset of ["SOL", "USDC"]) {
             },
           };
         },
-        status: (key) => (key === row?.id ? row : undefined),
+        status(key, expected) {
+          if (key !== row?.id) return undefined;
+          assert.deepEqual(expected, storedTerms);
+          return { ...row, termsMatched: true };
+        },
         consume(input) {
           assert.deepEqual(input, { id: row.id, challenge, expiresAt });
           if (row.state !== "open") return false;
@@ -65,7 +73,11 @@ for (const asset of ["SOL", "USDC"]) {
         },
         reconcile(input) {
           assert.deepEqual(input, { id: row.id, ...evidence });
-          return { order: row, settlement: { slot: 20, fee: 5000 }, authorizesCredit: false };
+          return {
+            order: row,
+            settlement: { slot: 20, fee: 5000, signature: input.signature },
+            authorizesCredit: false,
+          };
         },
         verifyAndClaim(input) {
           assert.equal(row.state, "pending");
