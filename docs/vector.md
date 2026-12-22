@@ -4,6 +4,10 @@ Did the wallet authorize this exact swap? Did the same vault keep working after 
 
 The fee payer signed each Solana v1 transaction with Ed25519. A separate Vector program checks the post-quantum wallet authorizations inside those transactions. The verifier reports the two layers separately.
 
+## Trace a vault payout and a change of authority
+
+Use the [One-Time Vault and Q-Day Audit records](../examples/quantum-readiness/README.md) to follow a Winternitz payout and a Falcon-controlled test mint. The audit compares signed transactions with a snapshot of the program, token and multisig accounts. The snapshot comes from devnet RPC. You can repeat the reads without a wallet.
+
 ## Run the checks
 
 Use this checkout with Node.js 22 or 24. After installing dependencies you can disconnect from the network. These commands read public data, require no signing keys and submit nothing. The public fixtures live in the repository. The npm release of `@qavvi/capsules` 0.30.1 predates this feature.

@@ -17,6 +17,16 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+      - name: Replay the vault and Q-Day Audit offline
+        if: matrix.node == '24.22.1'
+        working-directory: examples/quantum-readiness
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bun" --no-audit --no-fund --ignore-scripts @oven/bun-linux-x64@1.5.0
+          export PATH="$RUNNER_TEMP/bun/node_modules/@oven/bun-linux-x64/bin:$PATH"
+          bun install --frozen-lockfile --ignore-scripts
+          bun run typecheck
+          bun run test
+          bun src/qday/export.ts --offline
       - name: Test the browser P-256 verifier against the recorded Intel quote
         run: node --import='data:text/javascript,globalThis.window%3D%7B%7D' --test tests/capsule-tdx.test.mjs
       - run: npm pack --dry-run

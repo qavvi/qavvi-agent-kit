@@ -1,0 +1,13 @@
+{
+  "label": "03-write-3072",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "payer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "signature": "2XQruTMBr7QiezJcJJCujzVNojGrK8dDzAd9ixP1GhuB6VMy3yZVaCrjqLSaRhQWwLuPWw4ryZ8RkxyQ9j3KcA7A",
+  "bytes": 3348,
+  "version": 1,
+  "lifetime": {
+    "blockhash": "D1z1Eet8eT5n6scztPNePgWqnyYfB61FUBtGU6rD179H",
+    "lastValidBlockHeight": "522958355"
+  },
+  "explorer": "https://explorer.solana.com/tx/2XQruTMBr7QiezJcJJCujzVNojGrK8dDzAd9ixP1GhuB6VMy3yZVaCrjqLSaRhQWwLuPWw4ryZ8RkxyQ9j3KcA7A?cluster=devnet"
+}

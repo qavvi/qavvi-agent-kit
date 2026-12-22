@@ -1,0 +1,24 @@
+[package]
+name = "one_time_vault"
+version = "0.1.0"
+description = "Qavvi devnet One-Time Vault for Solana Quantum Readiness challenge 3"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pinocchio = { version = "=0.12.0", default-features = false, features = ["cpi"] }
+pinocchio-system = "=0.7.1"
+# sha256 is a syscall on-chain; the `sha2` feature only matters for host builds.
+solana-sha256-hasher = { version = "3.1", features = ["sha2"] }
+# DKKW25 target-sum Winternitz over Keccak-256. Pinned: 0.1.x had no checksum and is forgeable.
+solana-winternitz = "=0.3.0"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

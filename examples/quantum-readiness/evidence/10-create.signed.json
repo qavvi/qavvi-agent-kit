@@ -1,0 +1,13 @@
+{
+  "label": "10-create",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "payer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "signature": "2MX2ciPXizYsfkPJEXFHBbifji6jQui3eW2rWqPEZ7bjqGKW141porqnD9KWzSpdByXMoZ6HRBUgozy3UGMRHy2p",
+  "bytes": 511,
+  "version": 1,
+  "lifetime": {
+    "blockhash": "Bp5E4bEoUwFqqU2Difeh3RyKZ6bi4AygkmdhpASmr4w6",
+    "lastValidBlockHeight": "522956463"
+  },
+  "explorer": "https://explorer.solana.com/tx/2MX2ciPXizYsfkPJEXFHBbifji6jQui3eW2rWqPEZ7bjqGKW141porqnD9KWzSpdByXMoZ6HRBUgozy3UGMRHy2p?cluster=devnet"
+}

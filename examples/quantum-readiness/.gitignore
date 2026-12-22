@@ -1,0 +1,11 @@
+node_modules/
+.env*
+*.key
+*-key.json
+*keypair*.json
+*.pem
+*.private.*
+*.lock.tmp
+*.retired*.json
+*.log
+.DS_Store

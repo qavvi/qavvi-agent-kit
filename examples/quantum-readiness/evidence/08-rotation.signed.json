@@ -1,0 +1,13 @@
+{
+  "label": "08-rotation",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "payer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "signature": "4yfN9rmK3BRevQBLpfHhhcFrsA7A1PB7xFtCBSxMb57etP3cqWyxnTdZpHDCWM6yyKwnttV7dvxFZbD4b7jbw1ay",
+  "bytes": 2823,
+  "version": 1,
+  "lifetime": {
+    "blockhash": "CmvFgL1UkcDHWncARVQC7i4u3tEvKUKfbVhNiYAr29b9",
+    "lastValidBlockHeight": "522945940"
+  },
+  "explorer": "https://explorer.solana.com/tx/4yfN9rmK3BRevQBLpfHhhcFrsA7A1PB7xFtCBSxMb57etP3cqWyxnTdZpHDCWM6yyKwnttV7dvxFZbD4b7jbw1ay?cluster=devnet"
+}

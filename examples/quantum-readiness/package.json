@@ -1,0 +1,19 @@
+{
+  "name": "qavvi-solana-readiness-devnet",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test src",
+    "typecheck": "tsc --noEmit -p .",
+    "recheck": "bun src/archive.ts"
+  },
+  "dependencies": {
+    "@blueshift-gg/solana-winternitz": "0.3.0",
+    "@quantum-ready/vector-kit": "file:./vendor/vector-kit",
+    "@solana/kit": "^8.6.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.9.0"
+  }
+}

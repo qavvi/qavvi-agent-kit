@@ -1,0 +1,13 @@
+{
+  "label": "02-transfer",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "payer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "signature": "2AWdikqo21yLzR3EKKtgoXH97jMTEsqAdqh8JQiENkTodjPkUDpegc5Jbxr2bzorTGdZy5Ux6WfvqvYSzhxp4uVP",
+  "bytes": 1118,
+  "version": 1,
+  "lifetime": {
+    "blockhash": "Gx1jtQVaf2hBa19hteDHYaZfLKGVWzB4BJcDiz7FrD29",
+    "lastValidBlockHeight": "522944921"
+  },
+  "explorer": "https://explorer.solana.com/tx/2AWdikqo21yLzR3EKKtgoXH97jMTEsqAdqh8JQiENkTodjPkUDpegc5Jbxr2bzorTGdZy5Ux6WfvqvYSzhxp4uVP?cluster=devnet"
+}

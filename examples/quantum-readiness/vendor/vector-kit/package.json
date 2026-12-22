@@ -1,0 +1,18 @@
+{
+  "name": "@quantum-ready/vector-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Vendored copy of @quantum-ready/vector-kit (do not edit here: run `bun scripts/sync-vector-kit.ts` in the challenges repo). Unaudited, devnet only.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@blueshift-gg/solana-winternitz": "^0.3.0",
+    "@blueshift-gg/solana-xmss": "^0.1.0",
+    "@noble/hashes": "^2.4.0",
+    "@noble/post-quantum": "^0.7.1",
+    "@solana/kit": "^8.6.0"
+  }
+}

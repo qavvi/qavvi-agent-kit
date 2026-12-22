@@ -1,0 +1,17 @@
+{
+  "label": "01-join",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "payer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "signature": "5n5aTASQE3SWQwj7CzfcmWFmZFsWwPhPAMhVETU9b4Bbv4SceU2eb6enwpsKBB85RNmaeZP88CTJTFXssC1Fi9NY",
+  "bytes": 206,
+  "version": 1,
+  "lifetime": {
+    "blockhash": "6bYxC17q8dAmy9rA32W2co9G5cdHbUn1rEkknLbtt9jh",
+    "lastValidBlockHeight": "522944667"
+  },
+  "explorer": "https://explorer.solana.com/tx/5n5aTASQE3SWQwj7CzfcmWFmZFsWwPhPAMhVETU9b4Bbv4SceU2eb6enwpsKBB85RNmaeZP88CTJTFXssC1Fi9NY?cluster=devnet",
+  "slot": "535977271",
+  "units": "287",
+  "fee": "5000",
+  "wire": "gQEAAQwAAABTJE9TkuQtW//IV1RRm4MymDqKg6mkfkW4g0kWda0WdAECeEEMRrUUiIYSBsUW6ljaMyvhye/LKWoQ9SBNmUbxYZIFSlNSKFTN0QPMLkYxo/UXkqxyfPHlCryXgorFmU88whAnAAAAAAQAAQAYAHF1YW50dW0tcmVhZHk6am9pbjpRYXZ2ae7xPMoIokJ61/HitN3dBTp9p52fYXp2hspJQoRqgWC/1ChTFB45u326BSbWjzLJsb7TPf3aLrhJ/YCAjtLfPQk="
+}

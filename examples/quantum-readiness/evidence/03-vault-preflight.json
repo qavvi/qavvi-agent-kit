@@ -1,0 +1,26 @@
+{
+  "program": "4BXR6Y9BbvzQ6eKwBvsdMpKfCrL1JHntmkJGbg7eQVfi",
+  "vault": "3hp4SSJLuaZkgtqwM6oYcX5anYkv6Q7TQxDYEw58hbgQ",
+  "recipient": "EXbee4D59MLbAHMX5PDdJ34AhNESujqir4ufMjrEZtG2",
+  "simulatedUnits": "41800",
+  "wrongRecipient": {
+    "slot": "535991351",
+    "instruction": 1,
+    "code": 6000
+  },
+  "duplicate": {
+    "slot": "535991351",
+    "instruction": 2,
+    "code": 6001
+  },
+  "afterTopUp": {
+    "slot": "535991351",
+    "instruction": 3,
+    "code": 6001
+  },
+  "reopen": {
+    "slot": "535991352",
+    "instruction": 2,
+    "code": 6002
+  }
+}

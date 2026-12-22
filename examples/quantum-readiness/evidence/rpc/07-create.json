@@ -1,0 +1,82 @@
+{
+  "blockTime": "1797969960",
+  "meta": {
+    "computeUnitsConsumed": "20646",
+    "costUnits": "23314",
+    "err": null,
+    "fee": "5000",
+    "innerInstructions": [
+      {
+        "index": 0,
+        "instructions": [
+          {
+            "accounts": [
+              0,
+              1
+            ],
+            "data": "11113e2f4GSXKZpnzTrLUtNxzztnE47jizs5YZpRfRrYKu4XGYJ7jHEGGdDWP1BL1r5FuJ",
+            "programIdIndex": 5,
+            "stackHeight": 2
+          },
+          {
+            "accounts": [
+              1
+            ],
+            "data": "2GkVyHSK4tK1qr4f5Vnjd5AHwucqnhL5D56LrMDTE6YSJ22r6XtyBaqBP7PVn6AA3FE4WYpjpjgidyFZbwyf53RBRjgcmhZH9d38MBqRWi91eTDV5anNqvsbMZLngTyD1QpVGq3nDysgKYzqJyCNhTmiMd1wCgabFzeWVLbDJXX1uDnvVtPFFH3GKJ97W6aU4Er6Qq2MGkcJj4dHAQZCCZuwB54ojC8ypejGVoNWom2VBqG6PosagTVMxa9Toy83acXqWa6LmYAFd8TR22HMYJrQL9nRvUyNmCLXiKv4nZozsmi4jDtc19rzMtu2GPxDf3Dno",
+            "programIdIndex": 6,
+            "stackHeight": 2
+          }
+        ]
+      }
+    ],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program SMRTzfY6DfH5ik3TKiyLFfXexV8uSG3d2UksSCYdunG invoke [1]",
+      "Program log: Instruction: CreateSmartAccount",
+      "Program 11111111111111111111111111111111 invoke [2]",
+      "Program 11111111111111111111111111111111 success",
+      "Program SMRTzfY6DfH5ik3TKiyLFfXexV8uSG3d2UksSCYdunG invoke [2]",
+      "Program log: Instruction: LogEvent",
+      "Program SMRTzfY6DfH5ik3TKiyLFfXexV8uSG3d2UksSCYdunG consumed 1048 of 1381196 compute units",
+      "Program SMRTzfY6DfH5ik3TKiyLFfXexV8uSG3d2UksSCYdunG success",
+      "Program SMRTzfY6DfH5ik3TKiyLFfXexV8uSG3d2UksSCYdunG consumed 20496 of 1400000 compute units",
+      "Program SMRTzfY6DfH5ik3TKiyLFfXexV8uSG3d2UksSCYdunG success",
+      "Program 11111111111111111111111111111111 invoke [1]",
+      "Program 11111111111111111111111111111111 success"
+    ],
+    "postBalances": [
+      "69625200",
+      "847175",
+      "4000000",
+      "0",
+      "6002004480",
+      "1",
+      "1141440"
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      "74477375",
+      "0",
+      "0",
+      "0",
+      "6002004480",
+      "1",
+      "1141440"
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": "535978318",
+  "transaction": [
+    "gQEAAgwAAADx2JrwN8yf1K3xzHTFrgqi7oED1PplLXigz/C5rWZDYwIHeEEMRrUUiIYSBsUW6ljaMyvhye/LKWoQ9SBNmUbxYZIT+7z+82pAajlQA6dign/M07FOHYqh/PMITr501PyAsyzDdd2WuDw7EM7y8fWxFEvigB4csKb7Hv+t7qObExzmoTyFpff74MqrPBxVpHyjjhFxhqODxvG4C/WnDxTnNn3qSBT2aRKvYB7pRY36wwgQrpa71zq6UYEQN/WqsKE/6gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABn6cetpaLSaDyTGDLDKI2lqRSxzzCBZhQvsBAW/0HEHAXBUAAAAABAYGVwAFAgwABAMABQYBxWb9501UMhEAAgACAAAAyP6IMV5If+L7r5GdeSY66UASW7FMdHD8H1HX0fhQ3oMHbOSp6UTkTT3mA4z3D1mfMR9T81AXCPrgXjbXTfbjPU8HAAAAAAAAAAICAAAAAAk9AAAAAABAMwdxlZIapCx671p/I7ZhXJhiGwdbahC+TmPI2vnBv2vDFWwRVXdRiJaq/mIxRRM0vd4IsbqBinb6DbC80uUE",
+    "base64"
+  ],
+  "transactionIndex": "6",
+  "version": 1
+}

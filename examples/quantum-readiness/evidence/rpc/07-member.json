@@ -1,0 +1,74 @@
+{
+  "blockTime": "1797969956",
+  "meta": {
+    "computeUnitsConsumed": "6412",
+    "costUnits": "7759",
+    "err": null,
+    "fee": "5000",
+    "innerInstructions": [
+      {
+        "index": 0,
+        "instructions": [
+          {
+            "accounts": [
+              0,
+              1
+            ],
+            "data": "11117aFhkseWLRtjECDuWtha75jVKuJVd4AvXGP2JzHm822A5ueSnkE5bCkAQvho8mHuYb",
+            "programIdIndex": 2,
+            "stackHeight": 2
+          },
+          {
+            "accounts": [
+              1
+            ],
+            "data": "",
+            "programIdIndex": 3,
+            "stackHeight": 2
+          }
+        ]
+      }
+    ],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program DbtwJUKgyCDmYds6k1137Pq28hX9g12LtfCWLkDHAzib invoke [1]",
+      "Program 11111111111111111111111111111111 invoke [2]",
+      "Program 11111111111111111111111111111111 success",
+      "Program 8g1iFffdk1rijdWT6dCTbnAdzB3FSc3bzeLAiUKcTrEp invoke [2]",
+      "Program 8g1iFffdk1rijdWT6dCTbnAdzB3FSc3bzeLAiUKcTrEp consumed 13 of 1394270 compute units",
+      "Program 8g1iFffdk1rijdWT6dCTbnAdzB3FSc3bzeLAiUKcTrEp success",
+      "Program DbtwJUKgyCDmYds6k1137Pq28hX9g12LtfCWLkDHAzib consumed 6412 of 1400000 compute units",
+      "Program DbtwJUKgyCDmYds6k1137Pq28hX9g12LtfCWLkDHAzib success"
+    ],
+    "postBalances": [
+      "74477375",
+      "733875",
+      "1",
+      "422300",
+      "422300"
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      "75216250",
+      "0",
+      "1",
+      "422300",
+      "422300"
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": "535978302",
+  "transaction": [
+    "gQEAAwwAAAB8e7KyZzFXoliZNWLDLtwsywnzTQaG/D8+063puPdxUQEFeEEMRrUUiIYSBsUW6ljaMyvhye/LKWoQ9SBNmUbxYZK0W1Ya3W+kzLadsl/Y/2X1dDfCE9AxyBwkTUCZAcGpGQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcgBDpnPNea/3DEMf1lpJ9UuVr+33nnShMgWIHPQcp8W7PLcRH3CrlgbZqD9V+AiO6uJbxUQxB2qNTiTuu4pFmMBcFQAAAAAEBAQuAAABAgMCCYjLa2fH4AIFQ/DRVw69XVqbCMBReGQizgg4Oq4kKy7PrvlU6cXLV4sAAAAAgSN/vXzUrgs4o4DQwX3o9u1UlCJtQqlY0bzVaVWRTF8kg+E9tIx7H9MmWi4WpWAmvRP3ZP3JWVzQJ7QXVvS9DQ==",
+    "base64"
+  ],
+  "transactionIndex": "7",
+  "version": 1
+}

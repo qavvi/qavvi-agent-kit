@@ -1,0 +1,17 @@
+{
+  "label": "10-create",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "payer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "signature": "2MX2ciPXizYsfkPJEXFHBbifji6jQui3eW2rWqPEZ7bjqGKW141porqnD9KWzSpdByXMoZ6HRBUgozy3UGMRHy2p",
+  "bytes": 511,
+  "version": 1,
+  "lifetime": {
+    "blockhash": "Bp5E4bEoUwFqqU2Difeh3RyKZ6bi4AygkmdhpASmr4w6",
+    "lastValidBlockHeight": "522956463"
+  },
+  "explorer": "https://explorer.solana.com/tx/2MX2ciPXizYsfkPJEXFHBbifji6jQui3eW2rWqPEZ7bjqGKW141porqnD9KWzSpdByXMoZ6HRBUgozy3UGMRHy2p?cluster=devnet",
+  "slot": "535989188",
+  "units": "13864",
+  "fee": "10000",
+  "wire": "gQIABAwAAACgo/Hay7ABOv35Q3mZuxlDnWMTCbxiGl6czZKgBrQedQMHeEEMRrUUiIYSBsUW6ljaMyvhye/LKWoQ9SBNmUbxYZIAH8puyD0ytcngvKeXD4BU9/gR/GhjRbFd+PgLkdGOHbCazBFvnbbVxQ3ZP4IwBPwmG+zBYow9YjbFvmHcuZV/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4Wcj+iDFeSH/i+6+RnXkmOulAEluxTHRw/B9R19H4UN6DBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKnAXBUAAAAABAMCNAAGASMABAYBAAABAAAAAE5ACAAAAAAAUgAAAAAAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQEUAMj+iDFeSH/i+6+RnXkmOulAEluxTHRw/B9R19H4UN6DAAACBQEDBgFDtfCdThxiqVchR5hChAYPq9c3fJE1c35+CQr1TkDMa3t48povmWMHHY3rG2Q0/+RsGKhj9s8Zey3sX9lyPZwJ7E6T8xgjyVoo/IZq5llEgqFz5Ndk3/tRaUMcEQ4n2Z4tfoWGoVdRWsrSRySIcAvb1zkUWXxK37m/YHkwT6cCDg=="
+}

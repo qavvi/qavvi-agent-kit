@@ -1,0 +1,33 @@
+{
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "program": "4BXR6Y9BbvzQ6eKwBvsdMpKfCrL1JHntmkJGbg7eQVfi",
+  "vault": "3hp4SSJLuaZkgtqwM6oYcX5anYkv6Q7TQxDYEw58hbgQ",
+  "recipient": "EXbee4D59MLbAHMX5PDdJ34AhNESujqir4ufMjrEZtG2",
+  "amountLamports": "750000",
+  "signature": "21au6QwreeGceALVwMx9MwVc3K7Lmg9MX38LwxwZfcwNJxrMkj9skMtYeDimfbeP3KsN6YtJJUxxZRHUfoshW1nC",
+  "slot": "535991357",
+  "rentRetainedLamports": "460925",
+  "unitsConsumed": 41800,
+  "winternitzVerified": true,
+  "feePayerScheme": "Ed25519",
+  "rpcCommitment": "finalized",
+  "spentStateSlot": "535991361",
+  "postSpendSimulations": {
+    "duplicate": {
+      "slot": "535991361",
+      "instruction": 0,
+      "code": 6001
+    },
+    "afterTopUp": {
+      "slot": "535991363",
+      "instruction": 1,
+      "code": 6001
+    },
+    "reopen": {
+      "slot": "535991363",
+      "instruction": 0,
+      "code": 6002
+    }
+  },
+  "consensusVerified": false
+}

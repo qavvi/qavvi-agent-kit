@@ -1,0 +1,13 @@
+{
+  "label": "08-proof",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "payer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "signature": "hJuV5R8XPCdpekGnEHqKVJjA2degn2o8fPws6E5Tt8Kqji3dmqgJrLwG1HbSv2h5jAP2NM8atdY8Yq8jqzEZWj2",
+  "bytes": 3766,
+  "version": 1,
+  "lifetime": {
+    "blockhash": "D9PcaJDBHHHqyJXDcDgA1PFcYGzQ6otUJQcFz3yx1rDi",
+    "lastValidBlockHeight": "522945961"
+  },
+  "explorer": "https://explorer.solana.com/tx/hJuV5R8XPCdpekGnEHqKVJjA2degn2o8fPws6E5Tt8Kqji3dmqgJrLwG1HbSv2h5jAP2NM8atdY8Yq8jqzEZWj2?cluster=devnet"
+}

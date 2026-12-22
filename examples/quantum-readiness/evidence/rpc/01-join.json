@@ -1,0 +1,42 @@
+{
+  "blockTime": "1797969710",
+  "meta": {
+    "computeUnitsConsumed": "287",
+    "costUnits": "1321",
+    "err": null,
+    "fee": "5000",
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH invoke [1]",
+      "Program log: Memo (len 24)",
+      "Program log: quantum-ready:join:Qavvi",
+      "Program Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH consumed 287 of 10000 compute units",
+      "Program Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH success"
+    ],
+    "postBalances": [
+      "99995000",
+      "1141440"
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      "100000000",
+      "1141440"
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": "535977271",
+  "transaction": [
+    "gQEAAQwAAABTJE9TkuQtW//IV1RRm4MymDqKg6mkfkW4g0kWda0WdAECeEEMRrUUiIYSBsUW6ljaMyvhye/LKWoQ9SBNmUbxYZIFSlNSKFTN0QPMLkYxo/UXkqxyfPHlCryXgorFmU88whAnAAAAAAQAAQAYAHF1YW50dW0tcmVhZHk6am9pbjpRYXZ2ae7xPMoIokJ61/HitN3dBTp9p52fYXp2hspJQoRqgWC/1ChTFB45u326BSbWjzLJsb7TPf3aLrhJ/YCAjtLfPQk=",
+    "base64"
+  ],
+  "transactionIndex": "13",
+  "version": 1
+}

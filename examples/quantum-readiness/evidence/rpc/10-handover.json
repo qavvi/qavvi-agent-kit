@@ -1,0 +1,44 @@
+{
+  "blockTime": "1797973291",
+  "meta": {
+    "computeUnitsConsumed": "2370",
+    "costUnits": "3699",
+    "err": null,
+    "fee": "5000",
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program BPFLoaderUpgradeab1e11111111111111111111111 invoke [1]",
+      "New authority Some(EXbee4D59MLbAHMX5PDdJ34AhNESujqir4ufMjrEZtG2)",
+      "Program BPFLoaderUpgradeab1e11111111111111111111111 success"
+    ],
+    "postBalances": [
+      "989950",
+      "28708675",
+      "1",
+      "1154475"
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      "994950",
+      "28708675",
+      "1",
+      "1154475"
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": "535992209",
+  "transaction": [
+    "gQEAAgwAAAAVpcTs0yfG5MJbMkOJh/ljvPjcHUeQP3Cko/Sf9nUOxAEEeEEMRrUUiIYSBsUW6ljaMyvhye/LKWoQ9SBNmUbxYZJ5emoepHQMg2Ntalty1lXZendWnlHjVQwEivLfq5i8FwKo9pFOiKGw4hAVPvdjrisAwrk9FsEk0sBTehAEgAAAyP6IMV5If+L7r5GdeSY66UASW7FMdHD8H1HX0fhQ3oPAXBUAAAAABAIDBAABAAMEAAAAvCvGvZdfIIZ6a4zApomB3rakO/IHXvcSIeE+F4ANd4bPdv49jfOoaAfyTHccMKIQgSahg7nqrc7rlpl+LbjzAg==",
+    "base64"
+  ],
+  "transactionIndex": "5",
+  "version": 1
+}
