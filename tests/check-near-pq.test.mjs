@@ -34,13 +34,13 @@ function fixture({ searchParams: q }) {
   };
 }
 
-test("only fresh public GET challenges are sent to the configured five Moss models", async () => {
+test("only fresh public GET challenges are sent to each configured Moss model", async () => {
   const requests = [];
   const result = await checkNearPq(async (url, options) => {
     requests.push([url, options]);
     return Response.json(fixture(url));
   });
-  assert.equal(requests.length, 10);
+  assert.equal(requests.length, 2 * gpuModels.length);
   const nonces = new Set();
   for (const [index, [url, options]] of requests.entries()) {
     assert.equal(url.origin + url.pathname, "https://cloud-api.near.ai/v1/attestation/report");
@@ -65,7 +65,7 @@ test("only fresh public GET challenges are sent to the configured five Moss mode
     assert.ok(options.signal instanceof AbortSignal);
     assert.deepEqual(options.headers, { accept: "application/json", "x-no-aliasing": "true" });
   }
-  assert.equal(nonces.size, 10);
+  assert.equal(nonces.size, 2 * gpuModels.length);
   assert.equal(result.attestationVerified, false);
   assert.equal(result.inferenceAttempted, false);
   assert.equal(result.models.length, gpuModels.length);
@@ -154,7 +154,7 @@ test("no retries or raw output on outages, unexpected JSON or oversized response
         return new Response("sensitive", { status: 400 });
     }
   });
-  assert.equal(attempts, 5);
+  assert.equal(attempts, gpuModels.length);
   assert.ok(result.models.every((row) => row.comparison === "inconclusive"));
   assert.equal(result.models[0][hybrid].observation, "transient-error");
   assert.equal(result.models[1][hybrid].observation, "request-failed");

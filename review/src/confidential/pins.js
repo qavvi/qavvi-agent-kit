@@ -1,6 +1,9 @@
-import { deepseekId, getGpuModel, gpuId } from "../../shared/gpu-models.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { deepseekId, deepseekResearchId, deepseek1214Id, deepseek1214ResearchId,
+  qwenResearchId, getGpuModel, gpuId, usesSnp } from "../../shared/gpu-models.js";
 
-// Deployment allowlist, reviewed 2026-12-20 UTC from separately verified public
+// Deployment allowlist, reviewed 2026-12-22 UTC from separately verified public
 // Intel/NVIDIA evidence. This is trust on first verification. The hashes lock
 // the observed deployments, not a claim of an independent code audit.
 const gateway = {
@@ -29,7 +32,9 @@ const deepseekKey =
 
 // Only accept deployments explicitly reviewed for the exact route.
 const deployments = new Map([
-  [deepseekId, deepseekDeployments],
+  [deepseekId, deepseekDeployments.slice(0, 2)],
+  [deepseekResearchId, deepseekDeployments.slice(0, 2)],
+  [qwenResearchId, [qwenDeployment, qwen38Deployment]],
   [gpuId, [qwenDeployment, glmDeployment]],
   ["Qwen/Qwen3.6-35B-A3B-FP8", [qwenDeployment]],
   ["Qwen/Qwen3-VL-30B-A3B-Instruct", [qwenDeployment]],
@@ -38,6 +43,50 @@ const deployments = new Map([
 // Bind both GLM workers to the same reviewed key before encryption.
 const glmKey =
   "5a0210f2442c79355784f9de021985429561da5bacc3a4424b01ac52b7e0caff";
+
+// Shared hardware runs more than one model. Bind each route to its own
+// attested key so changing the model ID cannot select another checkpoint.
+const keys = new Map([
+  [gpuId, glmKey],
+  [deepseekId, deepseekKey],
+  [deepseekResearchId, "88fbc43bdd80a7cc51c3f47ac7ec88b37efe2471b4e20a651281fbd81adcee78"],
+  [deepseek1214Id, "9ea0eac49b49624d5567c5b4f2d093beabe610e98e5e494cb20b22f27d754aa7"],
+  [deepseek1214ResearchId, "256f4805c52a9a3ff73120cd085f8efcf916bcc2d68b203c13efa72d65db6f34"],
+  ["Qwen/Qwen3.8-27B", "89154a43a47684742c3d1753252bb6f49f61da9d8c84fc9b1def2df130cb2d93"],
+  [qwenResearchId, "a98ab3b8ad5da12d18bf8896bafbefa52fe1b7d721de695a235bdecd68fdb07e"],
+  ["Qwen/Qwen3.6-35B-A3B-FP8", "89fb781a9530473a6d3bddd6bb0a0536c8d155058798edae88b19153bd8f4350"],
+  ["Qwen/Qwen3-VL-30B-A3B-Instruct", "c6eb7050db6f17486e179a0b393b73430e2db4e08d4dfb5d8fa1f8e2f8d98b6d"],
+]);
+
+// Both AMD workers use the same static Compose manifest, with no mutable
+// manager. Require both processors in addition to the measured software.
+const snpDeployment = "ae58532f90da82a0ca72ed0acab8bcafa5c40b5172cc853eebed542f6919f311";
+const snpLaunch = "88eb78db63abd0a11b69563da09dd4e9088a73a4c80a6661aae04061c9e7d57f88723640bc6246583c80859f1ff5778e";
+const processorHashes = [
+  "01ce5f931a5f8b02eb81aebc52f0a806f47c5fddb3ca1b16846bcf56264b6125",
+  "eea3e5be8ba4c4602beb5a50079231c6190878c7f002cef85ae319a45e503f13",
+];
+
+function checkSnpDeployment(d) {
+  if (d.composeManager || d.runtimeMeasurements?.osImageHash ||
+      d.runtimeMeasurements?.snpLaunchMeasurement !== snpLaunch ||
+      d.runtimeMeasurements?.composeHash !== snpDeployment)
+    throw new DeploymentChangedError();
+}
+
+// The NEAR SDK verifies the complete evidence, nonce, signature, revocation
+// and key binding first. This additional allowlist only identifies replicas.
+// Require the reviewed dstack framing (4 bytes), SNP report version 5 and
+// the 64-byte CHIP_ID at offset 0x1a0 of the AMD attestation report.
+export function processorHash(report) {
+  const raw = report?.dstackAttestation;
+  if (typeof raw !== "string" || !/^0003811205000000[0-9a-f]{8752}$/.test(raw))
+    throw new DeploymentChangedError();
+  const chip = hexToBytes(raw.slice(2 * (4 + 0x1a0), 2 * (4 + 0x1e0)));
+  const hash = bytesToHex(sha256(chip));
+  if (!processorHashes.includes(hash)) throw new DeploymentChangedError();
+  return hash;
+}
 
 // See tests/fixtures/near-dec16-actions.json. Each later GLM or Qwen state
 // expires exactly one superseded event under the measured manager's rules.
@@ -278,7 +327,7 @@ const beforeProxyUpdate = new Map([
 // December 17 and 18. Each measured worker deployed the new proxy.
 // Match the full reviewed log or an exact seven-day retention state.
 // See tests/fixtures/near-dec18-update.json and docs/gpu-receipts.md.
-const workers = new Map([
+const beforeDec21 = new Map([
   [qwenDeployment, new Map([
     ["da2ad03bb4de2c3e23d8b4d5bffc6ac374f06f59b7731cbfe268b697e48b665e", Date.parse("2026-12-18T22:12:19Z")],
     ["72216ffb77eadb6d81d26590b77905ce9b4b4ff411e7264cdc1af36ab0f2cd82", Date.parse("2026-12-22T17:30:33Z")],
@@ -446,6 +495,50 @@ export class EvidenceUnavailableError extends Error {
   }
 }
 
+// December 21. Only the shared Qwen 3.6 proxy changed. NEAR now
+// advertises two DeepSeek workers. Keep the retired third for imports.
+const workers = new Map(beforeDec21);
+workers.set(qwenDeployment, new Map([
+  ["893e7d0589907f898e72e690a0dc590d9cba3859ec0bd555c71f62d407bff77d", Date.parse("2026-12-21T22:32:11Z")],
+  ["21b66b56aa0eae00ec44005b6f3f403309606c8dfc88c4e1d4a727faf9c12f75", Date.parse("2026-12-22T17:30:33Z")],
+  ["e7ee2f5b8f32768ac98fe595f287bf5208d746dd7c555f27bc21ca5fe2a5e33b", Date.parse("2026-12-22T17:31:35Z")],
+  ["7e0cba5234bc2248cc043704df6add6beff90966eb4aec78e6b90bf0d710b3a3", Date.parse("2026-12-22T17:31:52Z")],
+  ["1a97594029563ee74bfe2b454d21f1affdbf4f8b9769f457666a3a84c704c25f", Date.parse("2026-12-23T06:22:12Z")],
+  ["fdb1b2494c1d0110fc25578efe89709ae81cd90b1de227ecd64074397821ee23", Date.parse("2026-12-23T06:29:33Z")],
+  ["639730ee8dbb4f8fc3f677adc89e4843a4cb2f8e1f508d4f82278fed88aa9cc1", Date.parse("2026-12-23T06:31:21Z")],
+  ["b52c18b1cdef4945e8770828ebdf794c421fb5e9198a9121219bb9f2de25880d", Date.parse("2026-12-23T06:40:31Z")],
+  ["4282623640173d407d5c1bad1716be75925d82b66abd98da3d587a8cb7496dca", Date.parse("2026-12-23T06:42:24Z")],
+  ["8f02540e8839ac3fa7cb02c4a5de5363d1fecc6dd5181c4c25f995a418f33170", Date.parse("2026-12-23T06:44:06Z")],
+  ["129f7b1736ececd65d3e8006b0059e2ebd58e4177fbf29866e798d7dfd8e7982", Date.parse("2026-12-23T07:04:26Z")],
+  ["8fd84af51f78f3f7dfba7a2eda0454527c9fe4c629c788f100d9e06864eec246", Date.parse("2026-12-23T07:10:31Z")],
+  ["dfe2322a8f6ece213020404b5e664413b693d771fde0010bf40b0cf3533ab494", Date.parse("2026-12-23T07:18:02Z")],
+  ["4d0d27b2500047158ea93b93c464059056887a2b49eb2c0dc1c397d024c7f373", Date.parse("2026-12-23T07:21:17Z")],
+  ["abd09ab35a9de66aa9daee93d5d6b2c574de37edc42117e85e7ec3e4462576ba", Date.parse("2026-12-23T20:08:07Z")],
+  ["909d0bc9f889b1fe1ab5bdd126e705fa923737d356161cbfa07ad75b1b1dc2df", Date.parse("2026-12-23T20:08:23Z")],
+  ["452eedd615f0e2ef4aea0fdd6fff0b965044fe7f57f3c608a3007051f6c27649", Date.parse("2026-12-23T22:09:42Z")],
+  ["b0c0de0508948bf8ccc62cb41f5e6f2fb4b5353b77b95e2f0b6974307f2809bb", Date.parse("2026-12-23T22:12:23Z")],
+  ["b89e7d7e85029527127baedc7df8b2d913c0711efbef2f65229ff9ade24db007", Date.parse("2026-12-24T07:13:42Z")],
+  ["adb9c93c507b2ca702a404004041f49a3378b6e7d78bb32f16b9672431573036", Date.parse("2026-12-24T07:13:43Z")],
+  ["bde6f0d399882a4a8ec3eceeb3f912f5265619d69fbf09e4999e9d59821d7bef", Date.parse("2026-12-24T07:13:53Z")],
+  ["6cb21a82a78738c75bddfea86e76e4b30cc11c9c32bfddc265eeb924230d557c", Date.parse("2026-12-24T18:54:54Z")],
+  ["05787615a62418c691505f82158f0d9c588534fa36ca9ef2cc9dcbe127dc32c0", Date.parse("2026-12-24T19:01:33Z")],
+  ["a20855b42427e7986afaebd3d82b9f2e867f6e8585effc418f43f6f28a7f9c07", Date.parse("2026-12-24T19:09:20Z")],
+  ["db33d0431d6f5c157038bd99125743dbcbdf667876057fb840bfba0e18824723", Date.parse("2026-12-24T19:19:06Z")],
+  ["e7193bd493213260d53c7082af9a7f89c3afc306c7c4cdf0f8017fa488772ac0", Date.parse("2026-12-24T20:20:02Z")],
+  ["25f7898cc88c2f6f9438bae9106bf899a95be2c68589df5da4008e60056e545c", Date.parse("2026-12-24T20:32:27Z")],
+  ["c5d23fb07f7078fc5eedd8516c44f14459b400b1193b44d3a054c4c386175c94", Date.parse("2026-12-24T20:46:25Z")],
+  ["56a2b2469a247059ed8f43b9d5cff681a85e752b74f0f72167d1d614a23ce047", Date.parse("2026-12-24T20:51:43Z")],
+  ["4a04c33a1114db5f4b868ab51ee93354bf24ea6ca493029e6dcc1b352dd6662f", Date.parse("2026-12-25T04:07:39Z")],
+  ["de677d21cda1f6e278adc64cd5608c35c784e9a150bec89b78e5901370b1a45e", Date.parse("2026-12-25T18:25:56Z")],
+  ["2d3c51e91c82f5538db8c3c2cb00e8e24857da921d2dc8a384508e83128845c6", Date.parse("2026-12-25T19:48:53Z")],
+  ["9abf65466c88bce1c41aab2d255d8b5560a987cc527d48bd8f4809dfe587f176", Date.parse("2026-12-25T19:53:22Z")],
+  ["fdbfbd48df096388a47d5fd9a5693c80d6c439f00a0ef781a59d8c87e862efd2", Date.parse("2026-12-25T19:57:25Z")],
+  ["d67032dbb02a58cef3cf3cbdc98e32ee1475360dbfa88cc25d4fc5932ae16997", Date.parse("2026-12-25T20:05:48Z")],
+  ["53492790ca7434aec4b2216f01046249e0041ffb398bd7d0b7064489fa39114a", Date.parse("2026-12-25T22:12:19Z")],
+  ["7f94e88a95bb28133391611ee76debbd8251b4b6d4352983b5cfd0ff2ee085ca", Date.parse("2026-12-28T22:21:07Z")],
+]));
+workers.delete(deepseekDeployments[2]);
+
 export class DeploymentChangedError extends Error {
   constructor() {
     super("NEAR AI’s deployment does not match the approved version. No prompt was sent.");
@@ -482,13 +575,23 @@ export function verifyGpuEvidence(verify, signal) {
 // evidence even if one individual report would pass all checks by itself.
 export function checkWorkerSet(models, id = gpuId) {
   const policy = getGpuModel(id);
+  const signingKey = keys.get(id);
+  if (!signingKey || models.some(m => m.signingPublicKey !== signingKey ||
+      (m.report?.modelName !== undefined && m.report.modelName !== id)))
+    throw new DeploymentChangedError();
+  if (usesSnp(id)) {
+    const chips = new Set(processorHashes);
+    if (models.length !== chips.size || policy?.workerCount !== chips.size)
+      throw new DeploymentChangedError();
+    for (const m of models) {
+      checkSnpDeployment(m.deployment);
+      if (!chips.delete(processorHash(m.report))) throw new DeploymentChangedError();
+    }
+    return;
+  }
   const expected = new Set(deployments.get(id));
   if (!policy || policy.workerCount !== expected.size)
     throw Error("Unknown worker set.");
-  if (id === deepseekId && models[0]?.signingPublicKey !== deepseekKey)
-    throw new DeploymentChangedError();
-  if (id === gpuId && models[0]?.signingPublicKey !== glmKey)
-    throw new DeploymentChangedError();
   requireWorkers(models, expected);
 }
 
@@ -512,6 +615,7 @@ function requireWorkers(models, expected) {
 // recompute it from the full log before any report can be trusted.
 const receiptPolicies = new Map([
   ["current", workers],
+  ["before-dec21", beforeDec21],
   ["before-proxy-update", beforeProxyUpdate],
   ["before-flux-removal", beforeFluxRemoval],
   ["before-qwen-restart", beforeQwenRestart],
@@ -520,11 +624,13 @@ const receiptPolicies = new Map([
   ["legacy", archivedWorkers],
 ]);
 
-export function receiptGeneration(attestations) {
+export function receiptGeneration(attestations, id) {
+  if (usesSnp(id)) return "current";
   const hashes = attestations.map((report) =>
     report.composeManagerAttestation.actionsHash.replace(/^0x/i, "").toLowerCase(),
   );
   for (const [generation, policy] of receiptPolicies) {
+    if (id === deepseekId && (generation === "current") !== (attestations.length === 2)) continue;
     const logs = Array.from(policy.values());
     if (hashes.length && hashes.every((hash) => logs.some((set) => set.has(hash))))
       return generation;
@@ -533,6 +639,11 @@ export function receiptGeneration(attestations) {
 }
 
 export function checkReceiptWorkerSet(models, id, generation) {
+  if (id === deepseekId && generation !== "current") {
+    if (!receiptPolicies.has(generation) || models[0]?.signingPublicKey !== deepseekKey)
+      throw new DeploymentChangedError();
+    return requireWorkers(models, new Set(deepseekDeployments));
+  }
   if (generation === "legacy" && id === gpuId)
     return requireWorkers(models, new Set(deployments.get(id)));
   checkWorkerSet(models, id);
@@ -573,15 +684,18 @@ export async function checkPins(d, kind, id = gpuId) {
     composeHash === gateway.compose
   )
     return;
+  if (kind === "model" && usesSnp(id)) return checkSnpDeployment(d);
   if (kind === "model")
     return checkModelPins(d, deployments.get(id), workers);
   throw new DeploymentChangedError();
 }
 
 export async function checkReceiptPins(d, id, generation) {
+  if (usesSnp(id) && generation === "current") return checkSnpDeployment(d);
   const policy = receiptPolicies.get(generation);
   if (!policy) throw new DeploymentChangedError();
-  return checkModelPins(d, deployments.get(id), policy);
+  const allowed = id === deepseekId && generation !== "current" ? deepseekDeployments : deployments.get(id);
+  return checkModelPins(d, allowed, policy);
 }
 
 async function checkModelPins(d, allowed, pins) {

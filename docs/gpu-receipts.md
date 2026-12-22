@@ -40,15 +40,33 @@ The verifier uses the exact, case-sensitive model ID in the signed text. Both mo
 | `Qwen/Qwen3.6-35B-A3B-FP8` | 1 | `e4b83d92` |
 | `Qwen/Qwen3-VL-30B-A3B-Instruct` | 1 | `e4b83d92` |
 | `Qwen/Qwen3.8-27B` | 2 | `e4b83d92` and `32e60a84` |
-| `deepseek-ai/DeepSeek-V4.1-Flash-1017` | 3 | `b18b8dbe`, `e3902667` and `edabf803` with pinned Ed25519 key |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017` | 2 | `b18b8dbe` and `e3902667`, with `edabf803` also required for historical three-report receipts |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 2 | `ae58532f` on two approved AMD processors |
+| `Qwen/Qwen3.8-27B-abliterated` | 2 | `e4b83d92` and `32e60a84` |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated` | 2 | `b18b8dbe` and `e3902667` |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated` | 2 | `ae58532f` on two approved AMD processors |
 
-All deployments for a model must report the same signing key. GLM and DeepSeek each have a pinned key. Historical two-worker receipts can verify against one complete archived deployment set. New requests always require the current set. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
+Moss labels the three experimental variants **Research**. They have reduced safeguards and separate signing keys. GLM 5.3 Flash remains the default.
+
+All deployments for a model must report the same signing key. Every current route has its own pinned key. Historical receipts can verify against one complete archived deployment set. New requests always require the current set. The signature binds the model ID and hashes but cannot identify the physical machine that served the request.
 
 **GLM receipts from the worker restart on December 16, 2026 UTC.** NEAR briefly reported one GLM worker. A receipt saved during this interval with only one worker report cannot be verified by this release, even in offline mode. There is no way to distinguish it from a receipt with its second report removed. The verifier rejects both.
 
-Full verification checks each worker’s Intel TDX report, the claimed signing key, NVIDIA GPU evidence, measured launcher and deployment manager actions. It requires current accepted security status and the [pinned deployment measurements](../review/src/confidential/pins.js). These pins came from previously observed deployments. They provide continuity and do not establish independent source provenance. A changed policy, stale evidence or unavailable verification service can prevent verification. The verifier never treats an inconclusive hardware check as success.
+Full verification checks the signing key, NVIDIA GPU evidence and the CPU report. Intel TDX workers also require the measured launcher and deployment manager actions. AMD SEV-SNP workers require the approved launch measurement, static deployment manifest and exact pair of processor fingerprints. It requires current accepted security status and the [pinned deployment measurements](../review/src/confidential/pins.js). These pins came from previously observed deployments. They provide continuity and do not establish independent source provenance. A changed policy, stale evidence or unavailable verification service can prevent verification. The verifier never treats an inconclusive hardware check as success.
 
 The report includes the worker key, an attestation nonce, measurement logs, deployment configuration and action history. Sharing the file can reveal which model was used and link repeated copies of the receipt or evidence. The original browser provided a fresh challenge. Rechecking a stored challenge proves consistency with the saved evidence and cannot establish current worker liveness or when the exchange occurred. No receipt independently establishes the model weights, response accuracy, data deletion, or post-quantum protection.
+
+### AMD workers and additional models, December 22, 2026 UTC
+
+NEAR inference SDK 0.5.0 checks the AMD certificates, revocation list, signed reports, challenge and key binding. Each DeepSeek 1214 worker must match the launch measurement beginning with `88eb78db` and deployment beginning with `ae58532f`. The attested Compose file matched [the published deployment](https://github.com/nearai/cvm-compose-files/blob/e943baaeb422779a47b1cece10c5535df5fceb5c/prod/deepseek-v4.1-flash-1214-vllm-pd4.yaml) after removal of the final newline. Both DeepSeek revisions use the existing maximum reservation. An AMD verification may contact AMD's certificate service, which sees the client's IP address and the worker's public certificate identifier.
+
+### Deployment review, December 22, 2026 UTC
+
+Fresh challenges verified the original five routes. After the expansion, a short guest chat on each of the nine production routes returned a reply and a receipt. The command-line verifier checked the signature and hardware evidence for all nine receipts. These checks establish that the routes answered at the time of the test. They do not measure output quality or sustained capacity.
+
+The shared worker added [two Qwen 3.6 events](../tests/fixtures/near-dec21-update.json) to its earlier 40-event log. The [signed manifest](https://github.com/nearai/cvm-compose-files/commit/e943baaeb422779a47b1cece10c5535df5fceb5c) matched the measured file hash. The image digest `sha256:da494a7dc83f9e686d1f0d5b3d4fdf493d58e4a9bc8d7a442c74d3635c273a90` passed Sigstore verification against [the proxy build](https://github.com/nearai/inference-proxy/actions/runs/50336370526/attempts/1) at commit `90369069c17ed643dabe7091c280746721551343`. The verifier allows the full new log and its ordered seven-day expiration states for zero-based indexes 3 through 31 and 34 through 40. The previous log remains valid for saved receipts only.
+
+DeepSeek V4.1 Flash 1017 now requires the two measured workers beginning with `b18b8dbe` and `e3902667` and the same production signing key. Saved receipts can also verify against the historical three-worker set that included `edabf803`. A fresh check sends no prompt and cannot establish that generation succeeded.
 
 ### Gateway review, December 20, 2026 UTC
 

@@ -9,7 +9,7 @@ import { createGpuReceipt } from "../../review/src/confidential/receipt.js";
 import { gpuId, getGpuModel } from "../../review/shared/gpu-models.js";
 import { base, MossAccessError, privateTransport } from "./wire.mjs";
 
-// NEAR 0.4.0 exposes these protected hooks for Node. HTTPS terminates at
+// NEAR 0.5.0 exposes these protected hooks for Node. HTTPS terminates at
 // Qavvi, so binding the gateway TDX quote to Qavvi's certificate would fail.
 // We still require a fresh nonce, pinned deployments and signed GPU evidence.
 function createClient(wire, model, signal) {

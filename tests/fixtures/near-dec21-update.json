@@ -1,0 +1,26 @@
+{
+  "shared": [
+    {
+      "timestamp": "2026-12-21T22:21:06.941461777+00:00",
+      "action": "compose_stage",
+      "tag": "e943baaeb422779a47b1cece10c5535df5fceb5c",
+      "commit": "e943baaeb422779a47b1cece10c5535df5fceb5c",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "4571e205f473efa28c171f5d3e7f00e155c7fa6870814352ac2c64062f02402e",
+      "services": [
+        "proxy-qwen36-35b-a3b"
+      ]
+    },
+    {
+      "timestamp": "2026-12-21T22:32:10.421879092+00:00",
+      "action": "compose_up",
+      "tag": "e943baaeb422779a47b1cece10c5535df5fceb5c",
+      "commit": "e943baaeb422779a47b1cece10c5535df5fceb5c",
+      "file": "prod/pack-small-models.yaml",
+      "file_sha256": "4571e205f473efa28c171f5d3e7f00e155c7fa6870814352ac2c64062f02402e",
+      "services": [
+        "proxy-qwen36-35b-a3b"
+      ]
+    }
+  ]
+}

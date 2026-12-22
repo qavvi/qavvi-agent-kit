@@ -1,6 +1,6 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { getGpuModel } from "../../shared/gpu-models.js";
-import { receiptGeneration, checkReceiptPins, checkReceiptWorkerSet, verifyGpuEvidence } from "./pins.js";
+import { deepseekId, getGpuModel, usesSnp } from "../../shared/gpu-models.js";
+import { processorHash, receiptGeneration, checkReceiptPins, checkReceiptWorkerSet, verifyGpuEvidence } from "./pins.js";
 
 export const gpuReceiptFormat = "qavvi.gpu-receipt.v1";
 export const gpuReceiptMaxBytes = 3_500_000;
@@ -83,7 +83,8 @@ function gpuPayload(raw, nonce) {
   return JSON.stringify(data);
 }
 
-function validateReport(attestation, signer) {
+function validateReport(attestation, signer, id) {
+  const snp = usesSnp(id);
   fields(
     attestation,
     [
@@ -94,17 +95,29 @@ function validateReport(attestation, signer) {
       "eventLog",
       "appCompose",
       "nvidiaPayload",
-      "composeManagerAttestation",
+      snp ? "dstackAttestation" : "composeManagerAttestation",
     ],
-    ["reportedQuoteData"],
+    ["reportedQuoteData", "modelName"],
   );
   requireField(
-    identity(attestation.signer) === signer &&
+    (attestation.modelName === undefined || attestation.modelName === id) &&
+      identity(attestation.signer) === signer &&
       hex(attestation.signingPublicKey) === signer &&
       typeof attestation.nonce === "string" &&
       hex32.test(attestation.nonce) &&
       typeof attestation.appCompose === "string",
   );
+  attestation.nvidiaPayload = gpuPayload(attestation.nvidiaPayload, attestation.nonce);
+  if (snp) {
+    requireField(
+      attestation.modelName === id &&
+      attestation.intelQuote === "" &&
+      Array.isArray(attestation.eventLog) && !attestation.eventLog.length &&
+      attestation.reportedQuoteData === undefined,
+    );
+    // Reject unrecognized chip IDs before any AMD certificate request.
+    return processorHash(attestation);
+  }
   const manager = attestation.composeManagerAttestation;
   fields(
     manager,
@@ -125,10 +138,7 @@ function validateReport(attestation, signer) {
           hex64.test(hex(quote.reportedQuoteData))),
     );
   }
-  attestation.nvidiaPayload = gpuPayload(
-    attestation.nvidiaPayload,
-    attestation.nonce,
-  );
+  return hex(attestation.intelQuote);
 }
 
 function validateReceipt(value) {
@@ -146,13 +156,13 @@ function validateReceipt(value) {
   requireField(match && hex64.test(sig));
   requireField(
     Array.isArray(attestations) &&
-      getGpuModel(match[1])?.workerCount === attestations.length,
+      (getGpuModel(match[1])?.workerCount === attestations.length ||
+        (match[1] === deepseekId && attestations.length === 3)),
   );
-  for (const report of attestations) validateReport(report, signer);
+  const identities = attestations.map((r) => validateReport(r, signer, match[1]));
   requireField(
     attestations.every((report) => report.nonce === attestations[0].nonce) &&
-      new Set(attestations.map((a) => a.intelQuote)).size ===
-        attestations.length,
+      new Set(identities).size === attestations.length,
   );
   if (
     !ed25519.verify(sig, encoder.encode(signature.signedText), signer, {
@@ -214,7 +224,7 @@ export async function verifyGpuReceipt(value, { hardware = true } = {}) {
   if (hardware === false) return { ...summary, hardware: false };
   try {
     const { verifyModelAttestation, createGpuEvidenceVerifier } = await import("@nearai/inference-sdk");
-    const generation = receiptGeneration(receipt.attestations);
+    const generation = receiptGeneration(receipt.attestations, summary.model);
     const workers = await Promise.all(
       receipt.attestations.map((attestation) =>
         verifyModelAttestation({

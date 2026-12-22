@@ -22,7 +22,7 @@ Configure a **trusted local client** with these settings.
 | --- | --- |
 | OpenAI base URL | `http://127.0.0.1:4107/v1` |
 | API key | The local secret from `~/.qavvi/relay.key`, excluding the final newline |
-| Model | `Qwen/Qwen3.8-27B`, `Qwen/Qwen3.6-35B-A3B-FP8`, `Qwen/Qwen3-VL-30B-A3B-Instruct`, `z-ai/glm-5.3-flash` or `deepseek-ai/DeepSeek-V4.1-Flash-1017` |
+| Model | Choose an exact [confidential model ID](gpu-receipts.md#which-workers-must-be-present). Research variants have reduced safeguards. |
 | Automatic retries | Off, for example `maxRetries: 0` in the OpenAI JavaScript client |
 | Client timeout | At least 110 seconds |
 
@@ -108,7 +108,7 @@ Run `node cli/verify-gpu-receipt.mjs receipt.json` to [verify the hardware evide
 
 The app, operating system, local loopback transport and Node process can see your text. Choose a client that does not send diagnostics, prompts or chat history elsewhere. The relay writes no prompt or answer logs. It does not mask sensitive information. A compromised device or dependency can defeat these protections.
 
-The [NEAR AI SDK](https://github.com/nearai/inference-sdk/blob/main/js/docs/verification-guide.md) verifies fresh Intel and NVIDIA evidence against pinned deployments. Qavvi terminates HTTPS, so the SDK does not bind the gateway quote to the Qavvi TLS certificate. The SDK encrypts the prompt locally for the attested worker and checks its Ed25519 signature over the encrypted exchange. The worker handles plaintext. Qavvi's relay can see metadata such as IP, model, timing, sizes and reported usage. Evidence services receive hardware verification requests. This route uses classical encryption and signatures. It is separate from [QSP sealed inference](sealed-client.md).
+The [NEAR AI SDK](https://github.com/nearai/inference-sdk/blob/main/js/docs/verification-guide.md) verifies fresh Intel or AMD processor reports and NVIDIA GPU evidence against pinned deployments. Qavvi terminates HTTPS, so the SDK does not bind the gateway quote to the Qavvi TLS certificate. The SDK encrypts the prompt locally for the attested worker and checks its Ed25519 signature over the encrypted exchange. The worker handles plaintext. Qavvi's relay can see metadata such as IP, model, timing, sizes and reported usage. Evidence services receive hardware verification requests. This route uses classical encryption and signatures. It is separate from [QSP sealed inference](sealed-client.md).
 
 ## Optional local models
 

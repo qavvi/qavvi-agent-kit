@@ -170,7 +170,7 @@ export async function runManaged(
       "NEAR AI is unavailable or the usage limit was reached. No prompt was sent.",
     );
   }
-  onStep?.("Verifying Intel and NVIDIA evidence");
+  onStep?.("Verifying Intel or AMD processor reports and NVIDIA GPU evidence");
   const { client } = await verified(deadline, model);
   deadline.throwIfAborted();
   let answer: string;

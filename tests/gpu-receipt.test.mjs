@@ -1,3 +1,4 @@
+import { deepseek1214Id, deepseek1214ResearchId, deepseekResearchId, qwenResearchId } from "../review/shared/gpu-models.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -178,9 +179,12 @@ test("receipt verification cannot mix historical and current reports", () => {
   assert.throws(() => receiptGeneration([beforeProxy, restartedShared]));
   assert.equal(receiptGeneration([beforeProxy, updatedGlm]), "before-proxy-update");
   assert.equal(receiptGeneration([beforeProxy, unchanged]), "before-proxy-update");
-  const currentShared = record("da2ad03bb4de2c3e23d8b4d5bffc6ac374f06f59b7731cbfe268b697e48b665e");
+  const currentShared = record("893e7d0589907f898e72e690a0dc590d9cba3859ec0bd555c71f62d407bff77d");
+  const previousShared = record("da2ad03bb4de2c3e23d8b4d5bffc6ac374f06f59b7731cbfe268b697e48b665e");
   const currentGlm = record("048bf84eabc5d75bd829b33f36c6a48de68092d2ff4e9f7bdea5f1aff4ae28ef");
   const currentQwen = record("fa83463f363643b367041b774135e74d7d74dfc9e88a2ac41fa705705aec72db");
+  assert.equal(receiptGeneration([previousShared, currentGlm]), "before-dec21");
+  assert.throws(() => receiptGeneration([previousShared, currentShared]));
   assert.equal(receiptGeneration([currentShared, currentGlm]), "current");
   assert.equal(receiptGeneration([currentShared, currentQwen]), "current");
   for (const pair of [[beforeProxy, currentGlm], [currentShared, updatedGlm],
@@ -288,12 +292,13 @@ test("active workers require the full proxy update or exact time-gated retention
   const update = await fixture("near-dec16-update");
   const dec17 = await fixture("near-dec17-update");
   const dec18 = await fixture("near-dec18-update");
+  const dec21 = await fixture("near-dec21-update");
   const sharedLog = [...morning.shared, ...update.shared, ...update.qwenRestart, ...dec17.shared];
   const range = (start, end) => Array.from({ length: end - start + 1 }, (_, i) => i + start);
   let now = 0;
   t.mock.method(Date, "now", () => now);
   for (const [measurements, before, delta, ids, expire] of [
-    [shared, sharedLog, dec18.shared, [model, qwen38, ...qwenModels], [...range(3, 31), ...range(34, 38)]],
+    [shared, [...sharedLog, ...dec18.shared], dec21.shared, [model, qwen38, ...qwenModels], [...range(3, 31), ...range(34, 40)]],
     [glm, [...morning.glm, ...update.glm], dec18.glm, [model], range(95, 106)],
     [qwen38Measurements, morning.qwen38, dec18.qwen38, [qwen38], range(1, 9)],
     // Three superseded events per DeepSeek worker had already expired.
@@ -307,10 +312,15 @@ test("active workers require the full proxy update or exact time-gated retention
       composeManager: { runtimeMeasurements: measurements, actions, tcbStatus: "UpToDate", ...manager },
     });
     for (const id of ids) {
-      const verify = (actions, manager) => checkPins(report(actions, manager), "model", id);
-      now = Date.parse("2026-12-19T05:00:00Z");
-      await checkReceiptPins(report(before), id, "before-proxy-update");
-      await assert.rejects(checkReceiptPins(report(log), id, "before-proxy-update"));
+      const retired = measurements.composeHash === deepseekDeployments[2];
+      const verify = (actions, manager) => retired
+        ? checkReceiptPins(report(actions, manager), id, "before-dec21")
+        : checkPins(report(actions, manager), "model", id);
+      now = Date.parse("2026-12-22T05:00:00Z");
+      if (retired) await assert.rejects(checkPins(report(log), "model", id));
+      const previous = measurements === shared ? "before-dec21" : "before-proxy-update";
+      await checkReceiptPins(report(before), id, previous);
+      await assert.rejects(checkReceiptPins(report(log), id, previous));
       for (let i = 0; i < delta.length; i++)
         await assert.rejects(verify([...before, ...delta.slice(0, i)]));
       await assert.rejects(verify(log, { tcbStatus: "OutOfDate" }));
@@ -325,7 +335,7 @@ test("active workers require the full proxy update or exact time-gated retention
         await assert.rejects(verify(retained));
         now++;
         await verify(retained);
-        await checkReceiptPins(report(retained), id, "current");
+        await checkReceiptPins(report(retained), id, retired ? "before-dec21" : "current");
         await assert.rejects(verify([...retained].reverse()));
         await assert.rejects(verify([...retained, retained[0]]));
         await assert.rejects(verify(retained.slice(0, -1)));
@@ -335,15 +345,19 @@ test("active workers require the full proxy update or exact time-gated retention
   }
 });
 
-test("DeepSeek requires all three deployments and the production key, never the research key", () => {
+test("DeepSeek pins the live pair and keeps the old triple only for archived receipts", () => {
   const workers = (signingPublicKey) => deepseekDeployments.map((composeHash) => ({
     signingPublicKey, deployment: { runtimeMeasurements: { composeHash } },
   }));
   const current = workers("236f5a6b91dd47dc3b7b36e43d4eb531a042ffb8f8fbf3a1555b78cef4fdda4c");
   const research = workers("88fbc43bdd80a7cc51c3f47ac7ec88b37efe2471b4e20a651281fbd81adcee78");
-  checkWorkerSet(current, deepseek);
-  checkReceiptWorkerSet([...current].reverse(), deepseek, "current");
-  for (const wrong of [current.slice(1), [...current, current[0]], research,
+  const active = current.slice(0, 2);
+  checkWorkerSet(active, deepseek);
+  checkReceiptWorkerSet([...active].reverse(), deepseek, "current");
+  checkReceiptWorkerSet(current, deepseek, "before-dec21");
+  assert.throws(() => checkReceiptWorkerSet(active, deepseek, "before-dec21"));
+  assert.throws(() => checkReceiptWorkerSet(research, deepseek, "before-dec21"));
+  for (const wrong of [current, [active[0]], [active[0], active[0]], research.slice(0, 2), current.slice(1), [...current, current[0]], research,
     [current[0], current[1], current[1]], [current[0], research[1], current[2]]]) {
     assert.throws(() => checkWorkerSet(wrong, deepseek));
     assert.throws(() => checkReceiptWorkerSet(wrong, deepseek, "current"));
@@ -457,11 +471,12 @@ test("Qwen 3.8 requires both reports, even for offline signature verification", 
   await assert.rejects(verifyGpuReceipt(renamed, offline), /signature is invalid/);
 });
 
-test("DeepSeek receipts require three distinct reports, even in offline signature mode", async () => {
+test("DeepSeek receipts allow only the live pair and archived triple of distinct reports", async () => {
   const receipt = createGpuReceipt(fixture(deepseek));
   assert.equal((await verifyGpuReceipt(receipt, offline)).model, deepseek);
   const [a, b, c] = receipt.attestations;
-  for (const attestations of [[a], [a, b], [a, a, c], [a, b, c, a]]) {
+  assert.equal((await verifyGpuReceipt({ ...receipt, attestations: [a, b] }, offline)).model, deepseek);
+  for (const attestations of [[a], [a, a], [a, a, c], [a, b, c, a]]) {
     await assert.rejects(verifyGpuReceipt({ ...receipt, attestations }, offline), /Malformed/);
   }
 });
@@ -478,6 +493,8 @@ test("every route requires its exact deployment set even when workers share a ke
     signingPublicKey: shared.signingPublicKey,
     deployment: { runtimeMeasurements: qwen38Measurements },
   };
+  const qwenKey = "89154a43a47684742c3d1753252bb6f49f61da9d8c84fc9b1def2df130cb2d93";
+  shared.signingPublicKey = qwenOnly.signingPublicKey = glmOnly.signingPublicKey = qwenKey;
   checkWorkerSet([shared, qwenOnly], qwen38);
   checkWorkerSet([qwenOnly, shared], qwen38);
   for (const workers of [
@@ -500,6 +517,9 @@ test("every route requires its exact deployment set even when workers share a ke
   }
   assert.throws(() => checkWorkerSet([shared], model));
   for (const id of qwenModels) {
+    shared.signingPublicKey = id.includes("3.6")
+      ? "89fb781a9530473a6d3bddd6bb0a0536c8d155058798edae88b19153bd8f4350"
+      : "c6eb7050db6f17486e179a0b393b73430e2db4e08d4dfb5d8fa1f8e2f8d98b6d";
     checkWorkerSet([shared], id);
     assert.throws(() => checkWorkerSet([glmOnly], id));
     assert.throws(() => checkWorkerSet([qwenOnly], id));
@@ -655,6 +675,16 @@ test("direct Node chat verifies each reply and withholds text on a mismatched re
   const proof = fixture(id);
   const composeHash = "e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9";
   const deployment = { runtimeMeasurements: { composeHash } };
+  // A public verification vector from a Qavvi QA call. Only the signature
+  // and two ciphertext hashes are real. The hardware reports are stubs.
+  proof.signature.signedText = "Qwen/Qwen3.6-35B-A3B-FP8:bc79dbf7ea46c0b1f3e54ad2b2a0fd7c3b331878e18ee031da8c8bfdb43cac19:1579151a5244d00018765d4b87c061da44f1cb6c448e0cef7376f428bdc000ae";
+  proof.signature.signature = "94fd54ba4a5a43c16e635b870b1bcbc7d204100c03e5c6c832037a53c991732f41d0e9de31f5b988c9f72424dddc951cd8df92df571b24acfd3bb24710479c0a";
+  const publicKey = "89fb781a9530473a6d3bddd6bb0a0536c8d155058798edae88b19153bd8f4350";
+  proof.signature.signer.signingAddress = publicKey;
+  for (const a of [proof.attestation, proof.attestation.report]) {
+    a.signingPublicKey = publicKey;
+    a.signer.signingAddress = publicKey;
+  }
   proof.attestation.deployment = deployment;
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -671,8 +701,8 @@ test("direct Node chat verifies each reply and withholds text on a mismatched re
     };
   });
   const submitted = [];
-  t.mock.method(InferenceClient.prototype, "sendSecureCompletion", async ({ input }) => {
-    submitted.push(await input.json());
+  t.mock.method(InferenceClient.prototype, "sendSecureCompletion", async ({ request }) => {
+    submitted.push(await request.json());
     return {
       protocol: "chat",
       requestBody: new Uint8Array(),
@@ -701,10 +731,58 @@ test("direct Node chat verifies each reply and withholds text on a mismatched re
   assert.equal(submitted[0].messages[0].content, "original");
   assert.equal(submitted[0].max_tokens, 50);
   assert.equal(submitted[0].stream, false);
-  proof.signature.signedText = proof.signature.signedText.replace(requestHash, responseHash);
+  proof.signature.signedText = [id, responseHash, responseHash].join(":");
   await assert.rejects(client.chat(body), /No verified reply/);
   assert.equal(client.remaining, 0);
   assert.deepEqual(seen, [id, id, id]);
   assert.equal(submitted.length, 2);
   assert.deepEqual(requests, Array(2).fill("https://qavvi.xyz/api/confidential/v1/status?model=" + encodeURIComponent(id)));
+});
+
+test("research and regular models on the same hardware cannot exchange signing keys", () => {
+  for (const [standard, research, hashes, signingPublicKey] of [
+    [deepseek, deepseekResearchId, deepseekDeployments.slice(0, 2),
+      "88fbc43bdd80a7cc51c3f47ac7ec88b37efe2471b4e20a651281fbd81adcee78"],
+    [qwen38, qwenResearchId, ["e4b83d924284eece9b972d8e18bd88dac4dd529031b00311ef5044eaa60ba8d9", qwen38Measurements.composeHash],
+      "a98ab3b8ad5da12d18bf8896bafbefa52fe1b7d721de695a235bdecd68fdb07e"],
+  ]) {
+    const reports = hashes.map((composeHash) => ({
+      signingPublicKey, deployment: { runtimeMeasurements: { composeHash } },
+    }));
+    checkWorkerSet(reports, research);
+    assert.throws(() => checkWorkerSet(reports, standard));
+    assert.throws(() => checkReceiptWorkerSet(reports, standard, "current"));
+    reports[0].report = { modelName: standard };
+    assert.throws(() => checkWorkerSet(reports, research));
+  }
+});
+
+test("AMD deployment with a shared manifest requires the two approved processors and exact route key", async () => {
+  const runtimeMeasurements = {
+    composeHash: "ae58532f90da82a0ca72ed0acab8bcafa5c40b5172cc853eebed542f6919f311",
+    snpLaunchMeasurement: "88eb78db63abd0a11b69563da09dd4e9088a73a4c80a6661aae04061c9e7d57f88723640bc6246583c80859f1ff5778e",
+  };
+  const deployment = { runtimeMeasurements };
+  // Synthetic framing for testing the post-verification replica filter only.
+  const reports = ["1249069ca70f0fad", "f1a074e894fc1867"].map((id) => ({
+    signingPublicKey: "9ea0eac49b49624d5567c5b4f2d093beabe610e98e5e494cb20b22f27d754aa7",
+    deployment,
+    report: { modelName: deepseek1214Id, dstackAttestation: ("0003811205000000".padEnd(840, "0") + id).padEnd(8768, "0") },
+  }));
+  await checkPins(deployment, "model", deepseek1214Id);
+  await assert.rejects(checkPins(deployment, "model", deepseek));
+  await assert.rejects(checkPins({ ...deployment, composeManager: {} }, "model", deepseek1214Id));
+  for (const k of Object.keys(runtimeMeasurements))
+    await assert.rejects(checkPins({ runtimeMeasurements: { ...runtimeMeasurements, [k]: "changed" } }, "model", deepseek1214Id));
+  checkWorkerSet(reports, deepseek1214Id);
+  checkReceiptWorkerSet([...reports].reverse(), deepseek1214Id, "current");
+  assert.throws(() => checkWorkerSet(reports, deepseek1214ResearchId));
+  const [first, second] = reports;
+  for (const wrong of [[first], [first, first], [first, second, first],
+      [first, { ...second, report: { dstackAttestation: first.report.dstackAttestation.slice(0, -2) + "aa" } }],
+      [first, { ...second, report: { dstackAttestation: first.report.dstackAttestation.replace("1249069c", "00000000") } }],
+      [first, { ...second, signingPublicKey: "a".repeat(64) }]]) {
+    assert.throws(() => checkWorkerSet(wrong, deepseek1214Id));
+    assert.throws(() => checkReceiptWorkerSet(wrong, deepseek1214Id, "current"));
+  }
 });

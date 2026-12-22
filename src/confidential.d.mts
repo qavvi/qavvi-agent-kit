@@ -8,7 +8,11 @@ export type ConfidentialModel =
   | "Qwen/Qwen3.6-35B-A3B-FP8"
   | "Qwen/Qwen3-VL-30B-A3B-Instruct"
   | "Qwen/Qwen3.8-27B"
-  | "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+  | "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+  | "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+  | "Qwen/Qwen3.8-27B-abliterated"
+  | "deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated"
+  | "deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated";
 
 export interface ConfidentialOptions {
   /** One exact route for the lifetime of the client. */

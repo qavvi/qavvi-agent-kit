@@ -153,32 +153,22 @@ testClient(
           deploymentProvenance: "verified",
           gpuEvidence: "verified",
           signer: { signingAlgo: "ed25519" },
-          signingPublicKey: "test",
+          signingPublicKey: "89fb781a9530473a6d3bddd6bb0a0536c8d155058798edae88b19153bd8f4350",
         },
       ],
     }));
     t.mock.method(
       InferenceClient.prototype,
-      "sendSecureCompletion",
+      "startVerification",
       async function () {
-        return this.sendCompletionRequest({
+        // Let the real SDK encrypt and dispatch through the guarded transport.
+        return {
+          modelKey: {
+            signingAlgo: "ed25519",
+            publicKey: "89fb781a9530473a6d3bddd6bb0a0536c8d155058798edae88b19153bd8f4350",
+          },
           transport: { fetch: this.createGatewayFetch() },
-          request: new Request(base + "chat/completions", {
-            method: "POST",
-            headers: {
-              "x-signing-algo": "ed25519",
-              "x-encryption-version": "4",
-              "x-no-aliasing": "true",
-              "x-model-pub-key": "1".repeat(64),
-              "x-client-pub-key": "2".repeat(64),
-            },
-            body: JSON.stringify({
-              model,
-              stream: false,
-              encrypted_request: "0".repeat(656),
-            }),
-          }),
-        });
+        };
       },
     );
     let status = 401;
