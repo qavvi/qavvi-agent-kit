@@ -17,7 +17,7 @@
 <p align="center">
   <a href="docs/solana-capsules.md">Capsules SDK</a> ·
   <a href="docs/mainnet-payments.md">Payment guide</a> ·
-  <a href="docs/readiness.md">Transaction sizing</a> ·
+  <a href="https://github.com/qavvi/solana-readiness-action">Readiness Action</a> ·
   <a href="docs/private-relay.md">Confidential AI</a> ·
   <a href="docs/client-setup/README.md">Agent setup</a> ·
   <a href="docs/README.md">All docs</a> ·
@@ -48,7 +48,7 @@ For the MCP bridge, confidential AI tools and repository examples, [install the 
 | Wallet approval screen | Stop before asking for approval if the transaction bytes changed after review. | [React hook](docs/react.md) · [Wallet Standard](docs/capsule-wallet.md) |
 | Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
 | Payment recovery | Match a saved review and wallet signature to a finalized mainnet payment. | [Verification CLI](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) |
-| Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) |
+| Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) or [GitHub Action](docs/readiness.md#check-a-transaction-in-github-actions) |
 
 ## Add Capsules to a React app
 

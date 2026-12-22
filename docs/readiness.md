@@ -6,6 +6,32 @@ Use a serialized **signed** Solana transaction or a base64 `getTransaction` resu
 
 [Verify consensus separately](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/consensus.md) if you have authenticated stake, validator votes and a block inclusion proof. The Edgenet RPC example below has no such evidence.
 
+## Check a transaction in GitHub Actions
+
+The [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) verifies signed bytes and checks the projected size with ML-DSA-44 signers. It runs on the job runner. Use a public, expired fixture or generate one with disposable test keys. Do not commit private transactions.
+
+```yaml
+name: Solana readiness
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: qavvi/solana-readiness-action@v1
+        with:
+          transaction: fixtures/signed.bin
+          min-free: '256'
+```
+
+Replace `fixtures/signed.bin` with a path inside your checkout. To test the migration in stages, set `require-ml-payer: 'true'` to check the fee payer or `require-ml: 'true'` to require ML-DSA-44 for all current signers.
+
+[Our workflow](https://github.com/qavvi/qavvi-agent-kit/blob/main/.github/workflows/solana-readiness.yml) pins an exact Action revision and requires balance replay on a recorded transaction. A matching snapshot alone cannot establish consensus finality.
+
 ## Reproduce the example
 
 Use Node 22.13 or later in a clean project. The archive is a raw [RPC transaction result](https://solana.com/docs/rpc/http/gettransaction). The public example used disposable addresses. The ML-DSA-44 signer paid 5,000 test lamports and transferred 1,000,000 test lamports in slot 851974.

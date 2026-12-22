@@ -1,0 +1,60 @@
+name: Solana readiness
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Verify the recorded transfer and projected transaction size
+        uses: qavvi/solana-readiness-action@1222484555eda8fbe7439308069ab9af601abd1b # v1.0.0
+        with:
+          transaction: benchmarks/readiness-transfer.json
+          min-free: '256'
+          require-ml: 'true'
+          require-replay: 'true'
+
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Replay Solana Kit transactions and the Pay Kit co-signing case
+        working-directory: tests/interop/solana-kit
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+      - name: Extract the public mixed-signer fixture
+        run: |
+          node --input-type=module <<'JS'
+          import { writeFileSync } from "node:fs";
+          import rows from "./tests/interop/solana-kit/fixtures/mixed.json" with { type: "json" };
+          writeFileSync("mixed.bin", Buffer.from(rows[0].wireBase64, "base64"), { flag: "wx" });
+          JS
+      - name: Require an ML-DSA-44 fee payer while accepting an Ed25519 sender
+        id: mixed
+        uses: qavvi/solana-readiness-action@1222484555eda8fbe7439308069ab9af601abd1b # v1.0.0
+        with:
+          transaction: mixed.bin
+          min-free: '256'
+          require-ml-payer: 'true'
+      - name: Check the projected size against the known transaction
+        env:
+          REMAINING: ${{ steps.mixed.outputs.remaining-bytes }}
+        run: test "$REMAINING" = 528
