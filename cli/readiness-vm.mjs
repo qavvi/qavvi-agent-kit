@@ -37,7 +37,8 @@ function prepare(input, record) {
   const tx = inspectReadiness(wire);
   const report = verifyReadinessExecution(wire, record);
   check(
-    report.verification === "system-transfers" &&
+    tx.version !== 1 &&
+      report.verification === "system-transfers" &&
       report.transfers.length === 1 &&
       tx.signers.length === 1 &&
       !tx.lookupCount &&

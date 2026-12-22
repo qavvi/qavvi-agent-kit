@@ -37,6 +37,7 @@ const sdk = {
     "qavvi-bootstrap-finality": "cli/bootstrap-finality.mjs",
     "qavvi-build-consensus": "cli/build-consensus.mjs",
     "qavvi-readiness": "cli/readiness.mjs",
+    "qavvi-vector": "cli/vector.mjs",
     "qavvi-verify-benchmark": "examples/solana/benchmark-verify.mjs",
     "qavvi-verify-settlement": "cli/verify-settlement.mjs",
     "qavvi-serve-finality": "cli/serve-finality.mjs",
@@ -53,6 +54,7 @@ const sdk = {
     "qavvi-capsule-worker": "cli/capsule-tdx-worker.mjs",
   },
   exports: {
+    "./vector": kit.exports["./solana/vector"],
     "./readiness": kit.exports["./solana/readiness"],
     "./readiness/rehearsal": kit.exports["./solana/readiness/rehearsal"],
     "./benchmark": kit.exports["./solana/benchmark"],
@@ -89,7 +91,7 @@ const sdk = {
   dependencies: {
     ...dcap.dependencies,
     ...Object.fromEntries(
-      ["@noble/hashes", "@noble/curves", "@noble/post-quantum", "bs58", "buffer"]
+      ["@blueshift-gg/solana-xmss", "@noble/hashes", "@noble/curves", "@noble/post-quantum", "bs58", "buffer"]
         .map((name) => [name, kit.dependencies[name]]),
     ),
   },
@@ -138,6 +140,11 @@ try {
     "docs/consensus.md",
     "docs/consensus-build.md",
     "docs/finality-bootstrap.md",
+    "cli/vector.mjs",
+    "docs/vector.md",
+    "vendor/vector/LICENSE",
+    "src/capsules/vector.js",
+    "src/capsules/vector.d.ts",
     "cli/readiness.mjs",
     "cli/readiness-vm.mjs",
     "docs/readiness.md",

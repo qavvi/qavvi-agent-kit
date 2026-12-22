@@ -49,6 +49,7 @@ export function rehearsalAmount(wire) {
   const tx = inspectReadiness(wire);
   const [ix] = tx.instructions;
   if (
+    tx.version === 1 ||
     tx.signers.length !== 1 ||
     tx.lookupCount ||
     tx.accountKeys.length !== 3 ||

@@ -1,0 +1,12 @@
+{
+  "feePayer": "96RTF7dN6HPrXEd6BnoDosPqaSgoGYCS35KGKjwzerYH",
+  "wallet": "EXbee4D59MLbAHMX5PDdJ34AhNESujqir4ufMjrEZtG2",
+  "pool": "8czgyDbMEvpe3AuPYZDTCf6RAHDDXj26vxB6igoEPRUr",
+  "config": "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy",
+  "inputVault": "BQnfTWtsRNX1EvDCZ291WSnxG4dmvSsdp1xaBr5hqymU",
+  "outputVault": "8axAYEqQijwDXtzGow4Ua5Gd7CDoqCt5Vkc5qg4BgyKG",
+  "observation": "5Td4X6fnm6TznKBNuJSSQm33FzvfmrudEZ2CDDMsJa3Z",
+  "outputMint": "87Jbyo23bymo9nD9NrocFPWhjJANps77dpwtkzFQ5tU8",
+  "maxInputLamports": "10000000",
+  "minOutputUnits": "98113"
+}

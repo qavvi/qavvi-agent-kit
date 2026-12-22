@@ -20,17 +20,21 @@ jobs:
       - name: Test the browser P-256 verifier against the recorded Intel quote
         run: node --import='data:text/javascript,globalThis.window%3D%7B%7D' --test tests/capsule-tdx.test.mjs
       - run: npm pack --dry-run
-      - name: Replay the Edgenet sample from an isolated Capsules install
+      - name: Verify Vector records and replay the Edgenet sample from an isolated Capsules install
         if: matrix.node == '24.22.1'
         run: |
           npm run capsules:pack
           version=$(node -p "require('./package.json').version")
           package="$PWD/qavvi-capsules-$version.tgz"
           sample="$PWD/benchmarks/readiness-transfer.json"
+          vector="$PWD/tests/fixtures/vector"
           shasum -a 256 -c benchmarks/SHA256SUMS
           cd "$(mktemp -d)"
           npm init --yes
           npm install --ignore-scripts --no-audit --no-fund "$package"
+          node --input-type=module -e 'import {verifyVectorSwap,compareVectorRotation} from "@qavvi/capsules/vector"'
+          node_modules/.bin/qavvi-vector swap "$vector/06-swap.json" --state "$vector/06-swap-prior.json" --policy "$vector/06-swap-policy.json" > /dev/null
+          node_modules/.bin/qavvi-vector rotation "$vector/07-airlock.json" "$vector/08-rotation.json" "$vector/08-proof.json" --keys "$vector/07-airlock-keys.json" > /dev/null
           node --input-type=module -e 'import {createTdxVerifier} from "@qavvi/capsules/tdx/verify"'
           node -e 'require("node:assert").ok(!Object.keys(require("./package-lock.json").packages).some(p => p.endsWith("/elliptic")))'
           npm install --ignore-scripts --no-audit --no-fund litesvm@1.6.4 @solana/kit@8.7.0

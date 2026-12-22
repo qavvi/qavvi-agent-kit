@@ -2,6 +2,8 @@
 
 Qavvi Capsules encrypt Solana transactions for review before a wallet signs. Your app can verify the worker’s hardware and check that the signed review matches the exact transaction.
 
+This source branch adds offline Vector verification (see `docs/vector.md` in the checkout) for v1 envelopes, signature checks and fixed-input Raydium swap policies. Use the branch build to try it. The published 0.30.1 package predates this feature.
+
 ## Install
 
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile. Use Node.js 24.22.1 or later on macOS or Linux for the live hardware check.

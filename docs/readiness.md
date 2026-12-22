@@ -6,6 +6,10 @@ Use a serialized **signed** Solana transaction or a base64 `getTransaction` resu
 
 [Verify consensus separately](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/consensus.md) if you have authenticated stake, validator votes and a block inclusion proof. The Edgenet RPC example below has no such evidence.
 
+## Verify a v1 transaction
+
+This source branch supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, use `node cli/readiness.mjs tests/fixtures/vector/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. All v1 checks run offline. The Edgenet simulation, lookup by signed bytes, local VM and rehearsal commands do not support v1.
+
 ## Check a transaction in GitHub Actions
 
 The [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) verifies signed bytes and checks the projected size with ML-DSA-44 signers. It runs on the job runner. Use a public, expired fixture or generate one with disposable test keys. Do not commit private transactions.
@@ -66,8 +70,8 @@ npx --no-install qavvi-readiness signed.bin --record result.json --require-repla
 
 Exit 0 passes the selected policy. Exit 1 means execution or simulation failed, the projection was unavailable or exceeded the size budget, or a requested condition did not hold. Exit 2 means the check could not complete. CI logs include public transaction identifiers. Use a protected log for private tests.
 
-- **Signed bytes.** Verify each signature, including the fee payer, for supported legacy, v0 and v2 transactions. The parser rejects ambiguous layouts and unsupported versions. A signature does not identify the cluster.
-- **Projected size.** The SDK estimates an all-ML-DSA-44 v2 layout at 3,734 bytes per signer with an 8,192 byte limit. For a legacy or v0 message, the estimate preserves the static key count and instruction payloads and includes a v2 header, instruction descriptors and compute configuration. Resolve lookup tables and rebuild before measuring those transactions. Account rederivation, program support and fee changes need separate integration work. See [Solana's activation page](https://solana.com/upgrades/post-quantum-transaction-signing).
+- **Signed bytes.** Verify envelope signatures, including the fee payer, for supported legacy, v0, v1 and v2 transactions. The parser rejects ambiguous layouts and unsupported versions. A signature does not identify the cluster.
+- **Projected size.** The SDK estimates an all-ML-DSA-44 v2 layout at 3,734 bytes per signer with an 8,192 byte limit. For v1, the estimate preserves the full message length including embedded signatures. For a legacy or v0 message, the estimate preserves the static key count and instruction payloads and includes a v2 header, instruction descriptors and compute configuration. Resolve lookup tables and rebuild before measuring those transactions. Account rederivation, program support and fee changes need separate integration work. See [Solana's activation page](https://solana.com/upgrades/post-quantum-transaction-signing).
 - **Balance checks.** Given the recorded starting state, recompute deltas from supported signed System Program transfers and the [specific Edgenet exchange](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet-swap.md). Other programs, unresolved lookups and failed executions stay explicitly reported-only. Require `--require-replay` to reject those. Unsafe JSON integer balances fail closed.
 - **Trust boundary.** A local record does not establish its provenance. A live read compares exact signed bytes against the pinned Edgenet RPC and relies on that service for finalized status, starting state and inclusion. Neither mode checks validator votes or the historical bank. The [draft finality verifier](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality-settlement.md) requires separate evidence.
 

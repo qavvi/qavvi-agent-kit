@@ -23,6 +23,10 @@ function simulationWire(input) {
   const { version, signers, messageBytes, signaturesVerified } =
     inspectReadiness(wire);
   check(signaturesVerified && signers.length > 0, error);
+  check(
+    version !== 1,
+    "v1 is inspection-only. Edgenet simulation is unavailable.",
+  );
   if (version === 2) {
     let offset = messageBytes;
     for (const { scheme } of signers) {

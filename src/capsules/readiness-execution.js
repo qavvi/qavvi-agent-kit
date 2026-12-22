@@ -416,6 +416,10 @@ async function finalized(transactionId, signal) {
 export async function fetchReadinessExecution(wire, options = {}) {
   const signal = abortSignal(options);
   const signed = prepare(wire);
+  check(
+    signed.tx.version !== 1,
+    "Use a local record for v1. Edgenet lookup is unavailable.",
+  );
   const record = await finalized(signed.tx.transactionId, signal);
   return { report: inspect(signed, record, "edgenet"), record };
 }

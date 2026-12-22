@@ -15,6 +15,7 @@ qavvi-readiness result.json
 qavvi-readiness --id EDGENET_ID [--save-record new.json]
 
 Optional flags
+  --wire-only        Inspect only signed bytes in a JSON record, ignoring execution data
   --min-free N       Require N projected free bytes (default 0)
   --require-ml       Require all current signatures to be ML-DSA-44
   --require-replay   Require successful supported local balance checks
@@ -60,6 +61,7 @@ async function run() {
     allowPositionals: true,
     tokens: true,
     options: {
+      "wire-only": flag,
       "min-free": str,
       "require-ml": flag,
       "require-replay": flag,
@@ -85,6 +87,18 @@ async function run() {
   valid(
     v["save-record"] === undefined || (!!v["save-record"] && (v.id || v.rpc)),
   );
+  if (v["wire-only"])
+    valid(
+      p.length === 1 &&
+        p[0].toLowerCase().endsWith(".json") &&
+        !v.id &&
+        !v.rpc &&
+        !v.record &&
+        !v.replay &&
+        !v["require-replay"] &&
+        !v["save-record"] &&
+        !samples,
+    );
   let wire, record, report;
   if (v.id) {
     phase = "read the finalized Edgenet transaction";
@@ -93,6 +107,7 @@ async function run() {
     valid(v.record === undefined && !v.rpc);
     record = recordFrom(p[0]);
     wire = signedBytesFromRecord(record);
+    if (v["wire-only"]) record = undefined;
   } else {
     wire = read(p[0], 8192);
     if (v.record) record = recordFrom(v.record);
@@ -145,6 +160,12 @@ async function run() {
         format: tx.format,
         transactionId: tx.transactionId,
         signaturesVerified: tx.signaturesVerified,
+        ...(tx.version === 1
+          ? {
+              signatureScope: "transaction-envelope",
+              embeddedAuthorizationsChecked: false,
+            }
+          : {}),
         feePayerScheme: tx.feePayerScheme,
         mlDsa44: tx.mlDsa44,
         ed25519: tx.ed25519,

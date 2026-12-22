@@ -157,10 +157,85 @@ function readClassic(bytes) {
   };
 }
 
+// SIMD-0385 puts the Ed25519 signatures after the message. Keep the
+// measured Edgenet guest's typed-signers.js unchanged. The common reader
+// below validates both versions' account lists and instruction payloads.
+function readV1(bytes) {
+  check(bytes.length <= 4096 && bytes.length >= v2Header, "Invalid v1 size.");
+  const required = bytes[1],
+    readonlySigned = bytes[2];
+  const instructionCount = bytes[40],
+    accountCount = bytes[41];
+  check(
+    required <= 12 && readonlySigned < required,
+    "Invalid v1 signer count.",
+  );
+  check(
+    instructionCount <= 64 &&
+      accountCount <= 64 &&
+      accountCount >= required + bytes[3],
+    "Invalid v1 instruction or address count.",
+  );
+  const messageBytes = bytes.length - required * 64;
+  const configStart = v2Header + accountCount * 32;
+  check(messageBytes >= configStart, "Truncated v1 message.");
+  const message = bytes.subarray(0, messageBytes);
+  const view = new DataView(message.buffer, message.byteOffset, message.length);
+  const mask = view.getUint32(4, true);
+  check(
+    mask <= 31 && ((mask & 3) === 0 || (mask & 3) === 3),
+    "Unknown or incomplete v1 configuration mask.",
+  );
+  let offset = configStart;
+  const word = () => {
+    offset += 4;
+    return view.getUint32(offset - 4, true);
+  };
+  const priorityFeeLamports =
+    mask & 3 ? view.getBigUint64(offset, true).toString() : "0";
+  if (mask & 3) offset += 8;
+  const computeUnitLimit = mask & 4 ? word() : 0;
+  const loadedAccountsDataSizeLimit = mask & 8 ? word() : 0;
+  const heapBytes = mask & 16 ? word() : 32768;
+  check(
+    heapBytes >= 32768 && heapBytes <= 262144 && heapBytes % 1024 === 0,
+    "Invalid v1 heap request.",
+  );
+  const signers = Array.from({ length: required }, (_, i) => {
+    const start = v2Header + 32 * i;
+    const address = bs58.encode(message.subarray(start, start + 32));
+    const sig = messageBytes + i * 64;
+    check(
+      verifyEd25519(bytes.subarray(sig, sig + 64), message, address),
+      "Invalid v1 Ed25519 signature.",
+    );
+    return {
+      address,
+      scheme: "Ed25519",
+      writable: i < required - readonlySigned,
+    };
+  });
+  return {
+    accountCount,
+    signers,
+    instructionCount,
+    messageBytes,
+    lifetime: bs58.encode(message.subarray(8, 40)),
+    config: {
+      mask,
+      priorityFeeLamports,
+      computeUnitLimit,
+      loadedAccountsDataSizeLimit,
+      heapBytes,
+    },
+  };
+}
+
 function readTyped(bytes) {
   // The existing verifier checks the entire message, all typed signatures,
   // address bindings, instruction indices and exact end of the wire.
-  const tx = inspectTypedTransaction(bytes);
+  const v1 = bytes[0] === 0x81;
+  const tx = v1 ? readV1(bytes) : inspectTypedTransaction(bytes);
   check(
     tx.signers.every((s) => s.scheme !== "ML-DSA-44" || s.canonical),
     "The readiness profile requires canonical ML-DSA-44 signer addresses.",
@@ -169,23 +244,38 @@ function readTyped(bytes) {
   const r = reader(message);
   r.take(v2Header);
   const accountKeys = Array.from({ length: tx.accountCount }, r.address);
+  check(
+    new Set(accountKeys).size === accountKeys.length,
+    "Duplicate transaction address.",
+  );
   // Each configuration bit accounts for one 32-bit word, including both
   // halves of the optional 64-bit priority fee.
   for (let mask = tx.config.mask; mask; mask &= mask - 1) r.take(4);
-  const headers = tx.programs.map(() => ({
-    programIndex: r.byte(),
-    accounts: r.byte(),
-    dataBytes: r.byte() + 256 * r.byte(),
-  }));
+  const headers = Array.from(
+    { length: v1 ? tx.instructionCount : tx.programs.length },
+    () => ({
+      programIndex: r.byte(),
+      accounts: r.byte(),
+      dataBytes: r.byte() + 256 * r.byte(),
+    }),
+  );
   const instructions = headers.map(({ programIndex, accounts, dataBytes }) =>
     instruction(accountKeys, programIndex, r.take(accounts), r.take(dataBytes)),
   );
+  check(
+    instructions.every((ix) =>
+      ix.accountIndices.every((i) => i < accountKeys.length),
+    ),
+    "Invalid instruction account index.",
+  );
   r.finish();
   return {
-    version: 2,
-    format: "v2",
+    version: v1 ? 1 : 2,
+    format: v1 ? "v1" : "v2",
     // Same message ID convention as the kit's pinned Edgenet v2 examples.
-    transactionId: bytesToHex(blake3(concatBytes(domain, message))),
+    transactionId: v1
+      ? bs58.encode(bytes.subarray(message.length, message.length + 64))
+      : bytesToHex(blake3(concatBytes(domain, message))),
     messageBytes: message.length,
     config: tx.config,
     lifetime: tx.lifetime,
@@ -218,7 +308,7 @@ function project(tx) {
       "The original layout exceeds the v2 instruction or account limits.",
     );
   }
-  const typed = tx.format === "v2";
+  const typed = tx.format === "v2" || tx.format === "v1";
   // Model a full v2 envelope, excluding signature-count and short_vec fields.
   // The two optional 32-bit limits follow this kit's Edgenet transfer profile.
   const messageBytes = typed
@@ -244,7 +334,9 @@ function project(tx) {
       assumptions: [
         "Every required signer uses a 3734-byte ML-DSA-44 entry.",
         typed
-          ? "The v2 message length stays unchanged."
+          ? tx.format === "v1"
+            ? "Preserve the v1 header size, resource configuration and all instruction data, including embedded authorizations."
+            : "The v2 message length stays unchanged."
           : "Preserve all static key counts, instruction bytes and account indices. Model a 42-byte v2 header, two 32-bit resource limits and 4 bytes per instruction header.",
         "Size estimate only. No program, budget instruction or account migration is performed.",
       ],
@@ -262,7 +354,9 @@ export function inspectReadiness(wire) {
   );
   const bytes = new Uint8Array(wire);
   const { readonlyUnsigned, ...tx } =
-    bytes[0] === SIMD_0759.versionByte ? readTyped(bytes) : readClassic(bytes);
+    bytes[0] === 0x81 || bytes[0] === SIMD_0759.versionByte
+      ? readTyped(bytes)
+      : readClassic(bytes);
   const writableAccountIndices = [];
   for (let i = 0; i < tx.accountKeys.length; i++) {
     const writable =

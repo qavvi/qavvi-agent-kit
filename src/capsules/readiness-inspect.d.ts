@@ -19,9 +19,9 @@ export interface ReadinessProjection {
 }
 
 export interface ReadinessInspection {
-  format: "legacy" | "v0" | "v2";
-  version: "legacy" | 0 | 2;
-  /** First signature in base58 for legacy and v0. Edgenet message ID in hex for v2. */
+  format: "legacy" | "v0" | "v1" | "v2";
+  version: "legacy" | 0 | 1 | 2;
+  /** First signature in base58 for legacy, v0 and v1. Edgenet message ID in hex for v2. */
   transactionId: string;
   feePayer: string;
   feePayerScheme: "ML-DSA-44" | "Ed25519";
@@ -37,7 +37,7 @@ export interface ReadinessInspection {
   }[];
   /** Encoded lifetime field. No freshness or network checks are performed. */
   lifetime: string;
-  /** Present only on v2. No legacy instruction semantics are inferred. */
+  /** Present on v1 and v2. No legacy instruction semantics are inferred. */
   config: Readonly<{
     mask: number;
     priorityFeeLamports: string;
@@ -65,7 +65,7 @@ export interface ReadinessInspection {
 }
 
 /**
- * Verify every signature offline. Throws on malformed or unsupported wires,
+ * Verify transaction envelope signatures offline. Embedded authorizations need a separate check. Throws on malformed or unsupported wires,
  * including noncanonical ML-DSA-44 signer addresses. Does not authorize
  * instructions, resolve lookup tables or check settlement.
  */
