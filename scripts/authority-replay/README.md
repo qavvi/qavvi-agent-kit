@@ -44,16 +44,40 @@ Each file contains one raw account snapshot or an array of distinct accounts at 
 - Use physical paths without symlinks, regular files without hard links and one directory containing only `.json` files. The limits are 128 files, 4 MiB per snapshot file, 64 MiB of snapshots in total and 128 KiB for the lock. Split larger archives into separate runs with the same approved lock.
 - Preserve the SDK's raw UTF-8 JSON. Compact and indented forms work. Duplicate keys, alternative escape sequences and lossy numbers fail validation.
 
+## Detect missing observations
+
+A match on the newest record can hide earlier changes. Even checking every file misses an entire capture that never reached the directory. Start by [collecting complete account batches](../../examples/solana/authority-watch/collect.md). Choose a slot interval and acceptable distance between samples **before** inspecting the history.
+
+```sh
+node scripts/authority-replay/index.mjs security/authorities.lock.json \
+  --sha256 "$AUTHORITY_SHA256" --dir history \
+  --from-slot "$START_SLOT" --through-slot "$END_SLOT" --max-slot-gap "$MAX_DISTANCE"
+```
+
+All three options are required together. The first observed slot must be at or before the requested start. The last must reach the requested end. The start must be at least the baseline slot and the end must be later than the start. Only positive decimal safe integers are accepted.
+
+The checker compares adjacent distinct observed slots. It counts the full distance of any gap that crosses the requested interval, including a gap that straddles an endpoint. A distance equal to the limit passes. For example, observations at slots 100, 103 and 111 fail a limit of 5 for slots 100 to 110. The last distance is 8.
+
+- `authoritiesMatched` covers every observed slot, including those outside the requested window.
+- `coverage` identifies missing boundaries, the largest distance and every over-limit pair. It is null when you omit the window.
+- `matched` requires both account agreement and any requested coverage. These checks cannot detect changes that occurred and reverted between samples.
+
+## Verify the archived files
+
+A successful parse reports `historySha256`. After reviewing the complete file set, store this fingerprint and the independent lock pin over a trusted channel. Later add `--history-sha256 "$EXPECTED_HISTORY"` to the same command to detect removed, added or edited files. The tool returns `historyPinned: true` only after checking the supplied pin. Keep the coverage settings independent of the archive.
+
+For interoperability, hash each snapshot file's exact UTF-8 bytes with SHA-256. Sort the lowercase hexadecimal results in ascending ASCII order, preserving duplicates. Construct an ASCII document with the first line `qavvi.authority-history.v1`, the second line containing the approved lock SHA-256 in lowercase hex, then one file digest per line. End every line with a single LF, including the last. Hash that document with SHA-256 to get `historySha256`. Filenames have no effect. Reformatting or regrouping records changes the digest.
+
 ## Interpret the result
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Every observed slot had complete coverage and matched the lock. |
-| 2 | Invalid pin, history or arguments. The `issue` code describes the failure. When present, `fileIndex` is one-based in sorted filename order. |
-| 3 | At least one slot changed or had unsupported authority fields. Inspect `results` even if the last slot matched. |
+| 0 | Every observed slot matched and any required coverage and history pin passed. |
+| 2 | Invalid lock or history pin, history or arguments. The `issue` code describes the failure. When present, `fileIndex` is one-based in sorted filename order. |
+| 3 | Authorities changed, a field was unsupported or the requested interval failed. Inspect `results` and `coverage`. |
 
 The report lists results in increasing slot order. `changedSlots` and `incompleteSlots` can overlap. Each slot includes the total changed field count, up to eight changes with before and after values, and the count omitted. Use the [single-observation CLI](../../docs/authority-lock.md#stop-a-release-on-changes) for the full comparison with a complete saved batch in lock order. Mint `distinctSupplyValues` is informational. Supply changes across slots do not count as authority drift.
 
-The pin covers the lock only. It does not authenticate the origin, completeness or freshness of your snapshots. A matching archive cannot detect changes between recorded slots, establish present account state or verify Solana consensus. The report always sets `consensusVerified` to false.
+The lock pin covers the baseline. A separate history pin covers the supplied file set. Neither proves the source or freshness of account data. A matching archive cannot detect changes between recorded slots, establish present account state or verify Solana consensus. The report always sets `consensusVerified` to false.
 
 Run the offline tests with `node --test scripts/authority-replay/index.test.mjs`.

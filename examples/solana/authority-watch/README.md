@@ -4,6 +4,8 @@ A token can have its mint authority disabled while the program handling that tok
 
 For a second observation before release, [compare two RPC providers](corroborate.md) against this same lock.
 
+Keep a [local observation history](collect.md) and [check its coverage](../../../scripts/authority-replay) to detect missing batches and changes that later reverted.
+
 The [reviewable lock](mainnet.lock.json) records these public accounts in order at finalized RPC slot **484,766,472**.
 
 | Position | Account | What the lock records |

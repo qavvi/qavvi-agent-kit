@@ -49,15 +49,22 @@ function report(reason, observations = [], slotSkew = null) {
     consensusVerified: false, boundary };
 }
 
-// Both providers must independently match the trusted baseline. Agreement
-// between two changed observations can never bless a replacement lock.
-export async function corroborate({ text, sha256, endpoints, fetcher, signal } = {}) {
+// Shared by the one-shot collector. Return snapshots only to explicit callers.
+export function fresh(time, now = Math.floor(Date.now() / 1000)) {
+  return Number.isSafeInteger(time) && time >= now - 120 && time <= now + 10;
+}
+
+export async function readPinnedSnapshots(
+  { text, sha256, endpoints, fetcher, minContextSlot, signal } = {}, count,
+) {
   let urls;
   try {
-    if (typeof fetcher !== "function" || !Array.isArray(endpoints) || endpoints.length !== 2)
+    if (![1, 2].includes(count) || typeof fetcher !== "function" ||
+        !Array.isArray(endpoints) || endpoints.length !== count ||
+        (minContextSlot !== undefined && (!Number.isSafeInteger(minContextSlot) || minContextSlot <= 0)))
       throw Error();
-    urls = [endpoint(endpoints[0]), endpoint(endpoints[1])];
-    if (urls[0].host === urls[1].host) throw Error();
+    urls = Array.from({ length: count }, (_, i) => endpoint(endpoints[i]));
+    if (count === 2 && urls[0].host === urls[1].host) throw Error();
     parseAuthorityLock(text, { sha256 });
   } catch {
     return report("invalid-config");
@@ -73,25 +80,17 @@ export async function corroborate({ text, sha256, endpoints, fetcher, signal } =
       stop.addEventListener("abort", () => reject(Error()), { once: true }));
     const reads = urls.map(async (url, index) => {
       const rpc = authorityRpc(fetcher, url.href, stop);
-      const { check } = await readAuthorityLock(text, { sha256, rpc });
+      const { check, reads } = await readAuthorityLock(text, { sha256, rpc, minContextSlot });
       const time = await blockTime(fetcher, url.href, check.slot, stop);
       return {
+        snapshots: reads.map(row => row.snapshot),
         position: index + 1, slot: check.slot, blockTime: time, lockMatched: check.matched,
         changes: check.changes.length, incomplete: check.incomplete.length,
       };
     });
     const observations = await Promise.race([Promise.all(reads), aborted]);
     if (stop.aborted || performance.now() - started >= deadlineMs) return report("unavailable");
-    const [first, second] = observations;
-    const skew = Math.abs(first.slot - second.slot);
-    const now = Math.floor(Date.now() / 1000);
-    const result = reason => report(reason, observations, skew);
-    if (observations.some(row => row.blockTime < now - 120 || row.blockTime > now + 10))
-      return result("stale");
-    if (skew > maxSlotSkew) return result("slot-skew");
-    if (skew === 0 && first.blockTime !== second.blockTime) return result("clock-conflict");
-    if (observations.some(row => row.incomplete)) return result("incomplete");
-    return result(observations.every(row => row.lockMatched) ? "matched" : "drift");
+    return { observations };
   } catch {
     // No raw responses, provider messages, URLs or abort reasons cross this boundary.
     return report("unavailable");
@@ -99,4 +98,22 @@ export async function corroborate({ text, sha256, endpoints, fetcher, signal } =
     clearTimeout(timer);
     controller.abort();
   }
+}
+
+// Both providers must independently match the trusted baseline. Agreement
+// between two changed observations can never bless a replacement lock.
+export async function corroborate(options) {
+  const result = await readPinnedSnapshots(options, 2);
+  if (result.reason) return result;
+  const observations = result.observations.map(({ snapshots, ...row }) => row);
+  const [first, second] = observations;
+  const skew = Math.abs(first.slot - second.slot);
+  const now = Math.floor(Date.now() / 1000);
+  const finish = reason => report(reason, observations, skew);
+  if (observations.some(row => !fresh(row.blockTime, now)))
+    return finish("stale");
+  if (skew > maxSlotSkew) return finish("slot-skew");
+  if (skew === 0 && first.blockTime !== second.blockTime) return finish("clock-conflict");
+  if (observations.some(row => row.incomplete)) return finish("incomplete");
+  return finish(observations.every(row => row.lockMatched) ? "matched" : "drift");
 }
