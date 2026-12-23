@@ -9,9 +9,10 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fields } from "./wire.js";
+export { createSettlementReader } from "./settlement-reader.js";
 import {
   check,
+  storeConfig,
   orderId,
   terms,
   prepareOrder,
@@ -91,7 +92,7 @@ function identify(file) {
 
 function databasePath(options) {
   const explicit = Object.hasOwn(options ?? {}, "create");
-  const { path, create } = fields(
+  const { path, create, witness } = storeConfig(
     options,
     explicit ? ["path", "create"] : ["path"],
   );
@@ -132,7 +133,7 @@ function databasePath(options) {
     create ? identity.size === 0n : identity.size > 0n,
     "Missing payment order database.",
   );
-  return { file, identity, create };
+  return { file, identity, create, witness };
 }
 
 // Every migration, including initial provisioning, happens under an exclusive
@@ -163,7 +164,7 @@ const lookup = `SELECT o.*, c.consumed_at, c.review_expires, p.signature, p.slot
 FROM orders o LEFT JOIN consumed c USING(id) LEFT JOIN credits p USING(id) WHERE o.id=?`;
 
 export function openPaymentOrderStore(options) {
-  const { file, identity, create: fresh } = databasePath(options);
+  const { file, identity, create: fresh, witness } = databasePath(options);
   const db = new DatabaseSync(file);
   let schemaCookie,
     closed = false;
@@ -275,7 +276,7 @@ export function openPaymentOrderStore(options) {
   async function verifyEvidence(input, read) {
     const evidence = snapshotEvidence(input);
     const row = transaction(false, (now) => read(evidence.id, now));
-    return { row, payment: await verifyOrderPayment(row, evidence) };
+    return { row, payment: await verifyOrderPayment(row, evidence, witness) };
   }
 
   function recheck(row, payment, latest) {

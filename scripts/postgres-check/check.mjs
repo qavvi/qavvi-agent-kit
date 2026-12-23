@@ -585,6 +585,13 @@ async function run() {
   });
   report.checks.push(stage);
   await batchChecks(recoveredOrders);
+  stage = "settlement witness setup";
+  const { witnessChecks } = await import("./witness.mjs");
+  for (const asset of ["SOL", "USDC"]) {
+    stage = asset + " settlement witness";
+    await witnessChecks({ asset, admin, pools, open, simulate, expectState });
+    report.checks.push(stage);
+  }
 }
 
 try {
@@ -595,7 +602,7 @@ try {
   await stop().catch(() => {});
   // Do not print pg errors, wallet material or private review data.
   const location = error.stack?.match(
-    /(?:check\.mjs|merchant\.mjs|postgres-store\.js):[0-9]+/,
+    /(?:check\.mjs|merchant\.mjs|witness\.mjs|postgres-store\.js):[0-9]+/,
   )?.[0];
   const code = /^[A-Z0-9_]{3,25}$/.test(error.code) ? error.code : undefined;
   process.send({ ...report, ok: false, failedAt: stage, location, code });

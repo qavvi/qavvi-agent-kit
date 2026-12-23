@@ -1,8 +1,9 @@
 // A shared ledger for independent Node services. The application supplies its
 // own pg.Pool connected to a single primary and owns the pool's lifetime.
-import { fields } from "./wire.js";
+export { createSettlementReader } from "./settlement-reader.js";
 import {
   check,
+  storeConfig,
   orderId,
   terms,
   prepareOrder,
@@ -83,7 +84,7 @@ async function time(query) {
 }
 
 export function openPostgresPaymentOrderStore(options) {
-  const { pool } = fields(options, ["pool"]);
+  const { pool, witness } = storeConfig(options, ["pool"]);
   check(
     typeof pool?.connect === "function",
     "Provide a PostgreSQL connection pool.",
@@ -200,7 +201,7 @@ export function openPostgresPaymentOrderStore(options) {
       return checkConsumed(await read(query, id), await time(query), claim);
     }
     const row = await transaction(id, false, consumed);
-    const payment = await verifyOrderPayment(row, evidence);
+    const payment = await verifyOrderPayment(row, evidence, witness);
     return transaction(id, true, async (query) => {
       const latest = await consumed(query);
       const { rows } = await query(

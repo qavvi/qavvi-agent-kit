@@ -6,6 +6,8 @@ It creates one unsigned mainnet payment per merchant order, accepts its signing 
 
 Use [PostgreSQL](postgres-store.md) for application instances on separate hosts. Keep a single authoritative store per merchant. Running both backends against the same order IDs creates two independent sets of credits.
 
+To hold credit until two mainnet providers agree, [configure a second settlement reader](settlement-witness.md) on every writer.
+
 ## Match your current order
 
 Pass your original server-owned order terms as the second argument to `store.status(id, expected)`. The ledger rejects an ID, asset, sender, recipient, amount or fee cap that differs. If supplied, a slot window must contain the original stored window. Missing orders return `undefined`. Require `termsMatched === true` before showing a receipt against the current order. A plain `store.status(id)` does not compare terms.

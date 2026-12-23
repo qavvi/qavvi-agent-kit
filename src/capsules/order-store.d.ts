@@ -6,7 +6,26 @@ import type { TokenPolicy } from "./token.js";
 import type { ReviewMainnetUsdcPaymentOptions } from "./usdc-guard.js";
 import type { VerifiedMainnetUsdcPayment } from "./usdc-settlement.js";
 
+/** Server-controlled, read-only second RPC. It cannot replace the primary check. */
+export interface SettlementWitness {
+  /** Canonical HTTPS origin, without path or query. */
+  readonly origin: string;
+  readonly read: (
+    method: "getGenesisHash" | "getTransaction",
+    params: readonly unknown[],
+    options: { readonly signal: AbortSignal },
+  ) => Promise<unknown>;
+}
+
+/** Bound and validate JSON-RPC responses. Never use a client-provided URL. */
+export function createSettlementReader(options: {
+  readonly endpoint: string;
+  readonly fetcher: typeof fetch;
+}): SettlementWitness;
+
 export interface PaymentOrderStoreOptions {
+  /** When supplied, credit and reconciliation require matching evidence from both readers. */
+  readonly settlementWitness?: SettlementWitness;
   /** Absolute path inside an owner-only POSIX directory on durable local storage. */
   readonly path: string;
   /** Explicit first provisioning only. Never set this on a regular restart. */

@@ -64,6 +64,16 @@ jobs:
           node_modules/.bin/qavvi-check-usdc --help
           node_modules/.bin/qavvi-recover-usdc --help
           node --input-type=module -e 'import {openPostgresPaymentOrderStore} from "@qavvi/capsules/postgres-store"; import {openPaymentOrderStore} from "@qavvi/capsules/order-store"'
+          node --input-type=module <<'TEST'
+          import assert from "node:assert/strict";
+          import {createSettlementReader} from "@qavvi/capsules/order-store";
+          import {createSettlementReader as pgReader, openPostgresPaymentOrderStore} from "@qavvi/capsules/postgres-store";
+          assert.equal(createSettlementReader, pgReader);
+          const pool = {connect(){ throw Error("unexpected connection"); }};
+          const settlementWitness = pgReader({endpoint:"https://second.example",fetcher:fetch});
+          assert.equal(typeof openPostgresPaymentOrderStore({pool,settlementWitness}).verifyAndClaim, "function");
+          assert.throws(() => openPostgresPaymentOrderStore({pool,settlementWitness:undefined}));
+          TEST
           test -s node_modules/@qavvi/capsules/src/capsules/postgres-store.sql
           node --input-type=module -e 'import {parseUsdcAmount, formatUsdcAmount, reviewMainnetUsdcPayment, claimMainnetUsdcPayment} from "@qavvi/capsules/usdc"; import {reviewProjectUsdcPayment} from "@qavvi/capsules/payment/server"; import assert from "node:assert/strict"; assert.equal(formatUsdcAmount(parseUsdcAmount("9007199254.740993")), "9007199254.740993")'
           node --input-type=module -e 'import {readAuthorityBatch} from "@qavvi/capsules/authorities"; import {checkAuthorityLock} from "@qavvi/capsules/authority-lock"'

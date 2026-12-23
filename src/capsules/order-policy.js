@@ -7,6 +7,7 @@ import {
   mainnetSettlementRpc,
 } from "./devnet-rpc.js";
 import { verifyMainnetPayment } from "./payment-settlement.js";
+import { createSettlementWitness } from "./settlement-witness.js";
 import { wallet } from "./payment-terms.js";
 import { createTransferMessage } from "./transfer.js";
 import { createMainnetUsdcPayment, usdcMint } from "./usdc.js";
@@ -19,6 +20,17 @@ const settleLifetime = 300_000;
 
 function check(ok, message = "Invalid payment order.") {
   if (!ok) throw Error(message);
+}
+
+// Configure the second reader once, before opening a file or obtaining a
+// database connection. A missing property opts out. A broken config never does.
+function storeConfig(options, required) {
+  const enabled = Object.hasOwn(options ?? {}, "settlementWitness");
+  const values = fields(options, enabled ? [...required, "settlementWitness"] : required);
+  return {
+    ...values,
+    witness: enabled ? createSettlementWitness(values.settlementWitness) : undefined,
+  };
 }
 
 function orderId(id) {
@@ -250,7 +262,7 @@ function snapshotEvidence(input) {
   return { id, saved: structuredClone(review), signature };
 }
 
-async function verifyOrderPayment(row, { saved, signature }) {
+async function verifyOrderPayment(row, { saved, signature }, witness) {
   // Only the digest is stored. Verify the disclosed challenge against the
   // original commitment before looking up final settlement.
   const challenge = saved?.challenge;
@@ -270,7 +282,7 @@ async function verifyOrderPayment(row, { saved, signature }) {
   );
   const sol = row.asset === "SOL";
   const verify = sol ? verifyMainnetPayment : verifyMainnetUsdcPayment;
-  const payment = await verify({
+  const input = {
     review: saved,
     expectedSignature: signature,
     expectedMessage: row.message,
@@ -279,7 +291,8 @@ async function verifyOrderPayment(row, { saved, signature }) {
     recipient: row.recipient,
     maxFeeLamports: row.max_fee,
     ...(sol ? { lamports: row.units } : { amount: row.units }),
-  });
+  };
+  const payment = await verify(input);
   check(
     payment.signature === signature &&
       payment.network === "mainnet-beta" &&
@@ -301,6 +314,25 @@ async function verifyOrderPayment(row, { saved, signature }) {
     "Finalized payment does not match the merchant order.",
   );
 
+  // A second source can veto a credit, never establish one. No database
+  // lock is held here. Both adapters re-read the row after this check.
+  if (witness) {
+    const observed = await witness({
+      asset: row.asset,
+      payment: input,
+      verified: payment,
+    });
+    if (observed.state !== "matched") {
+      const unavailable = observed.state === "secondary_unavailable";
+      const error = Error(unavailable
+        ? "Second payment record unavailable. Check the original payment."
+        : "Payment records disagree. Check the original payment.");
+      error.code = unavailable
+        ? "QAVVI_SETTLEMENT_UNAVAILABLE"
+        : "QAVVI_SETTLEMENT_DISAGREEMENT";
+      throw error;
+    }
+  }
   return payment;
 }
 
@@ -329,6 +361,7 @@ function checkSnapshot(row, payment, latest, existing) {
 
 export {
   check,
+  storeConfig,
   orderId,
   terms,
   prepareOrder,
