@@ -6,12 +6,12 @@ This tool reads public accounts. It does not connect to a wallet, sign messages,
 
 ## Inspect one mainnet mint
 
-Run these commands from this repository after installing dependencies. The first command reads Qavvi’s public mint from Solana mainnet and saves the raw account observation. The second replays it offline. Use a new filename each time.
+Run these commands in an app with the [0.31 SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#build-the-031-sdk). In the Agent Kit checkout use `node cli/authorities.mjs` in place of `npx --no-install qavvi-authorities`. The first command reads Qavvi’s public mint from Solana mainnet and saves the raw account observation. The second replays it offline. Use a new filename each time.
 
 ```sh
 mint=F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
-node cli/authorities.mjs scan "$mint" --save mint.json
-node cli/authorities.mjs inspect "$mint" --record mint.json
+npx --no-install qavvi-authorities scan "$mint" --save mint.json &&
+  npx --no-install qavvi-authorities inspect "$mint" --record mint.json
 ```
 
 For a fully offline first run, use the [saved mint record](https://github.com/qavvi/qavvi-agent-kit/blob/main/tests/fixtures/authorities/qavvi.json) in the repository.
@@ -24,20 +24,20 @@ At the recorded slot 484,765,545, the mint, freeze, metadata pointer and metadat
 
 ```sh
 token_program=TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb
-node cli/authorities.mjs scan "$mint" "$token_program" --save dependencies.json
+npx --no-install qavvi-authorities scan "$mint" "$token_program" --save dependencies.json
 ```
 
 Use an [authority lock](authority-lock.md) to pin an approved set of addresses and permissions for subsequent release checks. Do not silently regenerate a baseline when a check fails.
 
 ## Read, replay and compare in JavaScript
 
-From this repository, import `qavvi-agent-kit/solana/authorities`. For an SDK archive built from this revision with `npm run capsules:pack`, import `@qavvi/capsules/authorities`. The npm release 0.30.1 predates these functions.
+The example uses the standalone SDK. From this repository, import `qavvi-agent-kit/solana/authorities`.
 
 ```js
 import {
   authorityRpc, readAuthorities, readAuthorityBatch,
   inspectAuthorities, diffAuthorities,
-} from "qavvi-agent-kit/solana/authorities";
+} from "@qavvi/capsules/authorities";
 
 const address = "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump";
 const program = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";

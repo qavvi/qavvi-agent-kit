@@ -7,6 +7,9 @@ export function capsuleHttpTransport(options: {
   readonly fetch?: typeof globalThis.fetch;
 }): SolanaTransport;
 
+/** Transport for the larger encrypted wallet-policy payload. The app still pins the reviewer. */
+export const hostedTransport: typeof capsuleHttpTransport;
+
 /** Mount POST /manifest or /attest, and POST /review behind authentication and request limits. */
 export function handleCapsuleRequest(
   worker: SolanaWorker,

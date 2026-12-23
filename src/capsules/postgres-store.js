@@ -144,12 +144,12 @@ export function openPostgresPaymentOrderStore(options) {
     }
   }
 
-  async function status(id, expected) {
+  async function status(id, expected, mode) {
     orderId(id);
     const required = expected === undefined ? null : terms(expected);
     return transaction(id, false, async (query) => {
       const row = await read(query, id);
-      if (row) return statusOf(row, await time(query), required);
+      if (row) return statusOf(row, await time(query), required, mode);
     });
   }
 

@@ -21,6 +21,9 @@ On Solana’s Edgenet test network, an ML-DSA-44 account can sign the transfer a
 | Your goal | Where to start | What to check |
 | --- | --- | --- |
 | Accept a mainnet SOL payment | [Payment guide](mainnet-payments.md) | The Intel TDX worker signs its review with ML-DSA-65. The connected wallet signs the public transfer with Ed25519. Your server checks the finalized payment against the review and checkout terms. |
+| Accept native USDC with the [0.31 SDK](README.md#build-the-031-sdk) | [USDC checkout](usdc-guard.md) and [settlement](usdc-settlement.md) | Check the mint, both wallet owners, existing token accounts and exact amount. Confirm that the recipient received the funds. |
+| Recover an interrupted checkout | [SQLite](order-store.md) or [PostgreSQL](postgres-store.md) | Compare the order terms and saved payment signature before fulfillment. If the outcome is unclear, reconcile the original payment without requesting another signature. |
+| Catch an unapproved program upgrade | [Authority locks](authority-lock.md) and [signed approvals](authority-checks.md) | Pin mint permissions, multisig members and deployed program hashes. Require the designated reviewers to approve changes. |
 | Catch a changed recipient or a lower devnet swap minimum before signing | [Solana Capsules](solana-capsules.md) | The wallet compares the final message bytes with the signed review and checks the policy again. |
 | Test a wallet upgrade in CI | [Readiness](readiness.md) and [benchmark](benchmark.md) | Verify existing signed bytes, estimate how much space each v2 signer needs and simulate separately on Edgenet. |
 | Prototype independent finality checks | [Consensus](consensus.md) | Reproduce draft SIMD-0772 checks with synthetic votes. Live proofs require independently authenticated network data. |

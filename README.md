@@ -2,7 +2,7 @@
 
 # Qavvi Capsules SDK
 
-Add encrypted transaction reviews to your Solana app. A worker inside sealed hardware checks the recipient and amount, then signs the review with a post-quantum signature. The SDK blocks wallet approval if the transaction changes.
+Add encrypted payment reviews to your Solana app. Sealed hardware checks your recipient and amount, then signs the review with ML-DSA-65. The SDK stops the handoff to the wallet if the transaction changes. After payment, your server can match the finalized transfer to the original order.
 
 [Get started](#try-a-capsule) · [React guide](docs/react.md) · [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) · [All docs](docs/README.md) · [$QAVVI token](#qavvi-token)
 
@@ -19,6 +19,8 @@ This runs a live encrypted review with example accounts and a fresh mainnet bloc
 
 [Verify live hardware](https://qavvi.xyz/#capsules) · [Verify a downloaded proof](docs/tdx/README.md#verify-a-proof-from-the-developer-console) · [Verify an SDK archive](docs/solana-capsules.md#verify-an-sdk-archive)
 
+**New in 0.31.0**. Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without moving funds. For an existing 0.30.1 project, run `npm install @qavvi/capsules@0.31.0` first. You can also [build the SDK from source](docs/README.md#build-the-031-sdk).
+
 For the MCP bridge, confidential AI tools and repository examples, [install the full Agent Kit from GitHub](docs/README.md#install-the-agent-kit).
 
 ## What you can build
@@ -26,16 +28,17 @@ For the MCP bridge, confidential AI tools and repository examples, [install the 
 | Build | What your app can check | Start here |
 | --- | --- | --- |
 | SOL checkout on mainnet | Compare the payment with your order before signing, then verify the recipient and amount that settled. | [Checkout guide](docs/mainnet-payments.md) · [Server example](examples/solana/payment-checkout.mjs) |
-| Release checks | Pin mint roles, SPL multisig members and deployed program hashes. Stop a release if a trusted account changes. | [Authority lock from source](docs/authority-lock.md) |
+| USDC checkout (0.31) | Check a native USDC transfer before signing, then verify the exact amount received. | [Wallet integration](docs/usdc-guard.md) · [Settlement](docs/usdc-settlement.md) · [Recovery](docs/usdc-recovery.md) |
+| Merchant orders (0.31) | Reserve one signing attempt and recover a timed-out checkout without asking the customer to pay twice. | [SQLite](docs/order-store.md) · [PostgreSQL](docs/postgres-store.md) · [Merchant handlers](examples/solana/merchant) |
+| Two-provider settlement (0.31) | Hold credit until a second RPC agrees on the signed payment, slot, fee and balance changes. | [Configure a second reader](docs/settlement-witness.md) |
 | Wallet approval screen | Stop before asking for approval if the transaction bytes changed after review. | [React hook](docs/react.md) · [Wallet Standard](docs/capsule-wallet.md) |
 | Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
-| USDC checkout (source preview) | Review one exact native USDC payment and verify what arrived in the merchant account. | [Wallet integration](docs/usdc-guard.md) · [Settlement](docs/usdc-settlement.md) |
-| Mainnet monitoring (source preview) | Detect changes to token controls or deployed program bytes in your build. | [GitHub Action](examples/solana/authority-watch) · [USDC controls](examples/solana/usdc-authorities) · [Replay saved checks](scripts/authority-replay) |
-| Cross-checks (source examples) | Compare two RPC reports with the same pinned account policy or signed payment. | [Token and program checks](examples/solana/authority-watch/corroborate.md) · [Payment checks](examples/solana/merchant/corroborate.md) |
-| Merchant orders (source preview) | Reserve a signing attempt, credit an order once and resolve a timeout without sending again. | [HTTP handlers](examples/solana/merchant) · [SQLite](docs/order-store.md) · [PostgreSQL](docs/postgres-store.md) · [Require a second RPC](docs/settlement-witness.md) · [Batch audit](examples/solana/merchant/audit.md) |
-| Release approvals (source preview) | Require ML-DSA-65 approval from designated signers before accepting program or mint changes. | [Policy checks in CI](docs/authority-checks.md) |
+| Mainnet monitoring (0.31) | Catch changes to mint roles, multisig members and program code at any recorded slot, even if the latest slot looks normal. | [Pin a baseline](docs/authority-lock.md) · [Replay saved checks](scripts/authority-replay) |
+| Release approvals (0.31) | Require ML-DSA-65 signatures from designated reviewers before accepting new program or mint permissions. | [Signer policy](docs/authority-approval.md) · [Enforce in CI](docs/authority-checks.md) |
 | Payment recovery | Match a saved review and wallet signature to a finalized mainnet payment. | [Verification CLI](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) |
 | Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) or [GitHub Action](docs/readiness.md#check-a-transaction-in-github-actions) |
+
+Repository examples cover [GitHub Actions](examples/solana/authority-watch), [USDC authorities](examples/solana/usdc-authorities), [account comparisons](examples/solana/authority-watch/corroborate.md), [payment comparisons](examples/solana/merchant/corroborate.md) and [merchant batch audits](examples/solana/merchant/audit.md).
 
 ## $QAVVI token
 
@@ -63,7 +66,7 @@ For server integrations, create a project in the [developer console](https://qav
 2. **[Review in sealed hardware](docs/capsule-tdx.md).** Intel TDX isolates the reviewer from the host operating system. The reviewer opens the Capsule, checks the recipient and amount, and signs the review with ML-DSA-65.
 3. **Sign in your wallet.** The SDK verifies the review against the exact transaction bytes. After you approve, your wallet signs the mainnet transfer with Ed25519.
 
-The mainnet checkout accepts one v0 System Program SOL transfer between ordinary wallets. It excludes tokens, swaps, extra instructions and address lookup tables. Fee checks and simulation expose transaction details to your RPC provider. Settlement is public.
+The SOL checkout accepts one v0 System Program transfer between ordinary wallets. The separate [USDC checkout](docs/usdc-guard.md) in 0.31 requires existing associated token accounts for both wallets. Neither flow accepts swaps, extra instructions or address lookup tables. Fee checks and simulation expose transaction details to your RPC provider. Settlement is public.
 
 Your server can [match the finalized payment to the review and your order](docs/mainnet-payments.md#4-verify-and-credit-the-order-once). This flow relies on the RPC provider for finalized status.
 
@@ -89,7 +92,7 @@ The SDK can [verify block votes](docs/consensus.md) and [check transaction inclu
 
 A wallet can block a payment to a different recipient or a swap with a lower minimum return, even when both versions fit the spending limit. Capsules bind each encrypted review to the exact Solana message. The wallet checks the final bytes, current accounts and consent before signing. The wallet adapter returns signed bytes.
 
-The broader SDK supports a single native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. The [mainnet checkout](docs/mainnet-payments.md) accepts SOL transfers only.
+The broader SDK supports a single native SOL transfer, classic SPL `TransferChecked` or direct Raydium CPMM exact-input swap. For merchant checkout use the dedicated [SOL](docs/mainnet-payments.md) or [USDC](docs/usdc-guard.md) payment API.
 
 [Run an encrypted review in the Developer Console](https://qavvi.xyz/console?mode=review) to inspect the worker fingerprint and save a signed proof. The [verification guide](docs/tdx/README.md) explains how to check the signature and the Intel quote independently.
 

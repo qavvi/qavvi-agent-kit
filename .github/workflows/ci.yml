@@ -81,6 +81,9 @@ jobs:
           node -e 'require("node:assert/strict").equal(require("./changed.json").issue,"history-digest-mismatch")'
           node --input-type=module -e 'import {createTdxVerifier} from "@qavvi/capsules/tdx/verify"'
           node -e 'require("node:assert").ok(!Object.keys(require("./package-lock.json").packages).some(p => p.endsWith("/elliptic")))'
+          npm install --ignore-scripts --no-audit --no-fund typescript@5.9.3 react@18.3.1 capsules-baseline@npm:@qavvi/capsules@0.30.1
+          cp "$GITHUB_WORKSPACE/scripts/check-installed-sdk.mjs" .
+          node check-installed-sdk.mjs "$version"
           npm install --ignore-scripts --no-audit --no-fund litesvm@1.6.4 @solana/kit@8.7.0
           NODE_PATH="$PWD/node_modules" node --test "$GITHUB_WORKSPACE/tests/usdc-rehearsal.test.mjs" "$GITHUB_WORKSPACE/tests/merchant-rehearsal.test.mjs"
           node_modules/.bin/qavvi-readiness "$sample" --require-ml --replay

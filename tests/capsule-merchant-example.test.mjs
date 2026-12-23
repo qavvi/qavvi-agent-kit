@@ -149,6 +149,7 @@ test("cross-customer, mismatched ID and expired session during application looku
   const inputs = {
     create: { id },
     status: { id },
+    recovery: { id },
     receipt: { id },
     consume: { id, challenge: random(), expiresAt: Date.now() + 1000 },
     claim: { id, signature, review },
@@ -267,6 +268,60 @@ test("fixed failure bodies, no automatic retry, no raw provider errors or disclo
     throw Error(review.opening);
   });
   assert.equal((await post("status")).code, 403);
+});
+
+test("only settlement checks return fixed second-provider outcomes and never retry", async (t) => {
+  for (const [code, status, error] of [
+    ["QAVVI_SETTLEMENT_UNAVAILABLE", 503, "settlement_unavailable"],
+    ["QAVVI_SETTLEMENT_DISAGREEMENT", 409, "settlement_disagreement"],
+  ]) {
+    const { post, store } = setup(t);
+    const fail = async () => {
+      throw Object.assign(Error("private provider failure " + review.opening), { code });
+    };
+    store.status.mock.mockImplementation(async (key) => ({
+      id: key, asset: "SOL", state: "pending", termsMatched: true,
+    }));
+    for (const [route, method] of [["claim", "verifyAndClaim"], ["reconcile", "reconcile"]]) {
+      store[method].mock.mockImplementation(fail);
+      assert.deepEqual(await post(route, { id, signature, review }), {
+        code: status,
+        body: { error },
+      });
+      assert.equal(store[method].mock.callCount(), 1);
+    }
+    store.status.mock.mockImplementation(fail);
+    for (const route of ["status", "receipt", "claim", "reconcile"]) {
+      const body = ["status", "receipt"].includes(route) ? { id } : { id, signature, review };
+      assert.deepEqual(await post(route, body), { code: 409, body: { error: "check_status" } });
+    }
+    assert.equal(store.verifyAndClaim.mock.callCount(), 1);
+    assert.equal(store.reconcile.mock.callCount(), 1);
+    assert.equal(store.consume.mock.callCount(), 0);
+  }
+});
+
+test("a changed session or order suppresses settlement diagnostics", async (t) => {
+  const { post, store, order, sessionFor } = setup(t);
+  store.status.mock.mockImplementation(async (key) => ({
+    id: key, asset: "SOL", state: "pending", termsMatched: true,
+  }));
+  store.verifyAndClaim.mock.mockImplementation(async () => {
+    order.lamports = "1";
+    throw Object.assign(Error(review.opening), { code: "QAVVI_SETTLEMENT_DISAGREEMENT" });
+  });
+  assert.deepEqual(await post("claim", { id, signature, review }), {
+    code: 409,
+    body: { error: "check_status" },
+  });
+  store.reconcile.mock.mockImplementation(async () => {
+    sessionFor.mock.mockImplementation(() => null);
+    throw Object.assign(Error(review.opening), { code: "QAVVI_SETTLEMENT_UNAVAILABLE" });
+  });
+  assert.deepEqual(await post("reconcile", { id, signature, review }), {
+    code: 403,
+    body: { error: "forbidden" },
+  });
 });
 
 test("receipts project only paid public fields, reconciliation never invokes claim", async (t) => {
@@ -459,6 +514,7 @@ test("the real SQLite store isolates users and terms through an async adapter", 
   assert.equal((await post("consume", consume)).code, 409);
   order.lamports = lamports;
   assert.equal((await post("status")).body.state, "open");
+  assert.equal((await post("recovery")).code, 409);
   session.subject = order.subject = "customer_b";
   order.asset = "USDC";
   order.amount = "123";
@@ -475,10 +531,20 @@ test("the real SQLite store isolates users and terms through an async adapter", 
   const reserve = () => post("consume", { id, challenge: usdc.payment.challenge, expiresAt });
   const concurrent = await Promise.all([reserve(), reserve()]);
   assert.deepEqual(concurrent.map((response) => response.code).sort(), [200, 409]);
-  assert.equal((await post("status")).body.state, "pending");
+  const pending = (await post("status")).body;
+  assert.equal(pending.state, "pending");
+  assert(!Object.hasOwn(pending, "recoveryDigest"));
+  const recovery = await post("recovery");
+  assert.equal(recovery.code, 200);
+  const { recoveryDigest, ...status } = recovery.body;
+  assert.match(recoveryDigest, /^[a-f0-9]{64}$/);
+  assert.notEqual(recoveryDigest, usdc.payment.challenge);
+  assert.deepEqual(status, pending);
+  assert.equal((await post("recovery", { id, signature, review })).code, 400);
   assert.equal((await post("receipt")).code, 409);
   assert.equal((await post("claim", { id, signature, review })).code, 409);
   session.subject = order.subject = "customer_a";
+  assert.equal((await post("recovery")).code, 409);
   assert.equal((await post("status")).code, 409);
   order.asset = "SOL";
   assert.equal((await post("status")).body.state, "open");

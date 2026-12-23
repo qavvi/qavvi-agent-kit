@@ -10,10 +10,11 @@ import {
 } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { join, dirname } from "node:path";
+import { join, dirname, posix, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const destination = process.argv[2] ? resolve(process.argv[2]) : root;
 const kit = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const dcap = JSON.parse(
   await readFile(join(root, "vendor/dcap-qvl/package.json"), "utf8"),
@@ -27,7 +28,7 @@ const sdk = {
   peerDependenciesMeta: { react: { optional: true } },
   type: "module",
   description:
-    "Encrypted Solana reviews, draft SIMD-0772 block proofs, transaction inclusion and SOL settlement checks.",
+    "Encrypted Solana reviews, SOL and USDC settlement checks, signed authority approvals and draft SIMD-0772 proofs.",
   repository: kit.repository,
   homepage: "https://qavvi.xyz/developers",
   engines: { node: ">=22.13" },
@@ -104,9 +105,23 @@ const sdk = {
     ),
   },
 };
+// Keep bundled references local. The standalone README moves up a directory,
+// and some guides point to examples or build instructions only in the repo.
+function packageGuide(name, markdown, files) {
+  const folder = posix.dirname(name);
+  return markdown.replace(/\]\(([^\s():#]+)(#[^\s)]*)?\)/g, (link, path, anchor = "") => {
+    const file = posix.join(folder, path);
+    if (files.includes(file)) return link;
+    const target = file === "docs/solana-capsules.md"
+      ? posix.relative(folder, "README.md")
+      : `https://github.com/qavvi/qavvi-agent-kit/blob/main/${file}`;
+    return `](${target}${anchor})`;
+  });
+}
+
 const dir = await mkdtemp(join(tmpdir(), "qavvi-sdk-"));
 try {
-  for (const name of [
+  const files = [
     "LICENSE",
     "vendor/dcap-qvl/LICENSE-APACHE",
     "vendor/dcap-qvl/LICENSE-MIT",
@@ -332,7 +347,9 @@ try {
     "examples/solana/readiness.mjs",
     "docs/pq-settlement.md",
     "docs/pq-swaps.md",
+    "docs/tdx/README.md",
     "docs/tdx/qavvi-tdx-measurements-eacac8db5f10a43e95c1f9dd3a399b934e0aa57cfc6ccdbd9877c537599e7bc3.json",
+    "docs/tdx/qavvi-tdx-measurements-34270554577c0b5d8852009e4e053ed2a8d67ef10d3b900556e9207b57493c95.json",
     "examples/solana/verify-pq-swap.mjs",
     "examples/solana/devnet-ml-dsa-swap.json",
     "examples/solana/authorize-swap.mjs",
@@ -376,7 +393,8 @@ try {
     "docs/capsule-settlement.md",
     "cli/capsule-example.mjs",
     "cli/verify-solana-capsule.mjs",
-  ]) {
+  ];
+  for (const name of files) {
     await mkdir(join(dir, dirname(name)), { recursive: true });
     // npm consumers cannot resolve a file: dependency in our checkout.
     // Keep the local verifier inside the SDK, with its own CommonJS scope.
@@ -388,6 +406,9 @@ try {
         join(dir, name),
         source.replace(upstream, 'import dcap from "../../vendor/dcap-qvl/src/index.js";'),
       );
+    } else if (name.endsWith(".md")) {
+      const markdown = await readFile(join(root, name), "utf8");
+      await writeFile(join(dir, name), packageGuide(name, markdown, files));
     } else {
       await copyFile(join(root, name), join(dir, name));
     }
@@ -404,7 +425,7 @@ try {
   await chmod(join(dir, "README.md"), 0o644);
   execFileSync(
     "npm",
-    ["pack", "--ignore-scripts", "--pack-destination", root],
+    ["pack", "--ignore-scripts", "--pack-destination", destination],
     { cwd: dir, stdio: "inherit" },
   );
 } finally {

@@ -31,7 +31,21 @@ pin=34270554577c0b5d8852009e4e053ed2a8d67ef10d3b900556e9207b57493c95
 
 Run the `pin` command for the issuing worker in your terminal. Use your downloaded proof or a recorded example for that worker. Change `proof` below if the file has a different name or location.
 
-**With the npm package**, download the matching measurements above as raw JSON into Downloads. Keep the filename and compare the file’s SHA-256 digest with the [release table](#worker-releases). SDK 0.30.1 includes the primary measurements only. Its verifier accepts a separate file for either worker. Run this check in the same terminal.
+**With Capsules 0.31.0**, both workers’ measurement files are in the installed package. Select the file matching the issuing worker and compare its SHA-256 digest with the independently trusted [release table](#worker-releases).
+
+```sh
+measurements="node_modules/@qavvi/capsules/docs/tdx/qavvi-tdx-measurements-$pin.json"
+shasum -a 256 "$measurements"
+```
+
+If the digest matches, run the verifier.
+
+```sh
+proof="$HOME/Downloads/qavvi-hardware-proof.json"
+npx --no-install qavvi-verify-capsule "$proof" --pin "$pin" --tdx "$measurements"
+```
+
+**With npm 0.30.1**, the package includes the primary measurements only. Its verifier accepts a separate file for either worker. Download the matching measurements above as raw JSON into Downloads. Keep the filename and compare the file’s SHA-256 digest with the [release table](#worker-releases).
 
 ```sh
 shasum -a 256 "$HOME/Downloads/qavvi-tdx-measurements-$pin.json"

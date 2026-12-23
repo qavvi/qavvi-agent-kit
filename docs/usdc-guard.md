@@ -4,9 +4,13 @@ Use `@qavvi/capsules/usdc` to compare a payment with your order before a connect
 
 This flow accepts [Circle’s native Solana USDC](https://developers.circle.com/stablecoins/usdc-contract-addresses) and one v0 classic SPL [TransferChecked](https://solana.com/docs/tokens/basics/transfer-tokens). Both ordinary wallet owners need existing associated token accounts. The sender also needs SOL for the fee. This flow excludes account creation, delegated accounts, other mints, Token-2022, extra instructions and address lookup tables.
 
-### Try a review from this checkout
+## Try a review
 
-This feature is available in source. From the repository root on Node 24.22.1 or later, run `npm ci --ignore-scripts` and `npm run capsules:usdc`. For an application install, run `npm run capsules:pack` and install the resulting local archive. The public 0.30.1 package predates USDC checkout.
+On Node 24.22.1 or later, run this command in the app where you installed the [0.31 SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#build-the-031-sdk). In an installed Agent Kit checkout use `npm run capsules:usdc`.
+
+```sh
+npx --no-install qavvi-check-usdc
+```
 
 The command reads a fresh blockhash and checks a hardware review of a 1 USDC message with example owners. It never connects a wallet or checks balances. No funds move. For project billing, configure `QAVVI_API_KEY` in a trusted server environment. Server code can also call `reviewProjectUsdcPayment(options, apiKey)` from `@qavvi/capsules/payment/server`. Keep this key out of the browser.
 

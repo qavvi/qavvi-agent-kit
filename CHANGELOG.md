@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.31.0
+
+- Review native USDC transfers between existing Solana token accounts and verify the amount received. The wallet still signs each payment. The post-quantum signature covers the review.
+- Track SOL and USDC orders in SQLite or PostgreSQL. Recover pending orders from saved evidence and optionally require a second RPC provider to confirm settlement before crediting an order.
+- Pin program and token authorities, require signed approvals for changes and replay a compressed history of observations.
+- Verify either Intel TDX reviewer using the included measurement files. The release checks installed types, command-line tools and compatibility with 0.30.1.
+
+## 0.31.0-rc.9 (source preview)
+
+- Bundle the verification guide and measurement files for both approved Intel TDX reviewers. Repair links in the standalone SDK and check the packaged files offline.
+- Complete TypeScript declarations for five existing helpers. Check every installed SDK entry point against its declarations and compare runtime exports with npm 0.30.1.
+- Replay the Solana Kit and Pay Kit co-signing cases against the locally built SDK as well as the published baseline.
+- Distinguish a delayed second provider from conflicting settlement records in the merchant example. Both outcomes withhold credit. The example never retries a payment.
+
 ## 0.31.0-rc.8 (source preview)
 
 - [Pack and replay a complete authority history](scripts/authority-replay/README.md#carry-an-account-history-in-one-file) with one compressed file. Reviewers can verify exact record bytes and check sampling gaps without extracting the files.

@@ -40,6 +40,15 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
+      - name: Replay the same transactions against the local Capsules archive
+        run: |
+          npm run capsules:pack
+          version=$(node -p "require('./package.json').version")
+          package="$PWD/qavvi-capsules-$version.tgz"
+          cd tests/interop/solana-kit
+          npm install --ignore-scripts --no-audit --no-fund --no-save "$package"
+          test "$(node -p "require('./node_modules/@qavvi/capsules/package.json').version")" = "$version"
+          npm test
       - name: Extract the public mixed-signer fixture
         run: |
           node --input-type=module <<'JS'

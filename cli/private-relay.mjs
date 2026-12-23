@@ -1,10 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { read } from "./studio-file.mjs";
-import { studioPackageLimit, studioModelId } from "../src/studio-agent.mjs";
-import { appKey } from "../src/relay/key.mjs";
-import { startRelay } from "../src/relay/http.mjs";
-import { verifyHardware } from "../src/relay/confidential.mjs";
 import { isGpuModel, gpuId } from "../review/shared/gpu-models.js";
 
 const [command, model, ...rest] = process.argv.slice(2);
@@ -89,6 +85,7 @@ if (
   process.exitCode = 1;
 } else if (command === "verify" && !rest.length && isGpuModel(model ?? gpuId)) {
   try {
+    const { verifyHardware } = await import("../src/relay/confidential.mjs");
     console.log(JSON.stringify(await verifyHardware(model), null, 2));
   } catch {
     console.error(
@@ -115,6 +112,9 @@ if (
     if (status.some((r) => r.status === "rejected")) process.exitCode = 1;
   }
   try {
+    const { studioPackageLimit, studioModelId } = await import("../src/studio-agent.mjs");
+    const { appKey } = await import("../src/relay/key.mjs");
+    const { startRelay } = await import("../src/relay/http.mjs");
     const limit = Number(requested);
     if (search) {
       const { openEncoder } = await import("../retrieval/encoder.mjs");

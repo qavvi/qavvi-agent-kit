@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 const actions = new Map([
   ["/payments/create", ["id"]],
   ["/payments/status", ["id"]],
+  ["/payments/recovery", ["id"]],
   ["/payments/consume", ["id", "challenge", "expiresAt"]],
   ["/payments/claim", ["id", "signature", "review"]],
   ["/payments/reconcile", ["id", "signature", "review"]],
@@ -214,7 +215,9 @@ export function createMerchantHandler({ origin, sessionFor, orderFor, store }) {
       }
 
       async function checkedStatus() {
-        const row = await store.status(ledgerId, expected);
+        const row = url.pathname === "/payments/recovery"
+          ? await store.status(ledgerId, expected, "recovery")
+          : await store.status(ledgerId, expected);
         // Older SDK builds silently ignore the second argument.
         if (
           row !== undefined &&
@@ -268,16 +271,36 @@ export function createMerchantHandler({ origin, sessionFor, orderFor, store }) {
           ? respond(200, { consumed: true })
           : reject(409, "signing_stopped");
       }
-      if (url.pathname === "/payments/reconcile") {
-        const {
-          order: latest,
-          settlement,
-          authorizesCredit,
-        } = await store.reconcile({
-          id: ledgerId,
-          review: input.review,
-          signature: input.signature,
-        });
+      if (url.pathname === "/payments/reconcile" || url.pathname === "/payments/claim") {
+        const claim = url.pathname === "/payments/claim";
+        const evidence = { id: ledgerId, review: input.review, signature: input.signature };
+        let result;
+        try {
+          result = claim ? await store.verifyAndClaim(evidence) : await store.reconcile(evidence);
+        } catch (error) {
+          // The provider checks can outlive the session. Only expose fixed
+          // outcomes from this operation while the original order still matches.
+          const failure = await recheck();
+          if (failure) return failure;
+          switch (error?.code) {
+            case "QAVVI_NOT_FINALIZED":
+              return reject(202, "not_finalized");
+            case "QAVVI_SETTLEMENT_UNAVAILABLE":
+              return reject(503, "settlement_unavailable");
+            case "QAVVI_SETTLEMENT_DISAGREEMENT":
+              return reject(409, "settlement_disagreement");
+            default:
+              return reject(409, "check_status");
+          }
+        }
+        if (claim) {
+          const latest = await checkedStatus();
+          const failure = await recheck();
+          if (failure) return failure;
+          if (latest?.signature !== input.signature) return reject(409, "check_status");
+          return receipt(id, latest);
+        }
+        const { order: latest, settlement, authorizesCredit } = result;
         const failure = await recheck();
         if (failure) return failure;
         if (
@@ -300,26 +323,17 @@ export function createMerchantHandler({ origin, sessionFor, orderFor, store }) {
           authorizesCredit: false,
         });
       }
-      if (url.pathname === "/payments/claim") {
-        await store.verifyAndClaim({
-          id: ledgerId,
-          review: input.review,
-          signature: input.signature,
-        });
-        const latest = await checkedStatus();
-        const failure = await recheck();
-        if (failure) return failure;
-        if (latest?.signature !== input.signature) return reject(409, "check_status");
-        return receipt(id, latest);
-      }
-      if (url.pathname === "/payments/status") {
+      if (url.pathname === "/payments/status" || url.pathname === "/payments/recovery") {
         const { asset, state, signBy, settleBy, firstSlot, lastSlot } = row;
-        return respond(200, { id, asset, state, signBy, settleBy, firstSlot, lastSlot });
+        const status = { id, asset, state, signBy, settleBy, firstSlot, lastSlot };
+        if (url.pathname === "/payments/status") return respond(200, status);
+        if (!["pending", "reconcile"].includes(state) || !hex(row.recoveryDigest))
+          return reject(409, "check_status");
+        return respond(200, { ...status, recoveryDigest: row.recoveryDigest });
       }
       return receipt(id, row);
-    } catch (error) {
+    } catch {
       if (!active(session)) return reject(403, "forbidden");
-      if (error?.code === "QAVVI_NOT_FINALIZED") return reject(202, "not_finalized");
       return reject(409, "check_status");
     }
   };

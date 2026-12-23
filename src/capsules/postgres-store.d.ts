@@ -1,5 +1,6 @@
 export { createSettlementReader } from "./order-store.js";
 import type {
+  CheckedPaymentOrderStatus,
   SettlementWitness,
   PaymentOrderStatus,
   PaymentOrderStore,
@@ -8,6 +9,7 @@ import type {
 } from "./order-store.js";
 
 export type {
+  CheckedPaymentOrderStatus,
   SettlementWitness,
   PaymentOrderEvidence,
   PaymentOrderReconciliation,
@@ -55,9 +57,8 @@ export interface PostgresPaymentOrderStore
     (
       id: string,
       expected: SolOrderTerms | UsdcOrderTerms,
-    ): Promise<
-      (PaymentOrderStatus & { readonly termsMatched: true }) | undefined
-    >;
+      mode?: "recovery",
+    ): Promise<CheckedPaymentOrderStatus | undefined>;
   };
 }
 

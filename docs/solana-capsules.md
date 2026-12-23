@@ -1,31 +1,27 @@
 # Qavvi Capsules for Solana
 
-Qavvi Capsules encrypt Solana transactions for review before a wallet signs. Your app can verify the worker’s hardware and check that the signed review matches the exact transaction.
+Check a Solana payment before your app asks a wallet to sign. The SDK encrypts the request for a verified Intel TDX worker, checks its ML-DSA-65 signature on the review and matches the transaction to your order. Your customer signs with their existing wallet.
 
-## Merchant integration in the source preview
-
-To accept SOL or native USDC, build the source candidate with `npm ci --ignore-scripts` and `npm run capsules:pack` in the Agent Kit checkout. Install its generated `qavvi-capsules-*.tgz` in your application. npm 0.30.1 predates the merchant stores.
-
-- Use [SQLite](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/order-store.md) on one durable host or [PostgreSQL](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/postgres-store.md) across application instances.
-- Mount the [payment handlers](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/solana/merchant) behind your session and order lookups.
-- [Recover USDC](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/usdc-recovery.md) from an encrypted archive and check the original order before crediting it.
+[Accept SOL](#accept-sol-in-your-app) · [Accept USDC](#accept-usdc-in-your-app) · [Track orders](#track-orders-on-your-server) · [Check program upgrades](#pin-a-solana-deployment)
 
 ## Install
 
-Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile. Use Node.js 24.22.1 or later on macOS or Linux for the live hardware check.
+Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules
+npm install @qavvi/capsules@0.31.0
+```
+
+Version 0.31.0 adds native USDC, shared order storage and authority checks. Check your installed version and run a live SOL review.
+
+```sh
+npm ls @qavvi/capsules
 npx --no-install qavvi-check-payment
 ```
 
 The command checks an unsigned SOL transfer in Intel TDX with example accounts and a fresh mainnet blockhash. It never connects a wallet, signs a transaction or sends funds.
 
 [Run a local swap example](#try-a-swap-offline) · [Verify an SDK archive](#verify-an-sdk-archive) · [View the source](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules)
-
-## Pin a Solana deployment
-
-In the source preview, [scan public authorities](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/authority-lock.md) and compare a fresh mainnet observation with the mint, program code and multisig configuration you reviewed. The CLI reads public accounts without connecting a wallet.
 
 ## Accept SOL in your app
 
@@ -42,6 +38,54 @@ const guard = await reviewMainnetPayment({
 ```
 
 Use an unsigned v0 message, independently trusted checkout terms and a fresh 32-byte challenge encoded in lowercase hex. This path accepts one native SOL transfer. Intel TDX protects the review and the worker signs it with ML-DSA-65. Your wallet signs with Ed25519. Simulation discloses the transaction to the RPC and settlement is public.
+
+## Accept USDC in your app
+
+Run `npx --no-install qavvi-check-usdc` for a live review of an unsigned 1 USDC message. This checks the review only. To include a disposable signature and local execution, [set up LiteSVM](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/usdc-rehearsal.md) and add `--rehearse`.
+
+For a real order, use native Solana USDC and existing associated token accounts on both sides. Pass decimal strings to preserve exact amounts. The payer needs SOL for the network fee.
+
+```js
+import {
+  createMainnetUsdcPayment,
+  parseUsdcAmount,
+  reviewMainnetUsdcPayment,
+} from "@qavvi/capsules/usdc"
+
+export async function reviewInvoice({ sender, recipient, price, recentBlockhash, challenge }) {
+  const amount = parseUsdcAmount(price) // "12.50" becomes "12500000"
+  const message = createMainnetUsdcPayment({ sender, recipient, amount, recentBlockhash })
+  return reviewMainnetUsdcPayment({ message, sender, recipient, amount, challenge })
+}
+```
+
+Take the wallet addresses and price from the authenticated order. Use a fresh blockhash and register a unique 32-byte challenge as lowercase hex. The returned guard checks the review before you [request disclosure consent and wallet approval](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/usdc-guard.md). Only the wallet signs the payment. Your app controls submission.
+
+## Track orders on your server
+
+| Server task | SDK import | Guide |
+| --- | --- | --- |
+| Keep SOL and USDC orders on one durable host | `@qavvi/capsules/order-store` | [SQLite](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/order-store.md) |
+| Share orders across application instances | `@qavvi/capsules/postgres-store` | [PostgreSQL](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/postgres-store.md) |
+| Authenticate SOL and USDC reviews with your server-side API key | `@qavvi/capsules/payment/server` | [Project reviews](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/react.md#optional-project-usage-in-nodejs) |
+
+Choose one ledger. Reserve the signing attempt with `consume` and verify the finalized transfer with `verifyAndClaim` before fulfillment. By default the ledger relies on one Solana RPC for finality. [Require a second provider](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/settlement-witness.md) on every writer to hold credit if the records disagree. Neither option establishes independent consensus.
+
+If the connection drops, check `status(id, expected)` against your saved terms before asking the customer to act. [Recover a USDC payment](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/usdc-recovery.md) with `qavvi-recover-usdc` or [check SOL evidence](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) with `qavvi-check-payment`. Never automatically resubmit. The [browser and HTTP handlers](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/solana/merchant) are examples in the Agent Kit repository.
+
+## Pin a Solana deployment
+
+Check who can mint tokens, freeze accounts or upgrade a program before deploying your app. The following commands read a public mint at a finalized slot, then inspect that saved observation offline. Choose a fresh output file.
+
+```sh
+mint=F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
+npx --no-install qavvi-authorities scan "$mint" --save mint.json &&
+  npx --no-install qavvi-authorities inspect "$mint" --record mint.json
+```
+
+Use [`@qavvi/capsules/authorities`](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/authorities.md) to inspect up to ten accounts at one slot. [Pin the approved configuration](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/authority-lock.md) with `@qavvi/capsules/authority-lock`. For changes, [require ML-DSA-65 approvals](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/authority-approval.md) with `@qavvi/capsules/authority-approval`. Reviewers sign a statement tied to the exact file digest and release. Their signatures grant no on-chain authority.
+
+Use [`qavvi-replay-authorities`](#share-a-recorded-account-history) to detect changes at earlier recorded slots, even if the latest check passes.
 
 ## Verify a transfer inside a block
 
@@ -407,4 +451,4 @@ The proof contains no plaintext transaction or opening. Hardware proofs include 
 
 ## Share a recorded account history
 
-The source preview includes `qavvi-replay-authorities`. Add `--pack observations.json-seq.br` when verifying a directory with `--dir history`. To check it offline, replace both options with `--bundle observations.json-seq.br --history-sha256 "$EXPECTED_HISTORY"`. Supply the reviewed lock and lock digest in both cases. [See the commands and limits](https://github.com/qavvi/qavvi-agent-kit/tree/main/scripts/authority-replay#carry-an-account-history-in-one-file). Matching observations describe the recorded RPC replies. They cannot establish Solana consensus or rule out changes between samples.
+Run `qavvi-replay-authorities` with `--dir history --pack observations.json-seq.br` to check and compress a directory of observations. To verify the bundle offline, replace both options with `--bundle observations.json-seq.br --history-sha256 "$EXPECTED_HISTORY"`. Supply the reviewed lock and lock digest in both cases. [See the commands and limits](https://github.com/qavvi/qavvi-agent-kit/tree/main/scripts/authority-replay#carry-an-account-history-in-one-file). Matching observations describe the recorded RPC replies. They cannot establish Solana consensus or rule out changes between samples.

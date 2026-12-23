@@ -1,18 +1,44 @@
 // Browser-only example. Installed SDK users import @qavvi/capsules/payment
 // and @qavvi/capsules/usdc in place of the two repository imports below.
-import { reviewMainnetPayment } from "qavvi-agent-kit/solana/payment";
-import { reviewMainnetUsdcPayment } from "qavvi-agent-kit/solana/usdc";
+import { reviewMainnetPayment, unlockPaymentRecovery } from "qavvi-agent-kit/solana/payment";
+import { reviewMainnetUsdcPayment, unlockUsdcPaymentRecovery } from "qavvi-agent-kit/solana/usdc";
 import bs58 from "bs58";
 
 const feature = "solana:signTransaction";
 const unknown = Symbol();
-const pending = Symbol();
+// Only these private objects can carry an outcome across the error boundary.
+// Matching a code on a thrown wallet or network error is insufficient.
+const settlementErrors = [
+  {
+    status: 202,
+    error: "not_finalized",
+    code: "QAVVI_NOT_FINALIZED",
+    message: "Payment finalization is unknown.",
+  },
+  {
+    status: 503,
+    error: "settlement_unavailable",
+    code: "QAVVI_SETTLEMENT_UNAVAILABLE",
+    message: "The second provider could not confirm the payment. Check the order status.",
+  },
+  {
+    status: 409,
+    error: "settlement_disagreement",
+    code: "QAVVI_SETTLEMENT_DISAGREEMENT",
+    message: "Payment records disagree. Ask the merchant to review the original payment.",
+  },
+];
 const positive = (n) => Number.isSafeInteger(n) && n > 0;
 const hex = (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 const raw = (v) =>
   typeof v === "string" && /^[1-9][0-9]{0,19}$/.test(v) && BigInt(v) <= 0xffffffffffffffffn;
 function check(ok) {
   if (!ok) throw unknown;
+}
+
+async function sha256(text) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function fields(obj, names) {
@@ -119,15 +145,11 @@ function safe(fn) {
     try {
       return await fn(...args);
     } catch (error) {
-      const waiting = error === pending;
-      throw Object.assign(
-        Error(
-          waiting
-            ? "Payment finalization is unknown."
-            : "Check the order status before continuing.",
-        ),
-        { code: waiting ? "QAVVI_NOT_FINALIZED" : "CHECK_STATUS" },
-      );
+      const { message, code } = settlementErrors.find((entry) => error === entry) ?? {
+        message: "Check the order status before continuing.",
+        code: "CHECK_STATUS",
+      };
+      throw Object.assign(Error(message), { code });
     }
   };
 }
@@ -152,6 +174,7 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
   let attempted = false,
     sharing = false,
     checkout,
+    recoveredDigest,
     evidence,
     fee;
 
@@ -185,12 +208,13 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
       });
       const data = await read(response, url);
       current();
-      if (
-        disclosure &&
-        response.status === 202 &&
-        fields(data, ["error"]).error === "not_finalized"
-      )
-        throw pending;
+      if (disclosure && response.status !== 200) {
+        const { error } = fields(data, ["error"]);
+        const outcome = settlementErrors.find(
+          (entry) => entry.status === response.status && entry.error === error,
+        );
+        throw outcome ?? unknown;
+      }
       check(response.status === (action === "create" ? 201 : 200));
       if (action !== "consume") check(data.id === id && data.asset === asset);
       return data;
@@ -199,7 +223,8 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
       return await Promise.race([
         request(),
         new Promise((_, reject) => {
-          timer = setTimeout(() => reject(unknown), 12_000);
+          // Verification may fetch collateral and make two reads per provider.
+          timer = setTimeout(() => reject(unknown), disclosure ? 60_000 : 12_000);
         }),
       ]);
     } finally {
@@ -222,8 +247,8 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
     if (checkout) check(timing.every((k) => row[k] === checkout[k]));
   }
 
-  async function status() {
-    const row = fields(await post("status"), ["id", "asset", "state", ...timing]);
+  function validateStatus(row) {
+    fields(row, ["id", "asset", "state", ...timing]);
     checkWindow(row);
     check(["open", "expired", "pending", "reconcile", "paid"].includes(row.state));
     const now = Date.now();
@@ -232,6 +257,58 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
     if (row.state === "pending") check(now < row.settleBy + 5000);
     if (row.state === "reconcile") check(now >= row.settleBy - 5000);
     return Object.freeze(row);
+  }
+
+  async function status() {
+    return validateStatus(await post("status"));
+  }
+
+  async function recoveryStatus() {
+    const { recoveryDigest, ...row } = await post("recovery");
+    validateStatus(row);
+    check(hex(recoveryDigest) && ["pending", "reconcile"].includes(row.state));
+    return { recoveryDigest, row };
+  }
+
+  // A fresh tab has no signing context. Authenticate the original evidence
+  // locally and bind it to this customer's consumed order before any consent
+  // prompt. An archive is never authority to create, sign or send a payment.
+  async function resume(options) {
+    check(!attempted);
+    attempted = true;
+    const { archive, passphrase } = fields(options, ["archive", "passphrase"]);
+    current();
+    const unlock = asset === "SOL" ? unlockPaymentRecovery : unlockUsdcPaymentRecovery;
+    const saved = await unlock({ archive, passphrase });
+    current();
+    const { challenge, policy, message, capsule } = saved.review;
+    const { expiresAt, issuedAt } = capsule.evidence.receipt;
+    check(
+      hex(challenge) &&
+        policy.sender === sender &&
+        policy.recipient === recipient &&
+        (asset === "SOL" ? policy.maxLamports : policy.maxAmount) === order[key],
+    );
+    const { recoveryDigest, row } = await recoveryStatus();
+    check(issuedAt >= row.signBy - 75_000 && issuedAt <= row.signBy + 15_000);
+    // Match the ledger's challenge, exact transaction, fee limit and windows.
+    const digest = await sha256(JSON.stringify([
+      "qavvi-order-recovery-v1",
+      await sha256(challenge),
+      message,
+      maxFeeLamports,
+      expiresAt,
+      row.signBy,
+      row.settleBy,
+      row.firstSlot,
+      row.lastSlot,
+    ]));
+    current();
+    check(digest === recoveryDigest);
+    checkout = row;
+    recoveredDigest = digest;
+    evidence = saved;
+    return row;
   }
 
   function settlement(row) {
@@ -431,7 +508,8 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
   // after explicit, separate consent for this action and this merchant.
   async function disclose(action, allowSharing) {
     check(evidence && !sharing && typeof allowSharing === "function");
-    if (action === "claim") check(Date.now() < checkout.settleBy);
+    if (action === "claim")
+      check(Date.now() < checkout.settleBy && (!recoveredDigest || checkout.state === "pending"));
     sharing = true;
     try {
       current();
@@ -440,6 +518,12 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
           true,
       );
       current();
+      if (recoveredDigest) {
+        // A different tab might have completed this order during consent.
+        const { recoveryDigest, row } = await recoveryStatus();
+        check(recoveryDigest === recoveredDigest);
+        if (action === "claim") check(row.state === "pending");
+      }
       if (action === "claim") check(Date.now() < checkout.settleBy);
       const row = await post(action, evidence);
       if (action === "claim") return receipt(row, evidence.signature);
@@ -458,6 +542,7 @@ export function createMerchantClient({ expected, csrf, isCurrent }) {
 
   return Object.freeze({
     sign: safe(sign),
+    resume: safe(resume),
     status: safe(status),
     receipt: safe(async (signature) => {
       base58(signature, 64);

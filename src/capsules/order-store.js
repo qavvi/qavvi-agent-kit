@@ -226,13 +226,13 @@ export function openPaymentOrderStore(options) {
     throw error;
   }
 
-  function status(id, expected) {
+  function status(id, expected, mode) {
     orderId(id);
     const required = expected === undefined ? null : terms(expected);
     return transaction(false, (now) => {
       const row = db.prepare(lookup).get(id);
       if (!row) return undefined;
-      return statusOf(row, now, required);
+      return statusOf(row, now, required, mode);
     });
   }
 

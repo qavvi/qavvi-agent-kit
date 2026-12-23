@@ -61,7 +61,7 @@ On `QAVVI_NOT_FINALIZED`, the outcome is unknown. Recheck the original signature
 
 ## From the terminal
 
-Use the source build of the Capsules SDK that contains `qavvi-recover-usdc`. On macOS or Linux, start with the offline inspection.
+The [0.31 SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#build-the-031-sdk) includes `qavvi-recover-usdc`. On macOS or Linux, start with the offline inspection.
 
 ```sh
 npx --no-install qavvi-recover-usdc payment.json --passphrase-file /private/path/phrase

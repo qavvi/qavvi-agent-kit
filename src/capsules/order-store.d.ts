@@ -102,6 +102,13 @@ export interface PaymentOrderEvidence {
   readonly signature: string;
 }
 
+/** Only an explicit recovery read on a terms-checked, consumed and uncredited order carries the digest
+ * for matching a recovery file before sharing evidence with the merchant. */
+export type CheckedPaymentOrderStatus = PaymentOrderStatus & {
+  readonly termsMatched: true;
+  readonly recoveryDigest?: string;
+};
+
 export interface PaymentOrderReconciliation {
   /** Local state as of the final database read, including any concurrent credit. */
   readonly order: PaymentOrderStatus & {
@@ -134,7 +141,8 @@ export interface PaymentOrderStore {
     (
       id: string,
       expected: SolOrderTerms | UsdcOrderTerms,
-    ): (PaymentOrderStatus & { readonly termsMatched: true }) | undefined;
+      mode?: "recovery",
+    ): CheckedPaymentOrderStatus | undefined;
   };
 
   /** Verify a private review and finalized RPC record, then durably mark this order paid once. */

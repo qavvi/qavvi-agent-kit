@@ -28,7 +28,7 @@ try {
   skip = "Install litesvm@1.6.4 and @solana/kit@8.7.0 to run the rehearsal.";
 }
 
-// Restrict the fake TDX boundary to the guard and settlement modules in
+// Restrict the fake TDX boundary to guard, recovery and settlement modules in
 // this isolated test process. Keep the signed review and all message checks.
 const trust =
   "data:text/javascript," +
@@ -42,14 +42,16 @@ const hooks = registerHooks({
   resolve(id, context, next) {
     if (
       id === "./payment-trust.js" &&
-      /\/capsules\/(payment|usdc)-(guard|settlement)\.js$/.test(context.parentURL)
+      /\/capsules\/(payment|usdc)-(guard|recovery|settlement)\.js$/.test(context.parentURL)
     )
       return { shortCircuit: true, url: trust };
     return next(id, context);
   },
 });
 const { createMerchantClient } = await import("../examples/solana/merchant/client.mjs");
-const { createMainnetUsdcPayment, usdcMint } = await import("qavvi-agent-kit/solana/usdc");
+const { createPaymentRecovery } = await import("qavvi-agent-kit/solana/payment");
+const { createMainnetUsdcPayment, createUsdcPaymentRecovery, usdcMint } =
+  await import("qavvi-agent-kit/solana/usdc");
 const { openPaymentOrderStore } = await import("qavvi-agent-kit/solana/order-store");
 hooks.deregister();
 
@@ -193,7 +195,7 @@ for (const [asset, late] of [
         const url = new URL(endpoint, origin);
         if (url.origin === origin) {
           const action = url.pathname.split("/").pop();
-          if (!["create", "consume", "status", "claim", "reconcile", "receipt"].includes(action))
+          if (!["create", "consume", "status", "recovery", "claim", "reconcile", "receipt"].includes(action))
             forbidden();
           assert.equal(url.href, origin + "/payments/" + action);
           assert.equal(init.credentials, "same-origin");
@@ -396,6 +398,11 @@ for (const [asset, late] of [
       const { state, firstSlot } = await client.status();
       assert.equal(state, "pending");
 
+      const seal = asset === "SOL" ? createPaymentRecovery : createUsdcPaymentRecovery;
+      const passphrase = randomBytes(32).toString("hex");
+      const archive = await seal({ signedTransaction: wire, review, passphrase });
+      const recovery = { archive: structuredClone(archive), passphrase };
+
       vm.warpToSlot(2n);
       assert.equal(slot(), firstSlot);
       const { staticAccounts: keys, version } =
@@ -475,30 +482,58 @@ for (const [asset, late] of [
       const matched = await client.reconcile(allowSharing);
       assert.ok(matched.matched && matched.authorizesCredit === false);
       assert.equal((await client.status()).state, "pending");
+
+      // A fresh client and restarted ledger must recover from encrypted
+      // evidence alone. No new wallet call, RPC submission or automatic claim.
+      shop.close();
+      shop = merchant(path, order, false);
+      const beforeResume = requests.length;
+      const restored = checkout(shop);
+      await assert.rejects(client.resume(recovery), stopped);
+      await assert.rejects(
+        checkout(shop).resume({ archive, passphrase: randomBytes(32).toString("hex") }),
+        stopped,
+      );
+      local.trust.verifyHardware = () => false;
+      await assert.rejects(checkout(shop).resume(recovery), stopped);
+      local.trust.verifyHardware = verifyHardware;
+      assert.equal(requests.length, beforeResume);
+      const resumed = await restored.resume(recovery);
+      assert.equal(resumed.state, "pending");
+      assert.deepEqual(requests.slice(beforeResume), [["recovery", 200]]);
+      assert.deepEqual(resumed, await restored.status());
+      await assert.rejects(restored.sign(options), stopped);
+      await assert.rejects(restored.resume(recovery), stopped);
+      await assert.rejects(restored.claim(() => false), stopped);
+      assert.equal(requests.length, beforeResume + 2);
+      assert.deepEqual(await restored.reconcile(allowSharing), matched);
+      assert.deepEqual(requests.slice(-2), [["recovery", 200], ["reconcile", 200]]);
       let acknowledged;
       if (asset === "USDC") {
         // A lost success response must not trigger another claim or signature.
         dropClaim = true;
         const count = requests.length;
-        await assert.rejects(client.claim(allowSharing), stopped);
-        assert.deepEqual(requests.slice(count), [["claim", 200]]);
+        await assert.rejects(restored.claim(allowSharing), stopped);
+        assert.deepEqual(requests.slice(count), [["recovery", 200], ["claim", 200]]);
         assert.equal(dropClaim, false);
       } else {
-        acknowledged = await client.claim(allowSharing);
+        acknowledged = await restored.claim(allowSharing);
       }
-      assert.equal((await client.status()).state, "paid");
-      const paid = await client.receipt(signature);
+      assert.equal((await restored.status()).state, "paid");
+      const paid = await restored.receipt(signature);
       if (acknowledged) assert.deepEqual(paid, acknowledged);
       assert.equal(paid.state, "paid");
       assert.equal(paid.asset, asset);
       assert.equal(paid.signature, signature);
       assert.equal(paid.slot, slot());
       assert.equal(paid.fee, actualFee);
-      await assert.rejects(client.claim(allowSharing), stopped);
-      assert.deepEqual(requests.at(-1), ["claim", 409]);
+      await assert.rejects(restored.claim(allowSharing), stopped);
+      assert.deepEqual(requests.at(-1), ["recovery", 409]);
+      await assert.rejects(checkout(shop).resume(recovery), stopped);
+      assert.deepEqual(requests.at(-1), ["recovery", 409]);
       shop.close();
       shop = merchant(path, order, false);
-      await assert.rejects(client.status(), stopped);
+      await assert.rejects(restored.status(), stopped);
       const fresh = checkout(shop);
       assert.equal((await fresh.status()).state, "paid");
       // Replay the original evidence directly at the restarted handler. A new
