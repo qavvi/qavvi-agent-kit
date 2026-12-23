@@ -1,0 +1,100 @@
+# Budget post-quantum transactions on Solana
+
+Use `qavvi-quantum` to find which instruction costs the most, verify the signed transaction and set a compute unit (CU) limit before release. This preview supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
+
+## Run the included records
+
+Use Node.js 24. From the Agent Kit branch, run `npm ci --ignore-scripts` and `npm run capsules:pack`. Install the resulting archive in your application. This preview uses the branch package, separate from the stable npm release.
+
+```sh
+npm install /path/to/qavvi-capsules-0.32.0-alpha.2.tgz
+sdk=node_modules/@qavvi/capsules
+q=node_modules/.bin/qavvi-quantum
+data="$sdk/examples/quantum-readiness"
+pins="$sdk/tests/fixtures/vector"
+
+"$q" verify "$sdk/benchmarks/readiness-transfer.json" --max-cu 165
+"$q" measure "$data/evidence/rpc/02-transfer.json"
+"$q" verify "$data/evidence/rpc/06-swap.json" \
+  --state "$pins/06-swap-prior.json" --policy "$pins/06-swap-policy.json"
+```
+
+| Included record | Reported program CU | Limit with 10% margin | Signature checks |
+| --- | ---: | ---: | --- |
+| Edgenet transfer | 150 | 165 | ML-DSA-44 fee payer and signer |
+| First Vector transfer | 167,950 | 184,745 | Ed25519 payer only in this measurement |
+| Vector swap | 233,797 | 257,177 | Payer, member authorization and supplied swap policy |
+
+The native transfer's 150 CU measures the System Program. Native transaction signature processing is outside that number. Vector spends CU verifying signatures in a program. Treat these as separate workloads.
+
+## Compare a change in CI
+
+The included benchmark contains an archived RPC result under `raw`. Extract that field before comparison.
+
+```sh
+node -e 'console.log(JSON.stringify(require("./" + process.argv[1]).raw))' \
+  "$data/benchmarks/first-vector-536145689.json" > latest.json
+"$q" compare --baseline "$data/evidence/rpc/02-transfer.json" latest.json \
+  --max-cu 190000 --max-regression-bps 0
+```
+
+The recorded total fell from 167,950 to 167,059 CU. Inspect `stageDeltas` to see the change. The verifier fell by 891 CU. Advance and Passthrough stayed at 1,171 and 3,481 CU. Nested calls count once inside their parent. A single pair illustrates the report. Use representative batches to assess performance.
+
+Repeat `--baseline` for each earlier transaction and pass the current records as separate paths. Set `--min-samples` for **each** group and `--max-regression-bps` for both median and p95. For example, 200 allows a 2% increase. Both groups must also meet the CU ceiling. Exit codes are 0 for a pass, 1 for a policy violation or incomplete simulation, and 2 for invalid input or inability to complete a check. Save stdout as JSON and check the exit code.
+
+The workload fingerprint groups similar transaction versions, signer schemes, program IDs, instruction layouts and account roles. The tool rejects duplicate IDs and mixed workloads. A matching fingerprint cannot guarantee the same program build, branch, account state or business intent. Keep those conditions consistent yourself.
+
+## Check your own transaction
+
+Pass the `result` object from a successful base64 `getTransaction` response, with metadata, explicit signed compute limit and complete Vector runtime logs. Use one file per record. The CLI accepts up to 128 records per group, 512 KiB per record and 32 MiB in total. Pass your original signed binary to `verify --wire signed.bin` to require an exact byte match. Keep keys and recovery phrases out of these files.
+
+* **Measure** checks signed transaction bytes, fee, budget and execution metadata. Vector also reconciles runtime logs against each signed instruction. `passes` refers to the CU policy. Read `authorizationVerified` separately.
+* **Verify** requires authorization over the instructions. For Vector, supply trusted public keys and nonces from immediately before execution using `--state`. Use `--policy` to enforce supported swap terms. Source both independently. The bundled pins demonstrate the API. Never treat a record's own claims as trusted state.
+* **Budget** accepts previously checked measurements from one workload, for example `"$q" budget 167950 167059 --headroom-bps 1000 --max-cu 190000`. It does no signature checks. The JS function accepts up to 400,000 observations.
+
+The planner adds headroom to the **maximum** observed CU, rounding up. Its default margin is 10% and its maximum is 1,400,000 CU. A ceiling breach or insufficient sample count returns `recommendedLimit: null`. The p95 uses nearest rank. Set the limit in the transaction builder before signing and simulate the final transaction again. See [Solana's compute budget guide](https://solana.com/docs/core/fees/compute-budget).
+
+## Simulate a native transaction
+
+```sh
+"$q" simulate --edgenet "$sdk/benchmarks/readiness-transfer.json" \
+  --samples 3 --min-samples 3 --max-cu 165
+```
+
+This command accepts a signed v2 binary or a base64 RPC record with a `.json` extension. The SDK checks signatures locally and removes transaction signatures from an in-memory copy. The public Edgenet RPC still receives account addresses, instruction data and signatures embedded in instructions. Only use public test inputs. Each attempt checks the genesis hash before [simulation](https://solana.com/docs/rpc/http/simulatetransaction), replaces the blockhash and skips RPC signature verification. A failed or unmetered attempt suppresses the recommendation. A simulation uses current network state and may differ from an archived record.
+
+## Use the SDK
+
+```js
+import {
+  auditQuantumTransaction,
+  measureQuantumTransactions,
+  compareQuantumTransactions,
+  simulateQuantumBudget,
+  planQuantumBudget,
+} from "@qavvi/capsules/quantum";
+
+export function checkSwap(record, expectedWire, priorState, swapPolicy) {
+  const result = measureQuantumTransactions([record], {
+    checks: [{ expectedWire, priorState, swapPolicy }],
+    requireAuthorization: true,
+    headroomBps: 1000,
+    maxUnits: 260000,
+  });
+  if (!result.passes) throw Error(result.violations.join(" "));
+  return result.budget.recommendedLimit;
+}
+
+export function checkNativeBuild(before, after) {
+  return compareQuantumTransactions(before, after, {
+    requireAuthorization: true,
+    minSamples: 16,
+    maxRegressionBps: 200,
+    maxUnits: 20000,
+  });
+}
+```
+
+Use `auditQuantumTransaction(record, checks)` for a single report. For a Vector comparison, supply `baselineChecks` and `currentChecks` in the same order as each set of records. `planQuantumBudget(samples, options)` and `compareQuantumBudgets(before, after, options)` work on CU values. `simulateQuantumBudget(wire, { samples: 3 })` is the only network call.
+
+Signatures authenticate the signed message. RPC-reported CU, balances and execution remain claims of that RPC. Replaying supported balance arithmetic does not establish inclusion or consensus finality. For a swap, separately check [Vector settlement](vector-settlement.md).

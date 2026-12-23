@@ -37,6 +37,7 @@ For the MCP bridge, confidential AI tools and repository examples, [install the 
 | Payment recovery | Match a saved review and wallet signature to a finalized mainnet payment. | [Verification CLI](docs/mainnet-payments.md#verify-a-wallet-payment-from-the-terminal) |
 | Solana Quantum Readiness Challenges | [10/10 passed on devnet](https://solana.com/quantum/readiness-challenges/u/Qavvi). Replay Falcon-512, ML-DSA-44 and SLH-DSA signature checks. | [Build the verifiers](examples/quantum-readiness/verifiers/README.md) |
 | One-time vault and Q-Day Audit | Verify a single payout, reconstruct a deployed program and check who can mint tokens or change its code. | [Replay the devnet records](examples/quantum-readiness/README.md) |
+| Post-quantum compute | Measure CU, verify signatures and catch regressions for Vector v1 and native ML-DSA-44 transactions. | [Set a compute budget](docs/quantum.md) |
 | Vector authorization | Check a signed swap and trace a Squads vault across a key rotation using captured prior state. | [Verify account history](docs/vector.md) |
 | Vector settlement | Check the swap output, token balances and payer debit against a recorded or live Solana devnet RPC response. | [Inspect swap settlement](docs/vector-settlement.md) |
 | Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) or [GitHub Action](docs/readiness.md#check-a-transaction-in-github-actions) |

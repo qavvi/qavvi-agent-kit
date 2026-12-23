@@ -4,6 +4,10 @@
 
 [Choose an integration](what-is-qavvi.md) · [Understand the architecture](architecture.md) · [Open the developer portal](https://qavvi.xyz/developers)
 
+## Budget post-quantum transactions
+
+[Use the quantum toolkit](quantum.md) to verify signed transactions, measure program CU, compare workloads in CI and simulate native ML-DSA-44 transactions on Edgenet.
+
 ## Check a deployment before release
 
 Use the [authority reader](authorities.md) and [lock file](authority-lock.md) from source to compare mint permissions, multisig signers and deployed program bytes with a trusted baseline. The read-only commands require no signing keys. npm 0.30.1 predates them.

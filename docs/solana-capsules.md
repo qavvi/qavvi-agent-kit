@@ -2,6 +2,8 @@
 
 Qavvi Capsules encrypt Solana transactions for review before a wallet signs. Your app can verify the worker’s hardware and check that the signed review matches the exact transaction.
 
+The source preview includes a post-quantum compute toolkit. Use `qavvi-quantum` or `@qavvi/capsules/quantum` to check signatures, measure CU and enforce budgets. The installed package includes a guide at `docs/quantum.md`.
+
 This source branch adds offline Vector verification (see `docs/vector.md` in the checkout) for v1 envelopes, signature checks and fixed-input Raydium swap policies. Use the branch build to try it. The published 0.30.1 package predates this feature.
 
 ## Merchant integration in the source preview

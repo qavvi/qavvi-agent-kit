@@ -63,6 +63,15 @@ jobs:
           node --input-type=module -e 'import {openPaymentOrderStore} from "@qavvi/capsules/order-store"; import {parseAuthorityApprovalPolicy, verifyAuthorityApproval} from "@qavvi/capsules/authority-approval"; import {verifyUsdcPaymentRecovery} from "@qavvi/capsules/usdc"'
           node_modules/.bin/qavvi-check-usdc --help
           node_modules/.bin/qavvi-recover-usdc --help
+          node --input-type=module -e 'import {measureQuantumTransactions, compareQuantumTransactions, simulateQuantumBudget} from "@qavvi/capsules/quantum"'
+          node_modules/.bin/qavvi-quantum verify "$sample" --max-cu 165
+          node_modules/.bin/qavvi-quantum verify "$settlement" --state "$vector/06-swap-prior.json" --policy "$vector/06-swap-policy.json"
+          node_modules/.bin/qavvi-quantum measure "$settlement" --max-cu 260000
+          node_modules/.bin/qavvi-vector compute "$settlement"
+          data="node_modules/@qavvi/capsules/examples/quantum-readiness"
+          node -e 'console.log(JSON.stringify(require("./" + process.argv[1]).raw))' "$data/benchmarks/first-vector-536145689.json" > latest.json
+          node_modules/.bin/qavvi-quantum compare --baseline "$data/evidence/rpc/02-transfer.json" latest.json > comparison.json
+          node -e 'const diff = require("./comparison.json"); require("node:assert/strict").deepEqual(diff.stageDeltas.map(s => s.medianDelta), [-891, 0, 0])'
           node --input-type=module -e 'import {openPostgresPaymentOrderStore} from "@qavvi/capsules/postgres-store"; import {openPaymentOrderStore} from "@qavvi/capsules/order-store"'
           node --input-type=module <<'TEST'
           import assert from "node:assert/strict";

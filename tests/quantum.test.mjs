@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { readFileSync } from "node:fs";
+import { edgenetGenesis } from "../src/capsules/edgenet.js";
+import {
+  measureQuantumTransactions as measure,
+  compareQuantumTransactions as compare,
+  simulateQuantumBudget as simulate,
+} from "qavvi-agent-kit/solana/quantum";
+
+const json = (file) =>
+  JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
+const archived = json("../benchmarks/edgenet-001.json")
+  .attempts.filter((a) => a.scheme === "mlDsa44")
+  .map((a) => a.record);
+const native = json("../benchmarks/readiness-transfer.json");
+const before = json(
+  "../examples/quantum-readiness/evidence/rpc/02-transfer.json",
+);
+const after = json(
+  "../examples/quantum-readiness/benchmarks/first-vector-536145689.json",
+).raw;
+const swap = json("../examples/quantum-readiness/evidence/rpc/06-swap.json");
+const priorState = json("./fixtures/vector/06-swap-prior.json");
+const swapPolicy = json("./fixtures/vector/06-swap-policy.json");
+const wire = (r) => Buffer.from(r.transaction[0], "base64");
+
+beforeEach((t) =>
+  t.mock.method(globalThis, "fetch", () =>
+    assert.fail("Unexpected network request"),
+  ),
+);
+
+test("the complete native archive verifies with 32 unique authorizations", () => {
+  const m = measure(archived, {
+    minSamples: 32,
+    requireAuthorization: true,
+    maxUnits: 165,
+  });
+  assert.equal(m.authorizationVerified, true);
+  assert.equal(m.reports.length, 32);
+  assert.equal(m.budget.min, 150);
+  assert.equal(m.budget.p95, 150);
+  assert.equal(m.budget.recommendedLimit, 165);
+  assert.ok(m.passes);
+  const split = compare(archived.slice(0, 16), archived.slice(16), {
+    minSamples: 16,
+    requireAuthorization: true,
+  });
+  assert.equal(split.stageDeltas, null);
+  assert.equal(split.medianDelta, 0);
+  assert.equal(split.authorizationVerified, true);
+  assert.equal(split.passes, true);
+});
+
+test("CU gates do not promote an unpinned Vector measurement to an authorization", () => {
+  const m = measure([before, after], { minSamples: 2 });
+  assert.equal(m.budget.recommendedLimit, 184745);
+  assert.ok(m.passes);
+  assert.equal(m.authorizationVerified, false);
+  assert.throws(
+    () => measure([before, after], { requireAuthorization: true }),
+    /trusted/,
+  );
+  const c = compare([before], [after]);
+  assert.equal(c.passes, true);
+  assert.equal(c.authorizationVerified, false);
+  assert.equal(c.medianDelta, -891);
+  assert.deepEqual(
+    c.stageDeltas.map((d) => [d.stage, d.medianDelta, d.p95Delta]),
+    [
+      ["verify", -891, -891],
+      ["advance", 0, 0],
+      ["passthrough", 0, 0],
+    ],
+  );
+  assert.equal(compare([after], [before]).passes, false);
+  assert.equal(
+    compare([after], [before], { maxRegressionBps: 54 }).passes,
+    true,
+  );
+  assert.equal(
+    compare([after], [before], { maxRegressionBps: 53 }).passes,
+    false,
+  );
+  assert.equal(compare([before], [after], { minSamples: 2 }).passes, false);
+  assert.throws(
+    () => compare([before], [after], { requireAuthorization: true }),
+    /trusted/,
+  );
+});
+
+test("swap pins must be supplied independently and align with every entry", () => {
+  const checks = [{ priorState, swapPolicy, expectedWire: wire(swap) }];
+  const m = measure([swap], {
+    checks,
+    requireAuthorization: true,
+    maxUnits: 257176,
+  });
+  assert.equal(m.authorizationVerified, true);
+  assert.ok(m.reports[0].swapPolicyMatched && m.reports[0].wireMatched);
+  assert.equal(m.budget.recommendedLimit, null);
+  assert.equal(m.budget.requiredUnits, 257177);
+  assert.equal(m.passes, false);
+  assert.throws(() =>
+    measure([{ ...swap, priorState }], { requireAuthorization: true }),
+  );
+  assert.throws(() =>
+    measure([swap], { checks: [{ expectedWire: wire(before) }] }),
+  );
+  assert.throws(() => measure([before, after], { checks: [{}] }));
+  assert.throws(() => compare([before], [after], { currentChecks: checks }));
+});
+
+test("reject repeated IDs, mismatched workloads, sparse arrays and ambiguous policy", () => {
+  assert.throws(() => measure([before, before]), /Duplicate/);
+  assert.throws(() => compare([before], [after, before]), /Duplicate/);
+  assert.throws(() => measure([before, native]), /workloads/);
+  assert.throws(() => compare([before], [swap]), /workloads/);
+  for (const opts of [
+    { requireAuthorization: 1 },
+    { requireAuthorization: undefined },
+    { maxUnit: 123 },
+    { maxRegressionBps: 0 },
+    {
+      get checks() {
+        assert.fail("getter");
+      },
+    },
+  ])
+    assert.throws(
+      () => measure([before], opts),
+      (e) => e.code !== "ERR_ASSERTION",
+    );
+  for (const input of [
+    Array(2),
+    [],
+    Array(129).fill(native),
+    null,
+    {},
+    [undefined],
+  ])
+    assert.throws(() => measure(input));
+});
+
+function mockEdgenet(values, genesis = edgenetGenesis) {
+  const calls = [];
+  globalThis.fetch.mock.mockImplementation(async (url, init) => {
+    assert.equal(url, "https://edgenet.solana.com");
+    const { id, method, params } = JSON.parse(init.body);
+    calls.push(method);
+    let result = genesis;
+    if (method !== "getGenesisHash") {
+      assert.equal(method, "simulateTransaction");
+      const copy = Buffer.from(params[0], "base64");
+      assert.deepEqual(copy.subarray(-2420), Buffer.alloc(2420));
+      assert.equal(params[1].sigVerify, false);
+      const units = values.shift();
+      result = {
+        context: { slot: 100 },
+        value: {
+          err: units === -1 ? "AccountNotFound" : null,
+          unitsConsumed: Math.max(units, 0),
+          replacementBlockhash: { blockhash: "new" },
+        },
+      };
+    }
+    return Response.json({ jsonrpc: "2.0", id, result });
+  });
+  return calls;
+}
+
+test("Edgenet plans are based on all requested attempts with signature redaction", async () => {
+  const signed = wire(native);
+  const calls = mockEdgenet([150, 150, -1, 0, 20001]);
+  const a = await simulate(signed, { samples: 1, maxUnits: 165 });
+  assert.equal(a.passes, true);
+  assert.equal(a.budget.recommendedLimit, 165);
+  assert.equal(a.finalityVerified, false);
+  assert.deepEqual(calls, ["getGenesisHash", "simulateTransaction"]);
+  const b = await simulate(signed, { samples: 2 });
+  assert.equal(b.simulation.succeeded, 1);
+  assert.equal(b.budget, null);
+  assert.equal(b.passes, false);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await simulate(signed, { samples: 1 })).budget, null);
+  assert.deepEqual(signed, wire(native));
+});
+
+test("invalid policy or wire fails before network I/O and wrong genesis stops simulation", async () => {
+  const bad = wire(native);
+  bad[bad.length - 1] ^= 1;
+  for (const input of [bad, wire(before), new Uint8Array(8193)])
+    await assert.rejects(simulate(input));
+  await assert.rejects(simulate(wire(native), { maxUnits: 0 }));
+  await assert.rejects(simulate(wire(native), { samples: 11 }));
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+  const calls = mockEdgenet([], "wrong");
+  await assert.rejects(simulate(wire(native)), /genesis/);
+  assert.deepEqual(calls, ["getGenesisHash"]);
+});
