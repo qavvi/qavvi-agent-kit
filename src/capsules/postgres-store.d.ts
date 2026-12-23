@@ -1,4 +1,6 @@
+export { createSettlementReader } from "./order-store.js";
 import type {
+  SettlementWitness,
   PaymentOrderStatus,
   PaymentOrderStore,
   SolOrderTerms,
@@ -6,6 +8,7 @@ import type {
 } from "./order-store.js";
 
 export type {
+  SettlementWitness,
   PaymentOrderEvidence,
   PaymentOrderReconciliation,
   PaymentOrderStatus,
@@ -34,6 +37,8 @@ export interface PostgresPaymentPool {
 export interface PostgresPaymentOrderStoreOptions {
   /** Caller-owned pg.Pool connected to the provisioned writer database. */
   readonly pool: PostgresPaymentPool;
+  /** When supplied, credit and reconciliation require matching evidence from both readers. */
+  readonly settlementWitness?: SettlementWitness;
 }
 
 export interface PostgresPaymentOrderStore

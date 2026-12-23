@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.0-rc.7 (source preview)
+
+- [Require two Solana providers to agree](docs/settlement-witness.md) before crediting or reconciling a SOL or USDC order. Both SQLite and PostgreSQL support the same optional server configuration. The existing single-reader behavior remains the default.
+- The [read-only comparison](examples/solana/merchant/corroborate.md) now shares the same payment checks. The [PostgreSQL suite](scripts/postgres-check) tests both assets and checks that no database transaction stays open during the second lookup.
+
 ## 0.31.0-rc.6 (source preview)
 
 - [Collect one finalized authority observation](examples/solana/authority-watch/collect.md) into a private directory. The collector writes a complete batch, preserves drift for investigation and rejects a repeated slot.

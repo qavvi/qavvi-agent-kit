@@ -1,5 +1,7 @@
 # Compare a payment with a second Solana reader
 
+For automatic enforcement when a payment is claimed, [configure the order store](../../../docs/settlement-witness.md). The standalone check below never credits an order.
+
 Run this optional check in the Agent Kit checkout on a trusted Node.js server. It shares the SDK’s internal settlement checks. Keep the example and SDK sources on the same release.
 
 ```js

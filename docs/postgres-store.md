@@ -4,6 +4,8 @@ Use `@qavvi/capsules/postgres-store` when multiple checkout servers accept SOL a
 
 The ledger records a single credit per verified order. Your application still authenticates the payer, sets the price and fulfills the order. This store never signs, submits, refunds or retries a transfer.
 
+To hold credit until two mainnet providers agree, [configure a second settlement reader](settlement-witness.md) on every writer.
+
 ## Provision the ledger once
 
 Use a dedicated database or private schema namespace. Run the supplied migration as a separate owner role against the intended primary. Choose the database through your deployment's protected configuration. Run this command from an application with the SDK installed.

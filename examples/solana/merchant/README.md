@@ -2,7 +2,9 @@
 
 Add a reviewed SOL or USDC payment to an existing Node.js 24 application. The example accepts Web `Request` objects and returns `Response` objects. It starts no listener, holds no wallet keys and never submits a transaction.
 
-For a second source before fulfillment, [compare the signed payment with another RPC](corroborate.md). After credits post, [audit a batch of orders](audit.md) against the ledger. Both checks are read-only.
+To require a second source before the store credits an order, [configure a settlement witness](../../../docs/settlement-witness.md) and pass the configured store to `createMerchantHandler`. The `openMerchant` shortcut uses one reader.
+
+For a separate check before fulfillment, [compare the signed payment with another RPC](corroborate.md). After credits post, [audit a batch of orders](audit.md) against the ledger. Both checks are read-only.
 
 ## Run offline
 
