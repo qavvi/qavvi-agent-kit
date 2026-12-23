@@ -51,6 +51,7 @@ The SDK verifies the ML-DSA-44 fee payer signature. The archived RPC record repo
 | Post-quantum compute | Measure CU, verify signatures and catch regressions for Vector v1 and native ML-DSA-44 transactions. | [Set a compute budget](docs/quantum.md) |
 | Vector authorization | Check a signed swap and trace a Squads vault across a key rotation using captured prior state. | [Verify account history](docs/vector.md) |
 | Vector settlement | Check the swap output, token balances and payer debit against a recorded or live Solana devnet RPC response. | [Inspect swap settlement](docs/vector-settlement.md) |
+| Validator location (draft SIMD-0674) | Check coordinates, inspect UpdateLocation bytes and compare straight-line distances locally. | [Browser checker](https://qavvi.xyz/validator-location) · [CLI](docs/validator-location.md) · [Distance comparison](docs/validator-location-ordering.md) |
 | Transaction sizing in CI | Estimate whether your transactions still fit with post-quantum signers and flag regressions. | [Readiness CLI](docs/readiness.md) or [GitHub Action](docs/readiness.md#check-a-transaction-in-github-actions) |
 
 Repository examples cover [GitHub Actions](examples/solana/authority-watch), [USDC authorities](examples/solana/usdc-authorities), [account comparisons](examples/solana/authority-watch/corroborate.md), [payment comparisons](examples/solana/merchant/corroborate.md) and [merchant batch audits](examples/solana/merchant/audit.md).
