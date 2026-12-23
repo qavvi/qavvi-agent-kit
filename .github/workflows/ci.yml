@@ -71,7 +71,9 @@ jobs:
           replay=node_modules/.bin/qavvi-replay-authorities
           "$replay" mint.lock.json --sha256 "$pin" --dir history > first.json
           history_pin=$(node -p "require('./first.json').historySha256")
-          "$replay" mint.lock.json --sha256 "$pin" --dir history --history-sha256 "$history_pin"
+          "$replay" mint.lock.json --sha256 "$pin" --dir history --history-sha256 "$history_pin" --pack mint.json-seq.br > packed.json
+          "$replay" mint.lock.json --sha256 "$pin" --bundle mint.json-seq.br --history-sha256 "$history_pin" > bundled.json
+          cmp packed.json bundled.json
           cp history/mint.json history/duplicate.json
           code=0
           "$replay" mint.lock.json --sha256 "$pin" --dir history --history-sha256 "$history_pin" > changed.json || code=$?

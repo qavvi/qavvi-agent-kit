@@ -404,3 +404,7 @@ SPL, swaps, hosted and hardware profiles use the same encoding with this array. 
 ```
 
 The proof contains no plaintext transaction or opening. Hardware proofs include the quote and can reveal platform identifiers and measurements. It exposes the worker identity, timing, review ID and hashes. The app, worker and wallet see the transfer. A pinned signature identifies a key. Hardware verification requires the separate TDX check. Neither proves recipient safety or successful settlement. The worker uses deterministic checks without an AI model. Solana wallet signatures remain Ed25519 and published transfers remain public. This integration has no independent security audit.
+
+## Share a recorded account history
+
+The source preview includes `qavvi-replay-authorities`. Add `--pack observations.json-seq.br` when verifying a directory with `--dir history`. To check it offline, replace both options with `--bundle observations.json-seq.br --history-sha256 "$EXPECTED_HISTORY"`. Supply the reviewed lock and lock digest in both cases. [See the commands and limits](https://github.com/qavvi/qavvi-agent-kit/tree/main/scripts/authority-replay#carry-an-account-history-in-one-file). Matching observations describe the recorded RPC replies. They cannot establish Solana consensus or rule out changes between samples.

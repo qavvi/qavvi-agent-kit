@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.0-rc.8 (source preview)
+
+- [Pack and replay a complete authority history](scripts/authority-replay/README.md#carry-an-account-history-in-one-file) with one compressed file. Reviewers can verify exact record bytes and check sampling gaps without extracting the files.
+- The installed CLI requires an independently supplied history digest for bundles. It refuses partial streams, trailing data and existing output paths.
+
 ## 0.31.0-rc.7 (source preview)
 
 - [Require two Solana providers to agree](docs/settlement-witness.md) before crediting or reconciling a SOL or USDC order. Both SQLite and PostgreSQL support the same optional server configuration. The existing single-reader behavior remains the default.

@@ -1,6 +1,6 @@
 # Require two Solana records before credit
 
-A merchant can require a second provider to agree with the SDK's mainnet reader before recording a SOL or USDC payment. This option is available in the 0.31.0-rc.7 source preview. Configure it when you open the store on **every server that can claim orders**.
+A merchant can require a second provider to agree with the SDK's mainnet reader before recording a SOL or USDC payment. This option first shipped in the 0.31.0-rc.7 source preview. Configure it when you open the store on **every server that can claim orders**.
 
 ## Configure a second reader
 
