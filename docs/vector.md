@@ -10,7 +10,7 @@ Use the [One-Time Vault and Q-Day Audit records](../examples/quantum-readiness/R
 
 ## Run the checks
 
-Use this checkout with Node.js 22 or 24. After installing dependencies you can disconnect from the network. These commands read public data, require no signing keys and submit nothing. The public fixtures live in the repository. The npm release of `@qavvi/capsules` 0.30.1 predates this feature.
+Use this checkout with Node.js 22 or 24. After installing dependencies you can disconnect from the network. These commands read public data, require no signing keys and submit nothing. The public fixtures live in the repository. Vector support is experimental and separate from the published Capsules SDK.
 
 ```sh
 npm ci --ignore-scripts
@@ -32,6 +32,22 @@ The rotation check follows a single Squads Smart Account vault through [a paymen
 - `rotationBound: true` means the change matches the original XMSS signature using the first payment’s digest as the preceding nonce. This assumes the supplied records are consecutive for the rotating member.
 - `paymentsBound: false` means the payment signatures check out against the digests in those records. The comparison lacks the full prior nonce history for both payments. Treat their recipients and amounts as decoded instructions.
 - All Vector reports return `executionVerified: false` and `finalityVerified: false`. They cannot establish account history, transaction order, balances, inclusion or consensus.
+
+## Measure compute in a Vector transaction
+
+Use a successful Solana v1 `getTransaction` result with base64 encoding, an explicit compute limit and complete runtime logs. In the SDK, call `inspectVectorCompute(record)` from `qavvi-agent-kit/solana/vector`. The CLI also supports a compute ceiling for regression tests.
+
+```sh
+d=examples/quantum-readiness/evidence/rpc
+node cli/vector.mjs compute "$d/02-transfer.json"
+node cli/vector.mjs compute "$d/06-swap.json" --max-cu 240000
+```
+
+The first transfer used 167,950 CU. Falcon verification consumed 163,298 CU, Vector Advance used 1,171 CU and Passthrough used 3,481 CU. Each stage includes nested calls. The swap report counts the token and Raydium calls inside their parent instructions only once.
+
+The command exits with 0 on success, 1 when the observed total exceeds the specified ceiling and 2 on invalid input. A ceiling failure still prints the complete JSON report. The signed limit sets the budget. The RPC supplies the actual cost.
+
+The profiler checks the fee payer signature, instruction layout, runtime log order, remaining budget and total. The RPC can misreport execution. Use the separate authorization checks with pinned prior state before trusting the instructions. Profiling alone establishes neither payment settlement nor consensus finality.
 
 ## Bind both payments across a key rotation
 

@@ -1,24 +1,18 @@
 import { Worker } from "node:worker_threads";
 import { snapshot, type Trial } from "./bench-local";
+import {
+  distribution,
+  workerSizes,
+  type SampleSummary,
+} from "./bench-distribution";
 
-type Summary = {
-  count: number;
-  sum: number;
-  max: number;
-  min: number;
-};
-export async function runBatch(count: number, parallel: number, beat = 0) {
-  if (
-    !Number.isSafeInteger(parallel) ||
-    parallel < 1 ||
-    parallel > 4 ||
-    !Number.isSafeInteger(count) ||
-    count < parallel ||
-    count > parallel * 100_000
-  )
-    throw new Error(
-      "Use one to four workers and at most 100,000 simulations per worker",
-    );
+export async function runBatch(
+  count: number,
+  parallel: number,
+  beat = 0,
+  personalScore?: number,
+) {
+  const sizes = workerSizes(count, parallel, personalScore);
   const threads: Worker[] = [];
   const progress = Array<number>(parallel).fill(0);
   const completed = () => progress.reduce((s, n) => s + n, 0);
@@ -26,10 +20,8 @@ export async function runBatch(count: number, parallel: number, beat = 0) {
   const start = Date.now();
   const state = await snapshot();
   const stop = new Int32Array(new SharedArrayBuffer(4));
-  const jobs = progress.map(async (_, index) => {
-    const size =
-      Math.floor(count / parallel) + Number(index < count % parallel);
-    return new Promise<Summary>((resolve, reject) => {
+  const jobs = sizes.map(async (size, index) => {
+    return new Promise<SampleSummary>((resolve, reject) => {
       const thread = new Worker(new URL("./bench-worker.ts", import.meta.url), {
         workerData: {
           job: "first-vector",
@@ -68,28 +60,26 @@ export async function runBatch(count: number, parallel: number, beat = 0) {
   });
   try {
     const results = await Promise.all(jobs);
+    const summary = distribution(results, count, personalScore);
+    const selected = best as Trial | undefined;
     if (
-      !best ||
+      !selected ||
+      selected.units !== summary.min ||
       completed() > count ||
-      results.some((r) => !Number.isSafeInteger(r.count) || r.count < 1)
+      completed() !== summary.count
     ) {
       throw new Error("Incomplete or inconsistent worker results");
     }
     const stats = {
-      count: completed(),
+      ...summary,
       requested: count,
       parallel,
-      min: Math.min(...results.map((r) => r.min)),
-      max: Math.max(...results.map((r) => r.max)),
-      mean: Number(
-        (results.reduce((s, r) => s + r.sum, 0) / completed()).toFixed(2),
-      ),
       ms: Date.now() - start,
       slot: String(state.snap.context.slot),
       deployments: state.programs.map((p) => String(p.slot)),
     };
     console.log("Local results", JSON.stringify(stats));
-    return { best: best as Trial, stats };
+    return { best: selected, stats };
   } finally {
     Atomics.store(stop, 0, 1);
     for (const thread of threads)

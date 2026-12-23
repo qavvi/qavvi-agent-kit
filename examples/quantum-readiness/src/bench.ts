@@ -20,6 +20,7 @@ import { builderAddress, client, commitment, rpc, devnet } from "./devnet";
 import { target, payment, wallet } from "./vector-wallet";
 import { eligible, readBoard, reportSignature } from "./bench-board";
 import { runBatch } from "./bench-batch";
+import { checkUnits } from "./bench-distribution";
 import { verifyReceipt } from "./bench-receipt";
 import type { Trial } from "./bench-local";
 
@@ -31,6 +32,13 @@ const text = (v: unknown) =>
 const save = (file: string, data: unknown) =>
   writeFile(file, text(data), { mode: 0o600, flag: "wx" });
 const recipient = target(builderAddress);
+
+// Size the fee payer's v1 envelope only after measuring the selected signed
+// instructions. The sealed transaction still needs an exact devnet replay.
+export function transferLimit(units: number) {
+  checkUnits(units);
+  return Math.min(1_400_000, units + Math.ceil(units / 10));
+}
 
 export function checkSimulation(
   sim: { err: unknown; unitsConsumed?: bigint; innerInstructions?: unknown },
@@ -93,10 +101,12 @@ async function preview(best: Trial) {
     ),
   );
   const lifetime = (await rpc.getLatestBlockhash({ commitment }).send()).value;
+  const computeUnitLimit = transferLimit(best.units);
   const tx = await signV1Transaction({
     feePayer: payer,
     instructions: best.instructions,
     lifetime,
+    config: { computeUnitLimit },
   });
   assert(transactionSizeBytes(tx) === 1118, "Unexpected v1 size");
   const signature = getSignatureFromTransaction(tx);
@@ -123,10 +133,12 @@ async function preview(best: Trial) {
   console.log(
     "Devnet confirmed simulation",
     best.units,
-    "CU at slot",
+    "CU with limit",
+    computeUnitLimit,
+    "at slot",
     String(slot),
   );
-  return { signature, wire, lifetime, simulate, tx, slot };
+  return { signature, wire, lifetime, simulate, tx, slot, computeUnitLimit };
 }
 
 async function finalized(signature: Signature, wire?: string) {
@@ -169,6 +181,7 @@ export async function finish(
     board,
     simulatedAt: checked.slot,
     units: best.units,
+    computeUnitLimit: checked.computeUnitLimit,
     validUntil: best.validUntil,
   };
   await save(dir + "/run-" + checked.signature + ".json", record);
@@ -294,6 +307,7 @@ if (import.meta.main) {
           Number(count),
           Number(threads),
           action === "first" ? board.first.score : 0,
+          board.self.score,
         ),
         action !== "run",
         action === "improve",

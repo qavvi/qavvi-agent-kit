@@ -41,6 +41,10 @@ The verifier checks the Ed25519 fee payer, Falcon-512 signature, instruction ord
 
 ### Run a benchmark
 
+The local batch reports its minimum, median, 95th percentile and the number of completed transfers strictly below the score at the start of the run. The median uses the middle value or the mean of the two middle values. The 95th percentile uses the nearest rank across all completed simulations. The leaderboard counts only an accepted transaction.
+
+The runner measures each candidate with the full local budget. It requests the selected transfer's measured CU plus 10% rounded up, capped at 1,400,000 CU. Devnet must reproduce the same consumption and transfer with the final signed budget before submission. Lowering the requested limit alone does not improve the score. [Inspect costs by instruction](../../docs/vector.md#measure-compute-in-a-vector-transaction).
+
 These commands require Qavvi’s dedicated devnet signers. Use only test funds. The final two arguments set the maximum sample count and number of local workers. Each worker returns its measured results after seven minutes at most. The summary shows the actual number of completed simulations.
 
 * `bun src/bench.ts run 256 1` signs valid transfers locally, measures each in LiteSVM against the deployed programs and checks the best result with Solana’s devnet simulation API. It never broadcasts a payment.

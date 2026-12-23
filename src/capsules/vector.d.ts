@@ -52,6 +52,36 @@ export interface VectorReport<
 export function inspectVectorAuthorization(
   wire: Uint8Array,
 ): VectorReport<false, false>;
+export interface VectorComputeReport {
+  readonly transactionId: string;
+  readonly slot: number;
+  readonly units: number;
+  readonly limit: number;
+  readonly remaining: number;
+  /** Combined CU of the top-level verifier instructions. */
+  readonly verificationUnits: number;
+  /** One row per signed instruction, including all nested calls in its cost. */
+  readonly stages: readonly {
+    readonly index: number;
+    readonly programId: string;
+    readonly stage:
+      | "setup"
+      | "verify"
+      | "advance"
+      | "passthrough"
+      | "migration";
+    readonly scheme: VectorScheme | null;
+    readonly units: number;
+  }[];
+  readonly envelopeVerified: true;
+  readonly signaturesChecked: false;
+  readonly instructionsBound: false;
+  readonly executionSource: "rpc";
+  readonly executionVerified: false;
+  readonly finalityVerified: false;
+}
+/** Profile a successful base64 getTransaction result with complete runtime logs. */
+export function inspectVectorCompute(record: unknown): VectorComputeReport;
 /** Authenticate the named digest against independently pinned public keys. */
 export function verifyVectorSignatures(
   wire: Uint8Array,

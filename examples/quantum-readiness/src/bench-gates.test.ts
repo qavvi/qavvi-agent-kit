@@ -1,9 +1,17 @@
 import { expect, test } from "bun:test";
 import { eligible, standings } from "./bench-board";
-import { checkSimulation } from "./bench";
+import { checkSimulation, transferLimit } from "./bench";
 import { builderAddress } from "./devnet";
 
 const first = { wallet: "other", username: "Leader", rank: 1, score: 163641 };
+
+test("size the requested limit from the measured spend with a rounded-up margin", () => {
+  expect(transferLimit(167059)).toBe(183765);
+  expect(transferLimit(167950)).toBe(184745);
+  expect(transferLimit(1_350_000)).toBe(1_400_000);
+  for (const invalid of [-1, 0, 1.2, Number.NaN, Infinity, 1_400_001])
+    expect(() => transferLimit(invalid)).toThrow();
+});
 const self = {
   wallet: builderAddress,
   username: "Qavvi",

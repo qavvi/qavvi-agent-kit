@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { signedBytesFromRecord } from "../src/capsules/readiness-execution.js";
 import {
   inspectVectorAuthorization,
+  inspectVectorCompute,
   verifyVectorAuthorization,
   verifyVectorSignatures,
   verifyVectorSwap,
@@ -14,6 +15,7 @@ import {
 } from "../src/capsules/vector.js";
 
 const help = `qavvi-vector inspect TX
+qavvi-vector compute GET_TRANSACTION.json [--max-cu UNITS]
 qavvi-vector signatures TX --keys PUBLIC_KEYS.json
 qavvi-vector verify TX --state PRIOR_STATE.json
 qavvi-vector swap TX --state PRIOR_STATE.json --policy SWAP_POLICY.json
@@ -24,6 +26,7 @@ qavvi-vector history [SWAP] BEFORE CHANGE AFTER --state CHECKPOINTS.json --polic
 TX is a signed v1 binary file or a base64 getTransaction result (.json).
 All commands run offline. Provide only public keys and public nonce state.
 Inspect decodes instructions. Signatures checks the named digest only.
+Compute checks RPC-reported costs against the signed envelope and runtime logs.
 Verify binds the signed digest to the instructions and supplied prior state.
 Rotation compares Squads intents and checks the member change only.
 Checkpoint reads a trusted XMSS or ML-DSA-44 account snapshot.
@@ -64,7 +67,13 @@ function run() {
     positionals: p,
     tokens,
   } = parseArgs({
-    options: { keys: str, state: str, policy: str, help: { type: "boolean" } },
+    options: {
+      keys: str,
+      state: str,
+      policy: str,
+      "max-cu": str,
+      help: { type: "boolean" },
+    },
     tokens: true,
     allowPositionals: true,
   });
@@ -76,6 +85,24 @@ function run() {
   requireValid(
     tokens.filter((t) => t.kind === "option").length === Object.keys(v).length,
   );
+  if (mode === "compute") {
+    requireValid(
+      inputs.length === 1 && Object.keys(v).every((k) => k === "max-cu"),
+    );
+    const cap = v["max-cu"];
+    const report = inspectVectorCompute(json(inputs[0], 512 * 1024));
+    if (cap !== undefined) {
+      requireValid(/^[1-9]\d{0,6}$/.test(cap) && Number(cap) <= 1_400_000);
+      if (report.units > Number(cap)) {
+        console.error(
+          `Vector used ${report.units} CU, above the ${cap} CU ceiling.`,
+        );
+        process.exitCode = 1;
+      }
+    }
+    return report;
+  }
+  requireValid(v["max-cu"] === undefined);
   if (mode === "history") {
     requireValid(
       (inputs.length === 3 || inputs.length === 4) &&

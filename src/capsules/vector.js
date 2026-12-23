@@ -7,6 +7,8 @@ import { falcon512 } from "@noble/post-quantum/falcon.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { Signature, VerifyingKey } from "@blueshift-gg/solana-xmss";
 import { inspectReadiness } from "./readiness-inspect.js";
+import { signedBytesFromRecord } from "./readiness-execution.js";
+import { computeReport } from "./vector-compute.js";
 import { address, amount, fields, findPda, pda } from "./wire.js";
 
 const vector = "DbtwJUKgyCDmYds6k1137Pq28hX9g12LtfCWLkDHAzib";
@@ -207,6 +209,11 @@ function parse(wire) {
 
 export function inspectVectorAuthorization(wire) {
   return parse(wire).report;
+}
+
+// The signed envelope fixes the stage order. CU and logs come from the RPC.
+export function inspectVectorCompute(record) {
+  return computeReport(record, parse(signedBytesFromRecord(record)));
 }
 
 // Hash the instruction sysvar serialization, omitting the contiguous Verify

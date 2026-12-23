@@ -1,13 +1,15 @@
 // A worker holds its signers locally. Only the best full instruction set crosses threads.
 import { setup, type Trial } from "./bench-local";
+import { checkUnits, maxWorkerSamples } from "./bench-distribution";
 import { parentPort, workerData } from "node:worker_threads";
 
 if (parentPort && workerData?.job === "first-vector") {
   const { trial, slot } = await setup(workerData.snapshot);
   const stop = new Int32Array(workerData.stop);
   const count = Number(workerData.count);
-  if (!Number.isSafeInteger(count) || count < 1 || count > 100_000)
+  if (!Number.isSafeInteger(count) || count < 1 || count > maxWorkerSamples)
     throw new Error("Invalid worker sample size");
+  const samples = new Uint32Array(count);
   const validUntil = slot + 2400n;
   const start = performance.now();
   let best: Trial | undefined;
@@ -18,7 +20,8 @@ if (parentPort && workerData?.job === "first-vector") {
     const result = await trial(
       validUntil + BigInt(Math.floor((performance.now() - start) / 400)),
     );
-    completed++;
+    checkUnits(result.units);
+    samples[completed++] = result.units;
     sum += result.units;
     max = Math.max(max, result.units);
     if (!best || result.units < best.units) {
@@ -31,6 +34,7 @@ if (parentPort && workerData?.job === "first-vector") {
   parentPort.postMessage({
     type: "summary",
     count: completed,
+    samples: samples.subarray(0, completed),
     sum,
     max,
     min: best!.units,
