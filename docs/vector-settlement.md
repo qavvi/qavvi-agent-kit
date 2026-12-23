@@ -6,14 +6,17 @@ The wallet authorized the instructions with Falcon-512. The Solana v1 fee payer 
 
 ## Replay the record
 
-From the repository root, install dependencies with `npm ci --ignore-scripts`. Run the following command offline. It uses [public prior state](../tests/fixtures/vector/06-swap-prior.json) and [a swap policy](../tests/fixtures/vector/06-swap-policy.json) stored separately from the RPC record.
+Install Capsules 0.32.0 from npm. Run the following check offline after installation. It uses [public prior state](../tests/fixtures/vector/06-swap-prior.json) and [a swap policy](../tests/fixtures/vector/06-swap-policy.json) stored separately from the RPC record.
 
 ```sh
-d=tests/fixtures/vector
-node cli/vector-settlement.mjs "$d/06-swap.json" \
+npm install @qavvi/capsules@0.32.0
+sdk=node_modules/@qavvi/capsules
+d="$sdk/tests/fixtures/vector"
+record="$sdk/examples/quantum-readiness/evidence/rpc/06-swap.json"
+npx --no-install qavvi-vector-settlement "$record" \
   --state "$d/06-swap-prior.json" --policy "$d/06-swap-policy.json" \
   --output-decimals 6 --max-fee 5000 --max-payer-debit 1513950 \
-  --record examples/quantum-readiness/evidence/rpc/06-swap.json
+  --record "$record"
 ```
 
 Replace `--record FILE` with `--live-devnet` for a fresh read. The verifier checks the network identity, then requests the verified transaction ID with finalized commitment from Solana devnet. It never sends the signed bytes, state or policy. Both modes are read-only.
@@ -38,13 +41,13 @@ At six decimal places, the output is 0.099144 tokens. The SDK uses integer amoun
 
 ## Use the SDK
 
-Import from `qavvi-agent-kit/solana/vector-settlement` in the repository, or `@qavvi/capsules/vector-settlement` in a [local SDK build](../scripts/pack-capsules.mjs). Keep a copy of the signed bytes and pin your own trusted public key, prior nonce, account addresses, swap limits, output precision and fee budgets. A record cannot establish its own expected policy.
+Import from `@qavvi/capsules/vector-settlement` in your app or `qavvi-agent-kit/solana/vector-settlement` in the repository. Keep a copy of the signed bytes and pin your own trusted public key, prior nonce, account addresses, swap limits, output precision and fee budgets. A record cannot establish its own expected policy.
 
 ```js
 import {
   inspectVectorSwapSettlement,
   verifyVectorSwapSettlement,
-} from "qavvi-agent-kit/solana/vector-settlement";
+} from "@qavvi/capsules/vector-settlement";
 
 const expected = {
   wire, // Uint8Array saved by the app, including the v1 fee signature

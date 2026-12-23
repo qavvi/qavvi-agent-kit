@@ -1,35 +1,50 @@
 # Qavvi Agent Kit documentation
 
-**Post-quantum infrastructure for Solana.** Use the Capsules SDK to [add encrypted SOL reviews to a mainnet checkout](mainnet-payments.md), [test transaction size in CI](readiness.md) or [build a wallet that signs with ML-DSA-44 on Edgenet](edgenet.md).
+**Post-quantum infrastructure for Solana.** Use the Capsules SDK to review [SOL](mainnet-payments.md) and [native USDC](usdc-guard.md) payments, [check program and token permissions](authority-lock.md) or [test wallet compatibility](readiness.md).
 
 [Choose an integration](what-is-qavvi.md) · [Understand the architecture](architecture.md) · [Open the developer portal](https://qavvi.xyz/developers)
-
-## Budget post-quantum transactions
-
-[Use the quantum toolkit](quantum.md) to verify signed transactions, measure program CU, compare workloads in CI and simulate native ML-DSA-44 transactions on Edgenet.
-
-## Check a deployment before release
-
-Use the [authority reader](authorities.md) and [lock file](authority-lock.md) from source to compare mint permissions, multisig signers and deployed program bytes with a trusted baseline. The read-only commands require no signing keys. npm 0.30.1 predates them.
-
-### Source preview
-
-Build the candidate from the repository with `npm ci --ignore-scripts` and `npm run capsules:pack`. Install the generated archive in your application. These features are separate from the npm 0.30.1 release.
-
-- [Require signed deployment approvals](authority-checks.md) and [integrate external signers](authority-approval.md).
-- [Try USDC in a local VM](usdc-rehearsal.md), [connect your wallet](usdc-guard.md), [verify settlement](usdc-settlement.md) and [recover a payment](usdc-recovery.md).
-- Record and reconcile SOL and USDC orders with [SQLite](order-store.md) or [PostgreSQL](postgres-store.md). The Agent Kit includes [merchant HTTP handlers](https://github.com/qavvi/qavvi-agent-kit/tree/main/examples/solana/merchant) for your existing server.
 
 ## Install the Solana SDK
 
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your app. For a live hardware review, use Node.js 24.22.1 or later on macOS or Linux.
 
 ```sh
-npm install @qavvi/capsules
+npm install @qavvi/capsules@0.32.0
 npx --no-install qavvi-check-payment
 ```
 
 The [payment check](mainnet-payments.md#check-the-integration) uses example accounts and sends no funds. For a direct download, [verify the SDK archive](solana-capsules.md#verify-an-sdk-archive).
+
+## Measure post-quantum transactions
+
+Use the [compute toolkit](quantum.md) to compare program CU, enforce budget limits in CI and simulate native ML-DSA-44 transactions on Edgenet. For Vector v1 transactions on devnet, [verify member authorization](vector.md) and [check the swap output](vector-settlement.md) against the signed minimum.
+
+<a id="build-the-031-sdk"></a>
+## Build the SDK from source
+
+To build the npm version locally, run these commands from a trusted Agent Kit checkout at tag `v0.32.0` on macOS or Linux.
+
+```sh
+npm ci --ignore-scripts &&
+  npm run capsules:pack &&
+  version=$(node -p "require('./package.json').version") &&
+  archive="$PWD/qavvi-capsules-$version.tgz"
+```
+
+In the same terminal, change to your application directory. Install the archive once. Skip the install if you already have that build.
+
+```sh
+npm install --ignore-scripts --save-exact "${archive:?Build the SDK archive first}" &&
+  npx --no-install qavvi-check-usdc
+```
+
+The command verifies an encrypted review of an unsigned 1 USDC transfer. It never connects a wallet or sends a payment. Use `npm ls @qavvi/capsules` to see which version your app resolved. Keep the archive available at the path recorded in the lockfile for repeat installs.
+
+## Check a deployment before release
+
+1. [Read the public accounts](authorities.md) and [pin a baseline](authority-lock.md) for program code, mint permissions and multisig signers.
+2. [Set a signing policy](authority-approval.md) and [verify ML-DSA-65 approvals in CI](authority-checks.md) before allowing a change.
+3. [Replay the recorded slots](../scripts/authority-replay/README.md) to find changes and sampling gaps. Each observation relies on the RPC that supplied it.
 
 ## Install the Agent Kit
 
@@ -45,7 +60,11 @@ Run `npm run capsules:payment` from the checkout root for the same hardware chec
 
 ## Solana payments
 
-For mainnet checkout, the Intel TDX worker signs a review with ML-DSA-65. Your user approves a single v0 SOL transfer in their Ed25519 wallet. Your server checks the public payment against its own order using finalized RPC data.
+On mainnet the Intel TDX worker signs a payment review with ML-DSA-65. The user approves the exact SOL or USDC transfer in their Ed25519 wallet. Your server checks the public payment against its own order using finalized RPC data.
+
+- [Try USDC in a local VM](usdc-rehearsal.md), [connect your wallet](usdc-guard.md), [verify settlement](usdc-settlement.md) and [recover a payment](usdc-recovery.md).
+- Track both assets with [SQLite](order-store.md) or [PostgreSQL](postgres-store.md). See the [merchant HTTP handlers](../examples/solana/merchant/README.md) for the browser and server integration.
+- [Require a second RPC](settlement-witness.md) before crediting an order. The default uses one provider.
 
 - [Run a live hardware review in React and TypeScript](react.md)
 - [Use an optional project key from a Node server](react.md#optional-project-usage-in-nodejs)

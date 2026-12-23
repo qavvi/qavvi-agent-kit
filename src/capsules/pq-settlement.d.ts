@@ -29,6 +29,26 @@ export interface SettledDevnetPqSwap extends DevnetPqSwapTerms {
   readonly amountOut: string;
 }
 
+/** Internal balance accounting only. The caller must verify the transaction, signatures and route. */
+export function checkRaydiumBalances(
+  meta: {
+    readonly fee: number;
+    readonly preBalances: readonly number[];
+    readonly postBalances: readonly number[];
+    readonly preTokenBalances: readonly unknown[];
+    readonly postTokenBalances: readonly unknown[];
+    readonly innerInstructions: readonly unknown[];
+  },
+  path: {
+    readonly keys: readonly string[];
+    readonly accounts: readonly string[];
+    readonly data: Uint8Array;
+    readonly raydium: string;
+  },
+  expected: Omit<DevnetPqSwapTerms, "signature" | "feePayer" | "pool">,
+  instructionIndex?: number,
+): string;
+
 /**
  * Read-only settlement check for one Vector-authorized devnet CPMM swap.
  * Verify the Vector key, nonce and ML-DSA-44 signature separately against

@@ -4,14 +4,19 @@ import {
   closeSync,
   constants,
   fstatSync,
+  fsyncSync,
+  linkSync,
   lstatSync,
   openSync,
   opendirSync,
   readSync,
   realpathSync,
+  unlinkSync,
+  writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
-import { join, resolve } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { brotliCompressSync, brotliDecompressSync, constants as zlib } from "node:zlib";
+import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import {
   authorityMainnet,
@@ -27,9 +32,11 @@ import {
 
 const format = "qavvi.authority-replay.v1";
 const limits = { files: 128, bytes: 64 * 1024 * 1024, changesPerSlot: 8 };
-const help = `qavvi-replay-authorities LOCK --sha256 HEX --dir HISTORY [--devnet]
+const maxPackedBytes = limits.bytes + 1024 * 1024;
+const help = `qavvi-replay-authorities LOCK --sha256 HEX (--dir HISTORY [--pack NEW] | --bundle FILE) [--devnet]
   [--history-sha256 HEX] [--from-slot FIRST --through-slot LAST --max-slot-gap SLOTS]
 Compare saved public account snapshots against a separately pinned lock.
+Bundle replay requires --history-sha256. Packing never overwrites a file.
 Optionally require a previously recorded file set and bound sampling gaps.
 Exit 0 all matched, 2 invalid inputs, 3 authority or coverage mismatch.
 Offline only. This does not verify network consensus.`;
@@ -57,6 +64,8 @@ function options() {
     options: {
       sha256: { type: "string" },
       dir: { type: "string" },
+      pack: { type: "string" },
+      bundle: { type: "string" },
       "history-sha256": { type: "string" },
       "from-slot": { type: "string" },
       "through-slot": { type: "string" },
@@ -70,7 +79,9 @@ function options() {
   expect(
     positionals.length === 1 &&
       positionals[0] &&
-      values.dir &&
+      (values.dir === undefined ? values.bundle : values.dir && values.bundle === undefined) &&
+      (values.pack === undefined || (values.pack && values.dir)) &&
+      (!values.bundle || values["history-sha256"] !== undefined) &&
       /^[0-9a-f]{64}$/.test(values.sha256) &&
       tokens.filter((t) => t.kind === "option").length ===
         Object.keys(values).length,
@@ -90,7 +101,9 @@ function options() {
   return {
     historyPin, window,
     path: resolve(positionals[0]),
-    dir: resolve(values.dir),
+    dir: values.dir && resolve(values.dir),
+    pack: values.pack && resolve(values.pack),
+    bundle: values.bundle && resolve(values.bundle),
     pins: {
       sha256: values.sha256,
       genesisHash: values.devnet ? authorityDevnet : authorityMainnet,
@@ -115,7 +128,7 @@ function unchanged(original, current) {
     "input-changed",
   );
 }
-function read(path, limit, inputs) {
+function read(path, limit, inputs, binary = false) {
   const info = inputs.get(path) ?? stat(path);
   expect(info.isFile() && info.nlink === 1n, "unsafe-path");
   expect(info.size > 0n && info.size <= BigInt(limit), "invalid-size");
@@ -134,6 +147,7 @@ function read(path, limit, inputs) {
     unchanged(info, fstatSync(fd, { bigint: true }));
     unchanged(info, stat(path));
     inputs.set(path, info);
+    if (binary) return bytes;
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
       bytes,
     );
@@ -302,8 +316,61 @@ function coverage(summary, window) {
   return { ...window, spansWindow, largestGap, gaps, matched: spansWindow && !gaps.length };
 }
 
+// RFC 7464 framing preserves the JSON bytes used for the history digest.
+// A valid JSON file never contains an unescaped record separator. Each
+// frame has exactly one extra LF, even when the source already ends in LF.
+function unpack(file, inputs) {
+  const raw = read(file, maxPackedBytes, inputs, true);
+  const { buffer, engine } = brotliDecompressSync(raw, {
+    info: true,
+    maxOutputLength: limits.bytes + 2 * limits.files,
+  });
+  expect(engine.bytesWritten === raw.length, "invalid-bundle");
+  const rows = [];
+  let total = 0;
+  for (let offset = 0; offset < buffer.length; ) {
+    expect(rows.length < limits.files, "too-many-files");
+    expect(buffer[offset] === 0x1e, "invalid-bundle");
+    const next = buffer.indexOf(0x1e, offset + 1);
+    const end = next < 0 ? buffer.length : next;
+    expect(buffer[end - 1] === 0x0a, "invalid-bundle");
+    const length = end - offset - 2;
+    expect(length > 0 && length <= maxAuthoritySnapshotBytes, "invalid-size");
+    total += length;
+    expect(total <= limits.bytes, "history-too-large");
+    rows.push(buffer.subarray(offset + 1, end - 1));
+    offset = end;
+  }
+  expect(rows.length, "empty-history");
+  return rows;
+}
+
+function publish(path, frames) {
+  const parent = dirname(path);
+  expect(stat(parent).isDirectory(), "unsafe-path");
+  const body = brotliCompressSync(Buffer.concat(frames), {
+    params: { [zlib.BROTLI_PARAM_QUALITY]: 4 },
+    maxOutputLength: maxPackedBytes,
+  });
+  // Stage a complete file on the same filesystem. A short write never
+  // becomes a bundle, and concurrent writers cannot replace each other.
+  const temp = join(parent, ".qavvi-" + randomUUID());
+  const fd = openSync(temp, "wx", 0o600);
+  try {
+    try {
+      writeFileSync(fd, body);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    linkSync(temp, path);
+  } finally {
+    unlinkSync(temp);
+  }
+}
+
 function replay() {
-  const { path, dir, pins, historyPin, window } = runStep("invalid-arguments", options);
+  const { path, dir, pins, historyPin, window, pack, bundle } = runStep("invalid-arguments", options);
   const inputs = new Map();
   const text = runStep("invalid-lock", () =>
     read(path, maxAuthorityLockBytes, inputs),
@@ -311,7 +378,11 @@ function replay() {
   const lock = runStep("invalid-lock", () => parseAuthorityLock(text, pins));
   expect(!window || window.fromSlot >= lock.slot, "before-baseline");
   const hashes = [];
-  const files = runStep("invalid-directory", () => list(dir, inputs));
+  if (pack) expect(dirname(pack) !== dir, "invalid-arguments");
+  const files = bundle
+    ? runStep("invalid-bundle", () => unpack(bundle, inputs))
+    : runStep("invalid-directory", () => list(dir, inputs));
+  const frames = [];
   const slots = new Map();
   let duplicateRecords = 0;
   for (const [index, file] of files.entries()) {
@@ -319,7 +390,10 @@ function replay() {
     runStep(
       "invalid-record",
       () => {
-        const source = read(file, maxAuthoritySnapshotBytes, inputs);
+        const source = bundle
+          ? new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(file)
+          : read(file, maxAuthoritySnapshotBytes, inputs);
+        if (pack) frames.push(Buffer.from("\x1e" + source + "\n"));
         hashes.push(createHash("sha256").update(source, "utf8").digest("hex"));
         duplicateRecords += collect(source, lock, slots, details);
       },
@@ -335,6 +409,7 @@ function replay() {
   const historySha256 = historyDigest(pins.sha256, hashes);
   expect(!historyPin || historyPin === historySha256, "history-digest-mismatch");
   const check = window ? coverage(summary, window) : null;
+  if (pack) runStep("pack-failed", () => publish(pack, frames));
   return {
     files: files.length, duplicateRecords, ...summary,
     historySha256, historyPinned: historyPin !== undefined,

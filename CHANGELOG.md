@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.32.0
+
+- [Measure post-quantum transactions](docs/quantum.md) with `qavvi-quantum` or `@qavvi/capsules/quantum`. Estimate a CU limit, compare instruction costs and fail CI when the median, p95 or budget exceeds your policy.
+- [Check Vector authorizations](docs/vector.md) against trusted prior keys and nonces. Trace key rotations, check signed swap terms and [reconcile the swap output and payer debit](docs/vector-settlement.md) against Solana RPC records.
+- Verify native ML-DSA-44 signatures locally. Explicitly opt in to read-only Edgenet simulation with transaction signatures removed. The RPC can see account addresses and instruction data. Execution measurements rely on the RPC and do not prove finality.
+- Replay the included public transfers and swap without a wallet. The [Agent Kit challenge examples](examples/quantum-readiness) include the ten Solana Quantum Readiness Challenges and Qavvi’s 167,059 CU devnet transfer.
+
+## 0.31.0
+
+- Review native USDC transfers between existing Solana token accounts and verify the amount received. The wallet still signs each payment. The post-quantum signature covers the review.
+- Track SOL and USDC orders in SQLite or PostgreSQL. Recover pending orders from saved evidence and optionally require a second RPC provider to confirm settlement before crediting an order.
+- Pin program and token authorities, require signed approvals for changes and replay a compressed history of observations.
+- Verify either Intel TDX reviewer using the included measurement files. The release checks installed types, command-line tools and compatibility with 0.30.1.
+
+## 0.31.0-rc.9 (source preview)
+
+- Bundle the verification guide and measurement files for both approved Intel TDX reviewers. Repair links in the standalone SDK and check the packaged files offline.
+- Complete TypeScript declarations for five existing helpers. Check every installed SDK entry point against its declarations and compare runtime exports with npm 0.30.1.
+- Replay the Solana Kit and Pay Kit co-signing cases against the locally built SDK as well as the published baseline.
+- Distinguish a delayed second provider from conflicting settlement records in the merchant example. Both outcomes withhold credit. The example never retries a payment.
+
+## 0.31.0-rc.8 (source preview)
+
+- [Pack and replay a complete authority history](scripts/authority-replay/README.md#carry-an-account-history-in-one-file) with one compressed file. Reviewers can verify exact record bytes and check sampling gaps without extracting the files.
+- The installed CLI requires an independently supplied history digest for bundles. It refuses partial streams, trailing data and existing output paths.
+
 ## 0.31.0-rc.7 (source preview)
 
 - [Require two Solana providers to agree](docs/settlement-witness.md) before crediting or reconciling a SOL or USDC order. Both SQLite and PostgreSQL support the same optional server configuration. The existing single-reader behavior remains the default.

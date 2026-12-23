@@ -2,6 +2,11 @@
 
 > Qavvi Capsules provide post-quantum infrastructure for Solana. The SDK encrypts a payment for review inside verified hardware. The wallet checks the signed review against the exact transaction before asking the user to sign.
 
+## Post-quantum transaction tooling
+
+- [Measure and budget compute units](docs/quantum.md) with `@qavvi/capsules/quantum` or `qavvi-quantum`. Check Vector v1 and native ML-DSA-44 transactions, set CI limits and opt into read-only Edgenet simulation.
+- [Verify Vector authorizations](docs/vector.md) with trusted prior state and [check swap settlement](docs/vector-settlement.md) against an RPC record. Signature checks alone do not establish consensus finality.
+
 ## Qavvi Capsules on Solana mainnet
 
 - [Solana SDK on npm](https://www.npmjs.com/package/@qavvi/capsules). Install with `npm install @qavvi/capsules`. The [full Agent Kit](docs/README.md#install-the-agent-kit) is a separate GitHub checkout for repository examples, MCP and confidential AI. For direct downloads, [verify the SDK archive](docs/solana-capsules.md#verify-an-sdk-archive).

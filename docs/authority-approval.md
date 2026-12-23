@@ -4,7 +4,7 @@ Require two maintainers to approve the exact set of Solana accounts, authorities
 
 These are application release approvals. They grant no Solana permissions, move no funds and establish neither the accuracy of an RPC response nor network consensus. The SDK accepts public keys and signatures only. Keep private keys in your separate signing systems.
 
-For command-line verification, see [file checks and protected policy pins](authority-checks.md). The code below uses the standalone Capsules archive built by `npm run capsules:pack`. The matching import in this repository is `qavvi-agent-kit/solana/authority-approval`. npm 0.30.1 predates this feature.
+For command-line verification, see [file checks and protected policy pins](authority-checks.md). The code below uses the [Capsules SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#install-the-solana-sdk). The matching import in this repository is `qavvi-agent-kit/solana/authority-approval`.
 
 ## Choose who can approve
 

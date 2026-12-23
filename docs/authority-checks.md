@@ -2,7 +2,7 @@
 
 Use a signed lock to decide which program bytes and token controls your application accepts. The ML-DSA-65 signatures represent your reviewers’ approval of the lock. A fresh RPC read answers a separate question about current account state. Neither result proves Solana consensus.
 
-This CLI is included in the source preview. Build with `npm run capsules:pack` and install the local archive. The published 0.30.1 package predates these commands.
+Run these commands from the project where you installed the [Capsules SDK](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/README.md#install-the-solana-sdk). In the Agent Kit checkout use `node cli/authorities.mjs` in place of `npx --no-install qavvi-authorities`.
 
 ## Set the trust policy
 

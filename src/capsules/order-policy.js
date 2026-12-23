@@ -56,7 +56,26 @@ function state(row, now) {
   return now < row.sign_by ? "open" : "expired";
 }
 
-function statusOf(row, now, expected) {
+// An authenticated browser can compare its archive before sharing anything.
+// The random challenge keeps even identical transfers on separate orders
+// distinct. Never return the challenge, message or review in a status read.
+function recoveryDigest(row) {
+  return createHash("sha256")
+    .update(JSON.stringify([
+      "qavvi-order-recovery-v1",
+      row.digest,
+      Buffer.from(row.message).toString("base64"),
+      row.max_fee,
+      row.review_expires,
+      row.sign_by,
+      row.settle_by,
+      row.first_slot,
+      row.last_slot,
+    ]))
+    .digest("hex");
+}
+
+function statusOf(row, now, expected, mode) {
   // A durable receipt is only relevant if the application's current order
   // still has the original terms. Never use a changed ID to bypass this.
   if (expected) {
@@ -80,6 +99,9 @@ function statusOf(row, now, expected) {
     asset: row.asset,
     state: state(row, now),
     ...(expected && { termsMatched: true }),
+    ...(mode === "recovery" && expected && row.consumed_at !== null && row.signature === null && {
+      recoveryDigest: recoveryDigest(row),
+    }),
     firstSlot: row.first_slot,
     lastSlot: row.last_slot,
     signBy: row.sign_by,

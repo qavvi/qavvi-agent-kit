@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -63,7 +64,8 @@ function history(t, rows = [qavvi]) {
     status = 0,
     { lock = "baseline.json", dir = "records", pin = sha256, extra = [] } = {},
   ) {
-    const args = [script, lock, "--sha256", pin, "--dir", dir, ...extra];
+    const input = dir === null ? [] : ["--dir", dir];
+    const args = [script, lock, "--sha256", pin, ...input, ...extra];
     const result = spawnSync(process.execPath, args, {
       env: {},
       cwd,
@@ -329,4 +331,97 @@ test("coverage needs an explicit interval and positive decimal safe integers", (
     [...limits(0, 2, 1), "--max-slot-gap", "10"],
   ]) assert.equal(run(2, { extra }).issue, "invalid-arguments");
   assert.equal(run(2, { extra: limits(-1, 2, 1) }).issue, "before-baseline");
+});
+
+function packed(file, pin, ...extra) {
+  return { dir: null, extra: ["--bundle", file, "--history-sha256", pin, ...extra] };
+}
+
+test("Brotli JSON sequences replay the exact bytes, including whitespace, without extraction", (t) => {
+  const { save, path, run } = history(t);
+  const a = JSON.stringify(qavvi, null, 2) + "\n";
+  const b = JSON.stringify([later(qavvi, 3)]) + " \t";
+  save("a.json", a);
+  save("b.json", b);
+  const digest = run().historySha256;
+  const options = ["--history-sha256", digest];
+  const report = run(0, { extra: [...options, "--pack", "batch.br"] });
+  const bytes = readFileSync(path("batch.br"));
+  assert.equal(brotliDecompressSync(bytes).toString(), "\x1e" + a + "\n\x1e" + b + "\n");
+  rmSync(path("records"), { recursive: true });
+  assert.deepEqual(run(0, packed("batch.br", digest)), report);
+  const check = run(3, packed("batch.br", digest,
+    "--from-slot", String(qavvi.slot), "--through-slot", String(qavvi.slot + 3), "--max-slot-gap", "2"));
+  assert.equal(check.authoritiesMatched, true);
+  assert.equal(check.coverage.gaps.length, 1);
+});
+
+test("bundle input needs a separate history digest and cannot combine with a directory or pack", (t) => {
+  const { run, save } = history(t);
+  save("one.json", qavvi);
+  const { historySha256: pin } = run(0, { extra: ["--pack", "x.br"] });
+  assert.equal(run(2, { dir: null, extra: ["--bundle", "x.br"] }).issue, "invalid-arguments");
+  assert.equal(run(2, packed("x.br", "0".repeat(64))).issue, "history-digest-mismatch");
+  for (const flag of ["--dir", "--bundle", "--pack"]) {
+    assert.equal(run(2, packed("x.br", pin, flag, "other")).issue, "invalid-arguments");
+  }
+});
+
+test("pack does not replace files or leave an output for invalid history", (t) => {
+  const { path, save, run } = history(t);
+  save("one.json", qavvi);
+  writeFileSync(path("taken"), "untouched");
+  assert.equal(run(2, { extra: ["--pack", "taken"] }).issue, "pack-failed");
+  assert.equal(readFileSync(path("taken"), "utf8"), "untouched");
+  assert.equal(run(2, { extra: ["--pack", "records/out"] }).issue, "invalid-arguments");
+  const extra = ["--pack", "result.br"];
+  assert.equal(run(2, { extra: [...extra, "--history-sha256", "0".repeat(64)] }).issue, "history-digest-mismatch");
+  save("bad.json", "PRIVATE_CONTENT");
+  assert.equal(run(2, { extra }).issue, "invalid-record");
+  assert.throws(() => readFileSync(path("result.br")), { code: "ENOENT" });
+});
+
+test("malformed, truncated or concatenated Brotli input cannot replay as a valid prefix", (t) => {
+  const { path, save, run } = history(t);
+  save("mint.json", qavvi);
+  const { historySha256: pin } = run(0, { extra: ["--pack", "x.br"] });
+  const bytes = readFileSync(path("x.br"));
+  const raw = brotliDecompressSync(bytes);
+  for (const invalid of [
+    bytes.subarray(0, -2), Buffer.concat([bytes, bytes]), Buffer.concat([bytes, Buffer.from([0])]),
+    brotliCompressSync(raw.subarray(1)), brotliCompressSync(raw.subarray(0, -1)),
+    brotliCompressSync(Buffer.from("\x1e\n")), brotliCompressSync(Buffer.from("\x1ePRIVATE_CONTENT\n")),
+    brotliCompressSync(Buffer.from([30, 255, 10])),
+  ]) {
+    writeFileSync(path("bad.br"), invalid);
+    run(2, packed("bad.br", pin));
+  }
+});
+
+test("bundles keep the raw directory limits and reject links", (t) => {
+  const { path, save, run } = history(t);
+  save("mint.json", qavvi);
+  const { historySha256: pin } = run(0, { extra: ["--pack", "x.br"] });
+  symlinkSync("x.br", path("link.br"));
+  assert.equal(run(2, packed("link.br", pin)).issue, "unsafe-path");
+  writeFileSync(path("too-many.br"), brotliCompressSync("\x1e{}\n".repeat(129)));
+  assert.equal(run(2, packed("too-many.br", pin)).issue, "too-many-files");
+  writeFileSync(path("too-big.br"), brotliCompressSync("\x1e" + "x".repeat(4194305) + "\n"));
+  assert.equal(run(2, packed("too-big.br", pin)).issue, "invalid-size");
+});
+
+test("packing preserves evidence and exit 3 when observations leave a gap", (t) => {
+  const { save, run } = history(t);
+  save("first.json", qavvi);
+  save("last.json", later(qavvi, 10));
+  const bounds = [
+    "--from-slot", String(qavvi.slot),
+    "--through-slot", String(qavvi.slot + 10),
+    "--max-slot-gap", "9",
+  ];
+  const pin = run().historySha256;
+  const output = run(3, { extra: ["--history-sha256", pin, "--pack", "gap.br", ...bounds] });
+  assert.equal(output.coverage.matched, false);
+  assert.equal(output.authoritiesMatched, true);
+  assert.deepEqual(run(3, packed("gap.br", pin, ...bounds)), output);
 });

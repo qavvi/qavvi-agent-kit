@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-import { createNearDirectClient } from "../src/near-direct.mjs";
-import { startRelay } from "../src/relay/http.mjs";
-import { nearDirectKey } from "../src/relay/key.mjs";
 
 const args = process.argv.slice(2);
 if (
@@ -17,6 +14,9 @@ if (
     const limit = Number(args[1] ?? 1);
     const apiKey = process.env.NEARAI_API_KEY;
     if (!apiKey) throw Error();
+    const { createNearDirectClient } = await import("../src/near-direct.mjs");
+    const { startRelay } = await import("../src/relay/http.mjs");
+    const { nearDirectKey } = await import("../src/relay/key.mjs");
     const client = createNearDirectClient({ apiKey, maxCalls: limit });
     const key = await nearDirectKey();
     const server = await startRelay({

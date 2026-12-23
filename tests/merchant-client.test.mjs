@@ -1,6 +1,7 @@
 // Exercise the Web Request and Wallet Standard boundaries independently of
 // hardware. merchant-rehearsal.test.mjs runs both real guards with LiteSVM.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
 import { after, beforeEach, test } from "node:test";
 import bs58 from "bs58";
@@ -21,6 +22,8 @@ const sdk =
   export const mock={};
   export const reviewMainnetPayment=input=>mock.guard("SOL",input);
   export const reviewMainnetUsdcPayment=input=>mock.guard("USDC",input);
+  export const unlockPaymentRecovery=input=>mock.unlock("SOL",input);
+  export const unlockUsdcPaymentRecovery=input=>mock.unlock("USDC",input);
 `);
 const { mock } = await import(sdk);
 const hooks = registerHooks({
@@ -255,6 +258,96 @@ for (const asset of ["SOL", "USDC"]) {
   );
 }
 
+function recoveryFixture(asset, late = false) {
+  const s = fixture(asset);
+  const { sender, recipient, maxFeeLamports } = s.expected;
+  const cap = asset === "SOL" ? "maxLamports" : "maxAmount";
+  if (late) {
+    s.status.state = s.reconcile.state = "reconcile";
+    s.status.signBy -= 310_000;
+    s.status.settleBy -= 310_000;
+  }
+  const { signBy, settleBy, firstSlot, lastSlot } = s.status;
+  const receipt = { issuedAt: signBy - 58_000, expiresAt: signBy - 15_000 };
+  const saved = {
+    ...s.review,
+    message: s.payment.message,
+    policy: { sender, recipient, [cap]: s.expected[s.key] },
+    capsule: { evidence: { receipt } },
+  };
+  const hash = (text) => createHash("sha256").update(text).digest("hex");
+  const recoveryDigest = hash(JSON.stringify([
+    "qavvi-order-recovery-v1", hash(challenge), saved.message, maxFeeLamports,
+    receipt.expiresAt, signBy, settleBy, firstSlot, lastSlot,
+  ]));
+  const binding = { ...s.status, recoveryDigest };
+  const input = { archive: { ciphertext: "local-only" }, passphrase: "local only" };
+  mock.unlock = async (kind, options) => {
+    assert.equal(kind, asset);
+    assert.deepEqual(options, input);
+    return { signature, review: saved };
+  };
+  s.state.onFetch = (action) => action === "recovery" ? json(binding) : undefined;
+  return { ...s, cap, saved, binding, input };
+}
+
+for (const asset of ["SOL", "USDC"]) {
+  test(asset + " rejects mismatched recovery evidence before sharing or signing", async () => {
+    for (const change of [
+      (s) => (s.saved.policy.sender = s.expected.recipient),
+      (s) => (s.saved.policy.recipient = s.expected.sender),
+      (s) => (s.saved.policy[s.cap] = "24999"),
+      (s) => (s.saved.challenge = "a".repeat(64)),
+      (s) => (s.saved.message = s.saved.message.slice(1)),
+      (s) => s.saved.capsule.evidence.receipt.expiresAt++,
+      (s) => (s.binding.id = "different"),
+      (s) => (s.binding.asset = asset === "SOL" ? "USDC" : "SOL"),
+      (s) => (s.binding.state = "paid"),
+      (s) => (s.binding.state = "open"),
+      (s) => s.binding.lastSlot--,
+      (s) => delete s.binding.recoveryDigest,
+      (s) => (s.input.wallet = s.options.wallet),
+      (s) => (s.state.active = false),
+    ]) {
+      const s = recoveryFixture(asset);
+      change(s);
+      await assert.rejects(s.client.resume(s.input), stopped);
+      await assert.rejects(s.client.sign(s.options), stopped);
+      await assert.rejects(s.client.claim(() => true), stopped);
+      await assert.rejects(s.client.reconcile(() => true), stopped);
+      assert.equal(s.prompts.length, 0);
+      for (const call of s.calls) {
+        assert.equal(call.action, "recovery");
+        assert.deepEqual(call.payload, { id: s.id });
+      }
+    }
+    const s = recoveryFixture(asset);
+    s.expected.maxFeeLamports = "6000";
+    await assert.rejects(s.factory().resume(s.input), stopped);
+  });
+
+  test(asset + " rechecks the order after consent and restricts late recovery to reconciliation", async () => {
+    const s = recoveryFixture(asset);
+    const resuming = s.client.resume(s.input);
+    await assert.rejects(s.client.sign(s.options), stopped);
+    assert.deepEqual(await resuming, s.status);
+    await assert.rejects(s.client.claim(() => {
+      s.binding.recoveryDigest = "a".repeat(64);
+      return true;
+    }), stopped);
+    assert.deepEqual(s.calls.map((c) => c.action), ["recovery", "recovery"]);
+    const late = recoveryFixture(asset, true);
+    assert.deepEqual(await late.client.resume(late.input), late.status);
+    await assert.rejects(late.client.claim(() => true), stopped);
+    await assert.rejects(late.client.reconcile(() => false), stopped);
+    assert.equal(late.calls.length, 1);
+    assert.deepEqual(await late.client.reconcile(() => true), late.reconcile);
+    assert.deepEqual(late.calls.map((c) => c.action), ["recovery", "recovery", "reconcile"]);
+    assert.deepEqual(late.calls.at(-1).payload, { id: late.id, review: late.saved, signature });
+    assert.equal(late.prompts.length, 0);
+  });
+}
+
 test("untrusted terms, malformed messages, stale or disjoint windows stop before review", async () => {
   for (const change of [
     (s) => (s.create.id = "other"),
@@ -376,6 +469,79 @@ test("unknown outcomes surface status and never retry automatically", async () =
   fresh.state.onFetch = undefined;
   assert.deepEqual(await fresh.client.receipt(signature), fresh.receipt);
   assert.equal(fresh.prompts.length, 1);
+});
+
+test("second-provider outcomes stay distinct and never trigger a retry or new signature", async () => {
+  for (const asset of ["SOL", "USDC"]) {
+    const s = fixture(asset);
+    await s.client.sign(s.options);
+    for (const action of ["claim", "reconcile"]) {
+      for (const [status, error, code] of [
+        [503, "settlement_unavailable", "QAVVI_SETTLEMENT_UNAVAILABLE"],
+        [409, "settlement_disagreement", "QAVVI_SETTLEMENT_DISAGREEMENT"],
+      ]) {
+        const before = s.calls.length;
+        s.state.onFetch = () => json({ error }, status);
+        await assert.rejects(s.client[action](() => false), stopped);
+        assert.equal(s.calls.length, before);
+        await assert.rejects(s.client[action](() => true), { code });
+        assert.deepEqual(s.calls.slice(before).map((call) => call.action), [action]);
+        await assert.rejects(s.client.sign(s.options), stopped);
+        assert.equal(s.prompts.length, 1);
+      }
+    }
+  }
+});
+
+test("only exact settlement responses carry provider outcomes", async () => {
+  const s = fixture();
+  await s.client.sign(s.options);
+  const error = "settlement_disagreement";
+  const privateText = s.review.opening;
+  for (const invalid of [
+    () => json({ error }, 503),
+    () => json({ error: "settlement_unavailable" }, 409),
+    () => json({ error: privateText }, 409),
+    () => json({ error, detail: privateText }, 409),
+    () => {
+      throw Object.assign(Error(privateText), { code: "QAVVI_SETTLEMENT_DISAGREEMENT" });
+    },
+  ]) {
+    s.state.onFetch = invalid;
+    await assert.rejects(
+      s.client.claim(() => true),
+      (e) => e.code === "CHECK_STATUS" && !e.stack.includes(privateText) && !e.cause,
+    );
+  }
+  s.state.onFetch = () => json({ error }, 409);
+  await assert.rejects(s.client.status(), stopped);
+  await assert.rejects(s.client.receipt(signature), stopped);
+  s.state.onFetch = () => {
+    s.state.active = false;
+    return json({ error }, 409);
+  };
+  await assert.rejects(s.client.reconcile(() => true), stopped);
+});
+
+test("settlement allows time for both readers and aborts a stalled disclosure once", async (t) => {
+  const s = fixture();
+  await s.client.sign(s.options);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  s.state.onFetch = (_, init) => {
+    started.resolve(init.signal);
+    return new Promise(() => {});
+  };
+  const before = s.calls.length;
+  const waiting = s.client.claim(() => true);
+  const signal = await started.promise;
+  t.mock.timers.tick(20_001);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(40_000);
+  await assert.rejects(waiting, stopped);
+  assert.equal(signal.aborted, true);
+  assert.equal(s.calls.length, before + 1);
+  assert.equal(s.prompts.length, 1);
 });
 
 test("do not expose evidence after a session change during consent", async () => {

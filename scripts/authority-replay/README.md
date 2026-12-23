@@ -73,7 +73,7 @@ For interoperability, hash each snapshot file's exact UTF-8 bytes with SHA-256. 
 | Exit | Meaning |
 | --- | --- |
 | 0 | Every observed slot matched and any required coverage and history pin passed. |
-| 2 | Invalid lock or history pin, history or arguments. The `issue` code describes the failure. When present, `fileIndex` is one-based in sorted filename order. |
+| 2 | Invalid lock or history pin, history or arguments. The `issue` code describes the failure. When present, `fileIndex` counts from one in sorted filename order for directories or frame order for bundles. |
 | 3 | Authorities changed, a field was unsupported or the requested interval failed. Inspect `results` and `coverage`. |
 
 The report lists results in increasing slot order. `changedSlots` and `incompleteSlots` can overlap. Each slot includes the total changed field count, up to eight changes with before and after values, and the count omitted. Use the [single-observation CLI](../../docs/authority-lock.md#stop-a-release-on-changes) for the full comparison with a complete saved batch in lock order. Mint `distinctSupplyValues` is informational. Supply changes across slots do not count as authority drift.
@@ -81,3 +81,25 @@ The report lists results in increasing slot order. `changedSlots` and `incomplet
 The lock pin covers the baseline. A separate history pin covers the supplied file set. Neither proves the source or freshness of account data. A matching archive cannot detect changes between recorded slots, establish present account state or verify Solana consensus. The report always sets `consensusVerified` to false.
 
 Run the offline tests with `node --test scripts/authority-replay/index.test.mjs`.
+
+## Carry an account history in one file
+
+The source CLI can write a compressed bundle while checking a directory. Keep the lock and expected digests separate. Choose a new file in an existing directory outside the input history.
+
+```sh
+node scripts/authority-replay/index.mjs baseline.lock.json \
+  --sha256 "$REVIEWED_PIN" --dir history --pack observations.json-seq.br
+```
+
+Save the resulting `historySha256` through a trusted channel. Supply it explicitly when replaying a bundle. The digest covers the lock pin and the complete set of raw record bytes. It stays the same if the compression settings or filenames change. To check the exact compressed file as well, record its own checksum separately.
+
+```sh
+node scripts/authority-replay/index.mjs baseline.lock.json \
+  --sha256 "$REVIEWED_PIN" --bundle observations.json-seq.br \
+  --history-sha256 "$EXPECTED_HISTORY" \
+  --from-slot "$FIRST" --through-slot "$LAST" --max-slot-gap "$MAX_GAP"
+```
+
+Bundle replay uses the same lock, account, digest and coverage checks as directory replay. It never extracts files. An otherwise valid history can show drift or a coverage gap. Packing preserves that evidence and exits 3. A failed input check, digest mismatch or publication error exits 2. An existing output path is never replaced. Publish to a private local directory on a filesystem supporting hard links.
+
+The portable format is one Brotli stream containing a UTF-8 JSON text sequence (RFC 7464). Each frame starts with byte 0x1e, followed by the exact bytes of one JSON file, then a single LF. Frames carry no paths. Preserve any whitespace in the original files. Limits are 65 MiB compressed, 128 frames, 4 MiB per JSON file and 64 MiB of JSON in total. Compression provides no confidentiality. Only distribute public observations.
