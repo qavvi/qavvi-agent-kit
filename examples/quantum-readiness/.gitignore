@@ -9,3 +9,5 @@ node_modules/
 *.retired*.json
 *.log
 .DS_Store
+
+.first-vector/

@@ -23,6 +23,36 @@ The Q-Day Audit checks more than the signature on a payout. A program upgrade co
 
 The Ed25519 builder paid all network fees. It also authorized the initial deployment and handover. The audit covers this devnet application. It does not establish native post-quantum fee payment, validator consensus or security of mainnet funds. The program and libraries are experimental and unaudited.
 
+## Benchmark a First Vector transfer
+
+[Solana’s Challenge 2 board](https://solana.com/quantum/readiness-challenges/boards?challenge=2) scores the entire successful transfer on devnet. Each score comes from `meta.computeUnitsConsumed`. A tie goes to the earlier submission.
+
+Qavvi improved from [167,950 CU](https://explorer.solana.com/tx/2AWdikqo21yLzR3EKKtgoXH97jMTEsqAdqh8JQiENkTodjPkUDpegc5Jbxr2bzorTGdZy5Ux6WfvqvYSzhxp4uVP?cluster=devnet) to [167,059 CU](https://explorer.solana.com/tx/2hkuVcPCQjJMnivH5o33KPxS1N7DtSzj1WF6rfChXBgBjJ5HknTq9ecbAUfCaeRL5ZXqy2XVpUQ7RZK2ZeMe5bX?cluster=devnet). The two local batches measured 160,000 and 144,000 transfers. Their minimums were 167,077 and 167,059 CU. The [recorded transaction](benchmarks/first-vector-536145689.json) includes the batch summaries and the finalized devnet RPC response. Only the landed transaction counts on the board.
+
+Anyone can verify the two receipts without a wallet. Run these commands in `examples/quantum-readiness`.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun src/bench.ts verify 2hkuVcPCQjJMnivH5o33KPxS1N7DtSzj1WF6rfChXBgBjJ5HknTq9ecbAUfCaeRL5ZXqy2XVpUQ7RZK2ZeMe5bX
+bun src/bench.ts verify 2AWdikqo21yLzR3EKKtgoXH97jMTEsqAdqh8JQiENkTodjPkUDpegc5Jbxr2bzorTGdZy5Ux6WfvqvYSzhxp4uVP
+```
+
+The verifier checks the Ed25519 fee payer, Falcon-512 signature, instruction order, inner System transfer, and the 1,000,000 lamport increase at Qavvi’s assigned target. Solana’s RPC provides the transaction status, balance changes, program logs and CU. The checks cover Qavvi’s specific transfer and rely on the RPC for finality.
+
+### Run a benchmark
+
+These commands require Qavvi’s dedicated devnet signers. Use only test funds. The final two arguments set the maximum sample count and number of local workers. Each worker returns its measured results after seven minutes at most. The summary shows the actual number of completed simulations.
+
+* `bun src/bench.ts run 256 1` signs valid transfers locally, measures each in LiteSVM against the deployed programs and checks the best result with Solana’s devnet simulation API. It never broadcasts a payment.
+* `bun src/bench.ts first 256 1` also sends one transfer if the result beats the current leader and Qavvi’s score.
+* `bun src/bench.ts improve 256 1` also sends one transfer if the result beats Qavvi’s score. It can finish below first place.
+
+A send spends 0.001 devnet SOL at the challenge target and pays a network fee. The target has no recovery key. The [challenge rules](https://solana.com/quantum/readiness-challenges/challenge/2) allow repeat submissions at least 60 seconds apart. A confirmed send advances the Vector nonce. Discard the other candidates.
+
+The runner uses the existing Vector kit for signing. It refreshes the fee payer’s blockhash for the selected instructions and checks signatures during simulation. Before sending, it checks the compute count, the transfer, the expiry window and the exact signed bytes again. Once finalized, it verifies the receipt and submits only the public signature to the judge. Local minimums describe individual runs. They do not predict the cost of an arbitrary transfer.
+
+Run summaries and receipts stay in the ignored `.first-vector/` directory. If `pending.json` exists, look up its signature with `verify` and check the board before doing anything else. If the transaction finalized but the judge missed it, run `bun src/bench.ts resume`. This rechecks the payment and reports its existing signature if it improves the score. It cannot send another payment. Archive the pending record only after reconciling the result. The original challenge receipts stay in `evidence/`.
+
 ## Verify it yourself
 
 From the repository root, use Node.js 22 or 24. No wallet or private files are needed. After installation the tests run offline.
