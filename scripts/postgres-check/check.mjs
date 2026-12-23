@@ -433,6 +433,64 @@ async function expiry() {
   report.checks.push(stage);
 }
 
+async function batchChecks(orders) {
+  stage = "read-only merchant batch audit";
+  const { auditMerchantOrders } = await import("../../examples/solana/merchant/audit.mjs");
+  // No other workload is active. The runtime role can only append, so any
+  // committed write would change these counts. Keep row data inside the DB.
+  const counts = async () =>
+    (await pools[0].query(`SELECT
+      (SELECT count(*) FROM qavvi_orders.orders) AS orders,
+      (SELECT count(*) FROM qavvi_orders.consumed) AS reservations,
+      (SELECT count(*) FROM qavvi_orders.credits) AS credits`)).rows[0];
+  const before = await counts();
+  const fetch = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = async () => {
+    reads++;
+    throw Error("No RPC during batch audit.");
+  };
+  try {
+    const [sol, usdc] = orders;
+    assert.equal(sol.id, usdc.id);
+    assert.notEqual(sol.subject, usdc.subject);
+    const total = (unit) => ({
+      unit,
+      creditedOrders: 1,
+      creditedUnits: "1000000",
+      uncreditedOrders: 0,
+      uncreditedUnits: "0",
+      recordedFeesLamports: "5000",
+    });
+    assert.deepEqual(await auditMerchantOrders({ store: stores[0], orders }), {
+      orders: 2,
+      allCredited: true,
+      authorizesCredit: false,
+      totals: { SOL: total("lamports"), USDC: total("micro-USDC") },
+      issues: [],
+    });
+    // One invalid order must suppress totals for the entire batch, even
+    // when the other order was valid and the first report succeeded.
+    for (const [store, batch, row, reason] of [
+      [stores[1], [{ ...sol, subject: "missing-customer" }, usdc], 1, "missing"],
+      [stores[2], [sol, { ...usdc, amount: "1000001" }], 2, "terms_mismatch"],
+    ]) {
+      assert.deepEqual(await auditMerchantOrders({ store, orders: batch }), {
+        orders: 2,
+        allCredited: false,
+        authorizesCredit: false,
+        totals: null,
+        issues: [{ row, reason }],
+      });
+    }
+  } finally {
+    globalThis.fetch = fetch;
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(await counts(), before);
+  report.checks.push(stage);
+}
+
 async function run() {
   try {
     ({ openPostgresPaymentOrderStore: open } = await import(source("postgres-store.js")));
@@ -513,10 +571,12 @@ async function run() {
   await uncertainCommit();
   stage = "authenticated merchant recovery";
   const { merchantChecks } = await import("./merchant.mjs");
+  const recoveredOrders = [];
   report.merchant = await merchantChecks({
     stores,
     simulate,
     interceptWrite,
+    onRecovered: (order) => recoveredOrders.push(order),
     async reopen() {
       await stop();
       start();
@@ -524,6 +584,7 @@ async function run() {
     },
   });
   report.checks.push(stage);
+  await batchChecks(recoveredOrders);
 }
 
 try {

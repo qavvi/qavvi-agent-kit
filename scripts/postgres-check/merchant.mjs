@@ -44,7 +44,7 @@ async function read(response, status = 200) {
   return response.json();
 }
 
-export async function merchantChecks({ stores, simulate, interceptWrite, reopen }) {
+export async function merchantChecks({ stores, simulate, interceptWrite, reopen, onRecovered }) {
   const recovered = [];
   // These customers intentionally have the same public order number.
   for (const [i, asset] of ["SOL", "USDC"].entries()) {
@@ -150,6 +150,7 @@ export async function merchantChecks({ stores, simulate, interceptWrite, reopen 
     });
     assert.equal(reads, 3);
     assert.deepEqual(await read(await client(stores[2], order)("receipt")), receipt);
+    onRecovered(order);
     recovered.push(asset);
   }
   return { routes: 6, recovered };

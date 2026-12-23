@@ -10,6 +10,7 @@ import {
   readSync,
   realpathSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import {
@@ -27,8 +28,10 @@ import {
 const format = "qavvi.authority-replay.v1";
 const limits = { files: 128, bytes: 64 * 1024 * 1024, changesPerSlot: 8 };
 const help = `qavvi-replay-authorities LOCK --sha256 HEX --dir HISTORY [--devnet]
+  [--history-sha256 HEX] [--from-slot FIRST --through-slot LAST --max-slot-gap SLOTS]
 Compare saved public account snapshots against a separately pinned lock.
-Exit 0 all matched, 2 invalid inputs, 3 changed or incomplete authorities.
+Optionally require a previously recorded file set and bound sampling gaps.
+Exit 0 all matched, 2 invalid inputs, 3 authority or coverage mismatch.
 Offline only. This does not verify network consensus.`;
 
 class Failure extends Error {
@@ -54,6 +57,10 @@ function options() {
     options: {
       sha256: { type: "string" },
       dir: { type: "string" },
+      "history-sha256": { type: "string" },
+      "from-slot": { type: "string" },
+      "through-slot": { type: "string" },
+      "max-slot-gap": { type: "string" },
       devnet: { type: "boolean" },
     },
     strict: true,
@@ -69,7 +76,19 @@ function options() {
         Object.keys(values).length,
     "invalid-arguments",
   );
+  const historyPin = values["history-sha256"];
+  expect(historyPin === undefined || /^[0-9a-f]{64}$/.test(historyPin), "invalid-arguments");
+  let window;
+  const bounds = [values["from-slot"], values["through-slot"], values["max-slot-gap"]];
+  if (bounds.some(value => value !== undefined)) {
+    expect(bounds.every(value => /^[1-9][0-9]{0,15}$/.test(value) &&
+      Number.isSafeInteger(Number(value))), "invalid-arguments");
+    const [fromSlot, throughSlot, maxSlotGap] = bounds.map(Number);
+    expect(fromSlot < throughSlot, "invalid-arguments");
+    window = { fromSlot, throughSlot, maxSlotGap };
+  }
   return {
+    historyPin, window,
     path: resolve(positionals[0]),
     dir: resolve(values.dir),
     pins: {
@@ -257,13 +276,41 @@ function compare(text, lock, slots, pins) {
   };
 }
 
+// Hash the original file bytes in the same pass used for validation. Names and
+// enumeration order carry no authority. Repeated files still count separately.
+function historyDigest(lockPin, hashes) {
+  return createHash("sha256")
+    .update(["qavvi.authority-history.v1", lockPin, ...hashes.sort(), ""].join("\n"), "ascii")
+    .digest("hex");
+}
+
+function coverage(summary, window) {
+  const { fromSlot, throughSlot, maxSlotGap } = window;
+  const spansWindow = summary.firstSlot <= fromSlot && summary.lastSlot >= throughSlot;
+  const gaps = [];
+  let largestGap = 0;
+  for (let i = 1; i < summary.results.length; i++) {
+    const before = summary.results[i - 1].slot;
+    const after = summary.results[i].slot;
+    // A crossing interval counts in full, even when its endpoints lie
+    // outside the requested window. Checking just the overlap hides gaps.
+    if (after <= fromSlot || before >= throughSlot) continue;
+    const gap = after - before;
+    largestGap = Math.max(largestGap, gap);
+    if (gap > maxSlotGap) gaps.push({ before, after, gap });
+  }
+  return { ...window, spansWindow, largestGap, gaps, matched: spansWindow && !gaps.length };
+}
+
 function replay() {
-  const { path, dir, pins } = runStep("invalid-arguments", options);
+  const { path, dir, pins, historyPin, window } = runStep("invalid-arguments", options);
   const inputs = new Map();
   const text = runStep("invalid-lock", () =>
     read(path, maxAuthorityLockBytes, inputs),
   );
   const lock = runStep("invalid-lock", () => parseAuthorityLock(text, pins));
+  expect(!window || window.fromSlot >= lock.slot, "before-baseline");
+  const hashes = [];
   const files = runStep("invalid-directory", () => list(dir, inputs));
   const slots = new Map();
   let duplicateRecords = 0;
@@ -273,6 +320,7 @@ function replay() {
       "invalid-record",
       () => {
         const source = read(file, maxAuthoritySnapshotBytes, inputs);
+        hashes.push(createHash("sha256").update(source, "utf8").digest("hex"));
         duplicateRecords += collect(source, lock, slots, details);
       },
       details,
@@ -284,7 +332,16 @@ function replay() {
   runStep("input-changed", () => {
     for (const [file, info] of inputs) unchanged(info, stat(file));
   });
-  return { files: files.length, duplicateRecords, ...summary };
+  const historySha256 = historyDigest(pins.sha256, hashes);
+  expect(!historyPin || historyPin === historySha256, "history-digest-mismatch");
+  const check = window ? coverage(summary, window) : null;
+  return {
+    files: files.length, duplicateRecords, ...summary,
+    historySha256, historyPinned: historyPin !== undefined,
+    authoritiesMatched: summary.matched,
+    coverage: check,
+    matched: summary.matched && (check === null || check.matched),
+  };
 }
 
 if (process.argv.length === 3 && process.argv[2] === "--help") {

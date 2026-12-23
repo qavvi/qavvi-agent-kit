@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   truncateSync,
@@ -252,4 +254,79 @@ test("empty, oversized and excessive sets fail before any history is accepted", 
   assert.equal(run(2).issue, "too-many-files");
   truncateSync(path("baseline.json"), 128 * 1024 + 1);
   assert.equal(run(2).issue, "invalid-size");
+});
+
+test("pin the complete set of observed bytes independent of names and enumeration order", (t) => {
+  const { path, save, run, sha256 } = history(t);
+  const first = save("first.json", qavvi);
+  const second = save("later.json", later(qavvi, 51));
+  const digest = (value) => createHash("sha256").update(value).digest("hex");
+  const hashes = [first, second].map(file => digest(readFileSync(file))).sort();
+  const pin = digest("qavvi.authority-history.v1\n" + sha256 + "\n" + hashes.join("\n") + "\n");
+  const pinned = { extra: ["--history-sha256", pin] };
+  assert.equal(run().historySha256, pin);
+  assert.equal(run().historyPinned, false);
+  renameSync(first, path("records/z.json"));
+  assert.equal(run(0, pinned).historyPinned, true);
+  const duplicate = save("extra.json", qavvi);
+  assert.equal(run(2, pinned).issue, "history-digest-mismatch");
+  rmSync(duplicate);
+  rmSync(second);
+  assert.equal(run().authoritiesMatched, true);
+  assert.equal(run(2, pinned).issue, "history-digest-mismatch");
+  save("later.json", JSON.stringify(later(qavvi, 51)) + "\n");
+  assert.equal(run(2, pinned).issue, "history-digest-mismatch");
+});
+
+const limits = (a, b, gap) => [
+  "--from-slot", String(qavvi.slot + a), "--through-slot", String(qavvi.slot + b),
+  "--max-slot-gap", String(gap),
+];
+
+test("separate missing observations from changed authorities and check both ends of the window", (t) => {
+  const { save, run } = history(t);
+  for (const i of [5, 10, 15, 25, 30]) save(i + ".json", later(qavvi, i));
+  const intact = run(0, { extra: limits(5, 15, 5) });
+  assert.equal(intact.coverage.matched, true);
+  assert.equal(intact.coverage.largestGap, 5);
+  const broken = run(3, { extra: [...limits(6, 29, 5), "--history-sha256", intact.historySha256] });
+  assert.equal(broken.authoritiesMatched, true);
+  assert.equal(broken.matched, false);
+  assert.equal(broken.coverage.spansWindow, true);
+  assert.deepEqual(broken.coverage.gaps, [
+    { before: qavvi.slot + 15, after: qavvi.slot + 25, gap: 10 },
+  ]);
+  for (const [a, b] of [[0, 15], [25, 31], [40, 45]]) {
+    const result = run(3, { extra: limits(a, b, 10) });
+    assert.equal(result.coverage.spansWindow, false);
+    assert.equal(result.coverage.matched, false);
+  }
+  assert.equal(run(3, { extra: limits(19, 21, 5) }).coverage.largestGap, 10);
+  assert.equal(run(0, { extra: limits(15, 25, 10) }).coverage.matched, true);
+});
+
+test("an intact and densely sampled history cannot override a changed account", (t) => {
+  const { save, run } = history(t);
+  save("one.json", qavvi);
+  save("two.json", later(modified(qavvi, bytes => {
+    bytes[0] = 1;
+    bytes.fill(9, 4, 36);
+  }), 1));
+  const pin = run(3).historySha256;
+  const result = run(3, { extra: ["--history-sha256", pin, ...limits(0, 1, 1)] });
+  assert.equal(result.coverage.matched, true);
+  assert.equal(result.authoritiesMatched, false);
+  assert.equal(result.changedSlots, 1);
+});
+
+test("coverage needs an explicit interval and positive decimal safe integers", (t) => {
+  const { save, run } = history(t);
+  save("one.json", qavvi);
+  for (const extra of [
+    ["--history-sha256", "a".repeat(63)], ["--from-slot", String(qavvi.slot)],
+    ["--max-slot-gap", "50"], limits(1, 1, 1), limits(3, 1, 1), limits(0, 1, 0),
+    limits(0, 1, "01"), limits(0, 1, "5e2"), limits(0, 1, 2 ** 53),
+    [...limits(0, 2, 1), "--max-slot-gap", "10"],
+  ]) assert.equal(run(2, { extra }).issue, "invalid-arguments");
+  assert.equal(run(2, { extra: limits(-1, 2, 1) }).issue, "before-baseline");
 });

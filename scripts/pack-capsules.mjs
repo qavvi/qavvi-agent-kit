@@ -356,6 +356,7 @@ try {
     "src/capsules/quote.js",
     "src/capsules/quote.d.ts",
     "src/capsules/settlement.js",
+    "src/capsules/settlement-record.js",
     "src/capsules/settlement.d.ts",
     "src/capsules/devnet-rpc.js",
     "src/capsules/devnet-run.js",

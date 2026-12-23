@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.31.0-rc.6 (source preview)
+
+- [Collect one finalized authority observation](examples/solana/authority-watch/collect.md) into a private directory. The collector writes a complete batch, preserves drift for investigation and rejects a repeated slot.
+- [Replay a requested slot interval](scripts/authority-replay/README.md#detect-missing-observations) and see which observations are missing. A separate history fingerprint detects changes to an approved archive.
+- Run [the PostgreSQL check](scripts/postgres-check) to compare credit totals for SOL and USDC after a restart. It also checks that a missing account or mismatched order suppresses totals.
+
+## 0.31.0-rc.5 (source preview)
+
+- Compare [the same pinned authorities](examples/solana/authority-watch/corroborate.md) with fresh observations from two mainnet RPC endpoints. A changed account or a missing or stale read prevents a match.
+- Check [a second provider’s transaction record](examples/solana/merchant/corroborate.md) against the SDK’s verified SOL or USDC payment. Both paths use the same signed-byte and balance checks. Agreement alone cannot prove consensus or authorize credit.
+- [Audit merchant orders](examples/solana/merchant/audit.md) with exact integer totals by asset. Withhold the totals on conflicting orders or reused transaction IDs.
+- These examples run from the Agent Kit checkout. The standalone package retains its existing verification API and fixed mainnet reader.
+
 ## 0.31.0-rc.4 (source preview)
 
 - [Check an encrypted USDC payment archive](docs/usdc-recovery.md#from-the-terminal) from the terminal. Opt in to hardware and settlement verification with independent order terms.

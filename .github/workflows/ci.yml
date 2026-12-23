@@ -80,7 +80,15 @@ jobs:
           node_modules/.bin/qavvi-vector-settlement "$vector/06-swap.json" --state "$vector/06-swap-prior.json" --policy "$vector/06-swap-policy.json" --output-decimals 6 --max-fee 5000 --max-payer-debit 1513950 --record "$settlement"
           mkdir history
           cp "$accounts/qavvi.json" history/mint.json
-          node_modules/.bin/qavvi-replay-authorities mint.lock.json --sha256 "$pin" --dir history
+          replay=node_modules/.bin/qavvi-replay-authorities
+          "$replay" mint.lock.json --sha256 "$pin" --dir history > first.json
+          history_pin=$(node -p "require('./first.json').historySha256")
+          "$replay" mint.lock.json --sha256 "$pin" --dir history --history-sha256 "$history_pin"
+          cp history/mint.json history/duplicate.json
+          code=0
+          "$replay" mint.lock.json --sha256 "$pin" --dir history --history-sha256 "$history_pin" > changed.json || code=$?
+          test "$code" -eq 2
+          node -e 'require("node:assert/strict").equal(require("./changed.json").issue,"history-digest-mismatch")'
           node --input-type=module -e 'import {createTdxVerifier} from "@qavvi/capsules/tdx/verify"'
           node -e 'require("node:assert").ok(!Object.keys(require("./package-lock.json").packages).some(p => p.endsWith("/elliptic")))'
           npm install --ignore-scripts --no-audit --no-fund litesvm@1.6.4 @solana/kit@8.7.0
