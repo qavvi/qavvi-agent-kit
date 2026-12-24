@@ -123,7 +123,7 @@ function inspectRecord(record, tx, encoded, condition) {
       "Unexpected account keys.",
     );
   }
-  return { slot: Number(slot), meta };
+  return { slot: Number(slot), meta, blockTime: result.blockTime ?? null };
 }
 
 function checkLamports(meta, keys, sale, limit) {
@@ -152,7 +152,17 @@ function checkLamports(meta, keys, sale, limit) {
       "Balances disagree with the guarded SOL payment or buyer fee.",
     );
   });
-  return { feeLamports: String(fee), buyerDebitLamports: String(debit) };
+  // These three read-only accounts must also match any pinned bank capture.
+  const lamports = new Map(
+    [sale.guard, sale.mint, sale.vault].map((key) => [
+      key,
+      before[keys.indexOf(key)],
+    ]),
+  );
+  return {
+    lamports,
+    payment: { feeLamports: String(fee), buyerDebitLamports: String(debit) },
+  };
 }
 
 function checkTokens(meta, keys, sale) {
@@ -200,10 +210,10 @@ function checkTokens(meta, keys, sale) {
     }
     // All three accounts hold a single mint with a u64 supply.
     check(total <= 0xffff_ffff_ffff_ffffn, tokenError);
-    return balances;
+    return { balances, total };
   }
-  const before = read(meta.preTokenBalances);
-  const after = read(meta.postTokenBalances);
+  const { balances: before, total } = read(meta.preTokenBalances);
+  const { balances: after } = read(meta.postTokenBalances);
   const delta = (key) => after.get(key) - before.get(key);
   const delivery = BigInt(sale.amount);
   check(
@@ -214,10 +224,16 @@ function checkTokens(meta, keys, sale) {
     delta(vault) === 0n && before.get(vault) >= BigInt(sale.minLocked),
     "Reported vault balance changed or fell below the buyer floor.",
   );
-  return String(before.get(vault));
+  return { vaultBalance: String(before.get(vault)), tokenTotal: total };
 }
 
 export function verifyGuardedSaleSettlement(input) {
+  return reconcileGuardedSale(input).report;
+}
+
+// Internal to the SDK. Reuse the validated values rather than reading
+// untrusted record fields a second time for the bank snapshot comparison.
+export function reconcileGuardedSale(input) {
   const typed = Object.hasOwn(input, "publicKeys");
   const { policy, condition, terms, wire, record, maxFeeLamports, publicKeys } =
     fields(input, [
@@ -264,10 +280,15 @@ export function verifyGuardedSaleSettlement(input) {
     minLocked: condition.minLocked,
   };
   const encoded = btoa(String.fromCharCode(...bytes));
-  const { slot, meta } = inspectRecord(record, tx, encoded, condition);
-  const payment = checkLamports(meta, keys, sale, limit);
-  const vaultBalance = checkTokens(meta, keys, sale);
-  return Object.freeze({
+  const { slot, meta, blockTime } = inspectRecord(
+    record,
+    tx,
+    encoded,
+    condition,
+  );
+  const { payment, lamports } = checkLamports(meta, keys, sale, limit);
+  const { vaultBalance, tokenTotal } = checkTokens(meta, keys, sale);
+  const report = Object.freeze({
     evidence: "reported-balances",
     signaturesChecked: true,
     balancesMatched: true,
@@ -281,4 +302,5 @@ export function verifyGuardedSaleSettlement(input) {
     ...payment,
     vaultBalance,
   });
+  return { report, blockTime, lamports, tokenTotal };
 }

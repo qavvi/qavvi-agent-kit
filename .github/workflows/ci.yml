@@ -71,6 +71,10 @@ jobs:
           node_modules/.bin/qavvi-launch-guard --demo
           pin='2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083'
           node_modules/.bin/qavvi-launch-guard verify "$guard/$pin.order.json" "$guard/$pin.result.json" "$pin"
+          capture='454574b4e0ac310e9a8b31e2652526e756e3cd52b2af3c8b0ec73d053bb3b432'
+          program='df4b17fec084fa2e8d21bb49bcd753bbdb2ab00bdcc7805e452f57c53a8b3b5b'
+          node_modules/.bin/qavvi-launch-guard verify-snapshot "$guard/$pin.order.json" "$guard/$pin.result.json" "$pin" \
+            "$guard/$pin.snapshot.json" "$capture" "$program"
           node_modules/.bin/qavvi-vote-registration --demo
           node_modules/.bin/qavvi-vote-peer --demo
           node_modules/.bin/qavvi-check-usdc --help

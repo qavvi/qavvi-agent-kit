@@ -1,6 +1,7 @@
 // Reconcile actual compiled-program test output against independent orders.
 // Operates on synthetic records only. Never contacts an RPC or a wallet.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { rehearseLaunchGuard } from "../cli/launch-guard.mjs";
@@ -8,6 +9,7 @@ import { createPurchaseReader } from "../cli/guarded-report.mjs";
 import {
   prepareGuardedOrder,
   verifyGuardedOrderReport,
+  verifyGuardedOrderSnapshot,
 } from "../src/launch-guard-sdk.mjs";
 
 const [directory, exportPath] = process.argv.slice(2);
@@ -16,6 +18,10 @@ if (!directory || process.argv.length > 4)
     "Expected VM evidence directory and optional fresh output directory.",
   );
 if (exportPath) mkdirSync(exportPath, { mode: 0o700 });
+const hash = (data) => createHash("sha256").update(data).digest("hex");
+const programSha256 = hash(
+  readFileSync(join(process.env.SBF_OUT_DIR, "qavvi_launch_guard.so")),
+);
 for (const token of ["spl", "token2022"]) {
   const {
     policy,
@@ -42,10 +48,29 @@ for (const token of ["spl", "token2022"]) {
       fixture.result.transaction[0],
       Buffer.from(wire).toString("base64"),
     );
-    return fixture.result;
+    assert.equal(fixture.snapshot.programSha256, programSha256);
+    return fixture;
   };
-  const record = read("success");
-  const rollback = read("failure");
+  const { result: record, snapshot } = read("success");
+  const { result: rollback, snapshot: shortfall } = read("failure");
+  // Here the local test runner is the observer. Compare both bank captures
+  // to the very same successful balance report and signed packet.
+  const compare = (capture) => {
+    const snapshotJson = JSON.stringify(capture);
+    return verifyGuardedOrderSnapshot({
+      ...order,
+      record,
+      snapshotJson,
+      snapshotSha256: hash(snapshotJson),
+      programSha256,
+    });
+  };
+  const inspected = compare(snapshot);
+  assert.equal(inspected.locked, "50000000");
+  assert.equal(inspected.horizonEnd, 1800003600);
+  assert.equal(inspected.pendingAmount, "0");
+  assert.equal(inspected.programExecutionVerified, false);
+  assert.throws(() => compare(shortfall), /Too few tokens locked/);
   const verified = verifyGuardedOrderReport({ ...order, record });
   assert.equal(verified.feeLamports, "0");
   assert.equal(verified.buyerDebitLamports, "20000000");
@@ -79,6 +104,7 @@ for (const token of ["spl", "token2022"]) {
     });
   write("order", order.orderJson);
   write("result", JSON.stringify(record, null, 2) + "\n");
+  write("snapshot", JSON.stringify(snapshot));
   const report = createPurchaseReader(inbox)({ orderSha256 });
   assert.equal(report.reportedBalancesMatch, true);
   assert.equal(report.feeFreeRehearsal, true);
@@ -97,7 +123,9 @@ for (const token of ["spl", "token2022"]) {
   console.log(
     "Launch Guard",
     token,
-    "matched simulated payment and delivery. Rejected rollback and altered success flag.",
+    "matched simulated payment, delivery and pinned lock. Rejected shortfall, rollback and altered success flag.",
     orderSha256,
+    "snapshot SHA-256",
+    inspected.snapshotSha256,
   );
 }

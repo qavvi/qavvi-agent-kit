@@ -4,7 +4,10 @@ import { createHash } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { lstatSync } from "node:fs";
 import { readPacket } from "./vote-input.mjs";
-import { verifyGuardedOrderReport } from "../src/guarded-order.mjs";
+import {
+  verifyGuardedOrderReport,
+  verifyGuardedOrderSnapshot,
+} from "../src/guarded-order.mjs";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const pinPattern = /^[0-9a-f]{64}$/;
@@ -12,13 +15,20 @@ function requireMatch(value) {
   if (!value) throw new Error("Guarded purchase evidence mismatch.");
 }
 
+function checkPin(pin) {
+  requireMatch(typeof pin === "string" && pinPattern.test(pin));
+}
+
+function decode(bytes) {
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    bytes,
+  );
+}
+
 // Preserve whitespace in strings (including RPC logs). Reject ambiguous
 // duplicate fields, escaped alternative spellings and lossy JSON numbers.
 function parse(bytes) {
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(bytes);
+  const text = decode(bytes);
   const data = JSON.parse(text);
   const compact = text.replace(/"(?:[^"\\]|\\.)*"|[ \t\n\r]+/g, (token) =>
     token.startsWith('"') ? token : "",
@@ -27,22 +37,21 @@ function parse(bytes) {
   return data;
 }
 
-export function verifyPurchaseFiles(orderFile, resultFile, orderSha256) {
-  requireMatch(typeof orderSha256 === "string" && pinPattern.test(orderSha256));
-  const orderJson = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(readPacket(orderFile, 16384));
+function readPurchase(orderFile, resultFile, orderSha256) {
+  checkPin(orderSha256);
+  const orderJson = decode(readPacket(orderFile, 16384));
   const resultBytes = readPacket(resultFile, 131072);
-  const verified = verifyGuardedOrderReport({
-    orderJson,
-    orderSha256,
-    record: parse(resultBytes),
-  });
-  // Nothing from free-form fields in a report should enter an agent's context.
-  return Object.freeze({
-    orderSha256,
+  return {
+    input: { orderJson, orderSha256, record: parse(resultBytes) },
     resultSha256: digest(resultBytes),
+  };
+}
+
+function summary(verified, orderSha256, resultSha256) {
+  // Nothing from free-form fields in a report should enter an agent's context.
+  return {
+    orderSha256,
+    resultSha256,
     version: verified.version,
     scope: verified.evidence,
     feeFreeRehearsal: verified.feeLamports === "0",
@@ -59,7 +68,59 @@ export function verifyPurchaseFiles(orderFile, resultFile, orderSha256) {
     decimals: verified.decimals,
     vaultBalance: verified.vaultBalance,
     minLocked: verified.minLocked,
-  });
+  };
+}
+
+export function verifyPurchaseFiles(orderFile, resultFile, orderSha256) {
+  const { input, resultSha256 } = readPurchase(
+    orderFile,
+    resultFile,
+    orderSha256,
+  );
+  const verified = verifyGuardedOrderReport(input);
+  return Object.freeze(summary(verified, orderSha256, resultSha256));
+}
+
+// The caller supplies all three pins independently. Never infer a pin from
+// the report or snapshot, or fall back to a balance-only check on failure.
+export function verifyPurchaseSnapshotFiles(
+  orderFile,
+  resultFile,
+  orderSha256,
+  snapshotFile,
+  snapshotSha256,
+  programSha256,
+) {
+  try {
+    checkPin(snapshotSha256);
+    checkPin(programSha256);
+    const { input, resultSha256 } = readPurchase(
+      orderFile,
+      resultFile,
+      orderSha256,
+    );
+    const verified = verifyGuardedOrderSnapshot({
+      ...input,
+      snapshotJson: decode(readPacket(snapshotFile, 65536)),
+      snapshotSha256,
+      programSha256,
+    });
+    return Object.freeze({
+      ...summary(verified, orderSha256, resultSha256),
+      snapshotMatched: verified.snapshotMatched,
+      snapshotSha256: verified.snapshotSha256,
+      programSha256: verified.programSha256,
+      programExecutionVerified: verified.programExecutionVerified,
+      locked: verified.locked,
+      pendingAmount: verified.pendingAmount,
+      horizonEnd: verified.horizonEnd,
+      now: verified.now,
+      nonce: verified.nonce,
+      executeAfter: verified.executeAfter,
+    });
+  } catch {
+    throw new Error("Could not verify the local guarded purchase snapshot.");
+  }
 }
 
 export function createPurchaseReader(directory) {
@@ -71,9 +132,7 @@ export function createPurchaseReader(directory) {
     throw new Error("Expected an absolute local Launch Guard directory.");
   return ({ orderSha256 }) => {
     try {
-      requireMatch(
-        typeof orderSha256 === "string" && pinPattern.test(orderSha256),
-      );
+      checkPin(orderSha256);
       return verifyPurchaseFiles(
         join(directory, orderSha256 + ".order.json"),
         join(directory, orderSha256 + ".result.json"),

@@ -14,3 +14,36 @@ export function prepareGuardedOrder(
 export function verifyGuardedOrderReport(
   input: GuardedOrder & { readonly record: unknown },
 ): GuardedSaleSettlement;
+
+export interface GuardedSnapshotInput extends GuardedOrder {
+  /** Untrusted balance report for the signed purchase. */
+  readonly record: unknown;
+  /** Compact qavvi.launch-guard.snapshot.v1 JSON with no trailing newline. */
+  readonly snapshotJson: string;
+  /** SHA-256 of the exact capture, pinned by the bank observer. */
+  readonly snapshotSha256: string;
+  /** SHA-256 of the independently selected Launch Guard ELF. */
+  readonly programSha256: string;
+}
+
+export interface GuardedSnapshotReport extends GuardedSaleSettlement {
+  readonly snapshotMatched: true;
+  /** The pinned build matches the capture's label. Execution is unproven. */
+  readonly programExecutionVerified: false;
+  readonly snapshotSha256: string;
+  readonly programSha256: string;
+  /** Bank timestamp and buyer horizon in Unix seconds. */
+  readonly now: number;
+  readonly horizonEnd: number;
+  readonly nonce: string;
+  readonly pendingAmount: string;
+  readonly executeAfter: number;
+  /** Raw units after deducting any release due within the buyer horizon. */
+  readonly locked: string;
+}
+
+/** Check an independently pinned pre-sale capture against the order and
+ * reported balances. No network access, bank authentication or payment decision. */
+export function verifyGuardedOrderSnapshot(
+  input: GuardedSnapshotInput,
+): GuardedSnapshotReport;

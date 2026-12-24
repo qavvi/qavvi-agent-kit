@@ -23,7 +23,7 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 
 ## Protocol research in this repository
 
-- [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) to check what the buyer paid, what the seller delivered and what stayed in the vault.
+- [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) and [check the lock at the sale slot](docs/launch-guard.md#check-the-lock-at-the-sale-slot) against a separately pinned snapshot of the guard, mint and vault.
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
 
 These are source previews with local tests. They do not change the deployed Launchpad, the published 0.32.0 package or mainnet payment finality.

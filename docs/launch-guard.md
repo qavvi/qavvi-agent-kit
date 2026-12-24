@@ -30,7 +30,41 @@ The buyer paid 20,000,000 simulated lamports and received 1,000,000 raw token un
 
 The two signatures cover the transaction. They do **not** authenticate the balance report. A matching report can be fabricated. The checker leaves `executionVerified`, `finalityVerified` and `custodyVerified` false. Never use this result alone to credit a payment, unlock funds or retry a trade.
 
-The full VM suite compares both token programs with the signed orders. It also rejects each failed trade, including a copy with a false success flag. To save a fresh SPL example for the CLI or your agent, run `npm run test:launch-guard -- "$PWD/guard-replay"` with a directory that does not already exist.
+The full VM suite compares both token programs with the signed orders. It also rejects each failed trade, including a copy with a false success flag. To save a fresh SPL order, result and snapshot, run `npm run test:launch-guard -- "$PWD/guard-replay"` with a directory that does not already exist. The test runner prints the local program and snapshot digests. A different build may produce different digests.
+
+## Check the lock at the sale slot
+
+A vault can hold 50 tokens while a withdrawal of five is due in the next hour. A balance report alone cannot tell a buyer how many tokens the lock protects through that hour. The optional snapshot check reads pending withdrawals, recomputes the amount locked through the buyer's deadline and rejects a changed approval nonce.
+
+Try the recorded SPL purchase from the repository root. These three example pins refer only to this synthetic VM run.
+
+```sh
+id=2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083
+capture=454574b4e0ac310e9a8b31e2652526e756e3cd52b2af3c8b0ec73d053bb3b432
+program=df4b17fec084fa2e8d21bb49bcd753bbdb2ab00bdcc7805e452f57c53a8b3b5b
+base=examples/solana/launch-guard/$id
+node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json" "$id" \
+  "$base.snapshot.json" "$capture" "$program"
+```
+
+At simulated slot 1000, the capture shows no pending withdrawal and 50,000,000 raw units locked through Unix time 1800003600. The [VM test](../programs/vault-tests/tests/typed_guard.rs) hashes the exact program bytes it loads and checks that the guard, mint and vault remain unchanged. Using the same signed order and success report with the failed run's snapshot falls one raw unit short and is rejected for both SPL and Token-2022.
+
+```js
+import { verifyGuardedOrderSnapshot } from "@qavvi/capsules/launch-guard";
+
+const checked = verifyGuardedOrderSnapshot({
+  orderJson, orderSha256, record, snapshotJson, snapshotSha256, programSha256,
+});
+console.log(checked.slot, checked.locked, checked.horizonEnd);
+```
+
+Keep the order digest at approval time. Select the allowed program digest from an independent build record. Obtain the snapshot digest from a trusted observer of the bank immediately before this purchase. Computing all three pins from files supplied by the same reporter would let that reporter choose the evidence.
+
+- Use compact UTF-8 JSON without a trailing newline for `snapshotJson`, at most 65,536 bytes. Its fields are `format` (`qavvi.launch-guard.snapshot.v1`), `wireSha256`, `program`, `programSha256`, `slot`, `now`, `guard`, `mint` and `vault`. Use lowercase hexadecimal SHA-256 digests, the signed packet's exact bytes, a numeric slot and a bank timestamp in Unix seconds.
+- Each account carries `address`, `owner`, `executable`, `lamports` as a decimal string and `data` as canonical base64. The checker validates the account addresses and owners, program ID, policy, mint precision, token supply, vault balance and lamports. It requires the report's exact slot and a matching `blockTime` when supplied and non-null.
+- The command exits with 1 on mismatch. It never falls back to the balance check. The existing `verify` command and MCP tool continue to check reported balances only.
+
+**Trust boundary.** `snapshotMatched` means these inputs agree. A file digest cannot authenticate a bank or prove the selected program ran. The checker leaves `programExecutionVerified`, `executionVerified`, `finalityVerified` and `custodyVerified` false. The result cannot authorize payment credit or release.
 
 ## Save an order before collecting a report
 

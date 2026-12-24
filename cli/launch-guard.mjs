@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Offline packet rehearsal with deterministic public keys. No network calls.
 import { realpathSync } from "node:fs";
-import { verifyPurchaseFiles } from "./guarded-report.mjs";
+import {
+  verifyPurchaseFiles,
+  verifyPurchaseSnapshotFiles,
+} from "./guarded-report.mjs";
 import { pathToFileURL } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
@@ -234,7 +237,17 @@ if (
   process.argv[1] !== "-" &&
   import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
 ) {
-  if (process.argv.length === 6 && process.argv[2] === "verify") {
+  if (process.argv.length === 9 && process.argv[2] === "verify-snapshot") {
+    try {
+      const report = verifyPurchaseSnapshotFiles(...process.argv.slice(3));
+      console.log(JSON.stringify(report, null, 2));
+    } catch {
+      console.error(
+        "Could not verify the guarded purchase snapshot. Check the order, report, snapshot and independent pins.",
+      );
+      process.exitCode = 1;
+    }
+  } else if (process.argv.length === 6 && process.argv[2] === "verify") {
     try {
       const report = verifyPurchaseFiles(...process.argv.slice(3));
       console.log(JSON.stringify(report, null, 2));
@@ -246,7 +259,7 @@ if (
     }
   } else if (process.argv.length !== 3 || process.argv[2] !== "--demo") {
     console.error(
-      "Usage: qavvi-launch-guard --demo | verify order.json result.json order-sha256",
+      "Usage: qavvi-launch-guard --demo | verify order.json result.json order-sha256 | verify-snapshot order.json result.json order-sha256 snapshot.json snapshot-sha256 program-sha256",
     );
     process.exitCode = 1;
   } else {

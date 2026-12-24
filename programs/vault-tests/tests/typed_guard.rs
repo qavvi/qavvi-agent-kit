@@ -4,7 +4,8 @@
 //! instructions in an isolated VM. No validator accepts a v2 packet here.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use mollusk_svm::{
-    program::{create_program_account_loader_v3, keyed_account_for_system_program},
+    file::load_program_elf,
+    program::{create_program_account_loader_v3, keyed_account_for_system_program, loader_keys},
     result::types::{TransactionProgramResult, TransactionResult},
     Mollusk,
 };
@@ -18,7 +19,7 @@ use solana_program_error::ProgramError;
 use solana_program_pack::Pack;
 use solana_sha256_hasher::hash;
 use spl_token_interface::state::{Account as TokenAccount, AccountState, Mint};
-use std::{env, fs, path::PathBuf, process::Command};
+use std::{env, fmt::Write, fs, path::PathBuf, process::Command};
 
 const PROGRAM: Address = Address::from_str_const("HVA8woqtGdvaDBy6ULphjnRfoWYCuLoKzQVdpKtjatBA");
 const ASSOCIATED: Address = Address::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
@@ -336,14 +337,17 @@ fn funded(svm: &mut Mollusk, program: Address, public: &[u8]) -> Vec<(Address, A
 
 // The bank includes the setup creator and uses a different order than the
 // signed packet. Read every balance by address, including program accounts.
+fn account(bank: &[(Address, Account)], key: Address) -> &Account {
+    &bank.iter().find(|(k, _)| *k == key).unwrap().1
+}
+
 fn balances(wire: &[u8], bank: &[(Address, Account)]) -> (Vec<u64>, Vec<Value>) {
-    let account = |key| &bank.iter().find(|(k, _)| *k == key).unwrap().1;
-    let mint = account(MINT);
+    let mint = account(bank, MINT);
     let decimals = Mint::unpack(&mint.data).unwrap().decimals;
     let mut lamports = vec![];
     let mut tokens = vec![];
     for (index, key) in sale_keys(wire).enumerate() {
-        let a = account(key);
+        let a = account(bank, key);
         lamports.push(a.lamports);
         if a.owner == mint.owner && key != MINT {
             // Token-2022 appends extensions after the SPL base state.
@@ -362,12 +366,21 @@ fn balances(wire: &[u8], bank: &[(Address, Account)]) -> (Vec<u64>, Vec<Value>) 
     (lamports, tokens)
 }
 
+fn sha256_hex(data: &[u8]) -> String {
+    let mut hex = String::with_capacity(64);
+    for byte in hash(data).to_bytes() {
+        write!(hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
+
 // Optional local replay of the verified bytes and the VM's instruction
 // results. Mollusk neither processes the v2 envelope nor charges a fee.
 fn export_evidence(
     wire: &[u8],
     program: Address,
-    slot: u64,
+    svm: &Mollusk,
+    program_sha256: &str,
     before: &[(Address, Account)],
     result: &TransactionResult,
 ) {
@@ -377,12 +390,35 @@ fn export_evidence(
     let (pre, pre_tokens) = balances(wire, before);
     let (post, post_tokens) = balances(wire, &result.resulting_accounts);
     assert_eq!(pre.iter().sum::<u64>(), post.iter().sum::<u64>());
+    let clock = &svm.sysvars.clock;
+    let guard = guard_policy().0;
+    let snapshot_account = |address| {
+        let a = account(before, address);
+        json!({
+            "address": address.to_string(),
+            "owner": a.owner.to_string(),
+            "executable": a.executable,
+            "data": STANDARD.encode(&a.data),
+            "lamports": a.lamports.to_string()
+        })
+    };
     let evidence = json!({
         "synthetic": true,
         "source": "mollusk",
+        "snapshot": {
+            "format": "qavvi.launch-guard.snapshot.v1",
+            "wireSha256": sha256_hex(wire),
+            "program": PROGRAM.to_string(),
+            "programSha256": program_sha256,
+            "slot": clock.slot,
+            "now": clock.unix_timestamp,
+            "guard": snapshot_account(guard),
+            "mint": snapshot_account(MINT),
+            "vault": snapshot_account(ata(guard, program))
+        },
         "result": {
             "version": wire[0] & 0x7f,
-            "slot": slot,
+            "slot": clock.slot,
             "transaction": [STANDARD.encode(wire), "base64"],
             "meta": {
                 "err": result.raw_result.as_ref().err(),
@@ -413,10 +449,14 @@ fn export_evidence(
 #[test]
 #[ignore = "requires compiled Launch Guard ELF and Node SDK dependencies"]
 fn decoded_typed_purchase_instructions_settle_or_revert_in_vm() {
+    // Hash the same bytes passed to Mollusk, without reopening the ELF.
+    let elf = load_program_elf("qavvi_launch_guard");
+    let program_sha256 = sha256_hex(&elf);
     for (extended, program) in [(false, token::ID), (true, token2022::ID)] {
         let (wire, public) = packet(extended);
         let ixs = decode_sale(&wire, program);
-        let mut svm = Mollusk::new(&PROGRAM, "qavvi_launch_guard");
+        let mut svm = Mollusk::default();
+        svm.add_program_with_loader_and_elf(&PROGRAM, &loader_keys::LOADER_V3, &elf);
         svm.warp_to_slot(1000);
         svm.sysvars.clock.unix_timestamp = 1_800_000_000;
         let bank = funded(&mut svm, program, &public);
@@ -455,9 +495,11 @@ fn decoded_typed_purchase_instructions_settle_or_revert_in_vm() {
         assert_eq!(amount(BUYER), 1_000_000);
         assert_eq!(amount(SELLER), 49_000_000);
         assert_eq!(amount(guard), 50_000_000);
-        assert_eq!(after[index(guard)], bank[index(guard)]);
-        export_evidence(&wire, program, svm.sysvars.clock.slot, &low, &fail);
-        export_evidence(&wire, program, svm.sysvars.clock.slot, &bank, &result);
+        for key in [guard, MINT, ata(guard, program)] {
+            assert_eq!(account(after, key), account(&bank, key));
+        }
+        export_evidence(&wire, program, &svm, &program_sha256, &low, &fail);
+        export_evidence(&wire, program, &svm, &program_sha256, &bank, &result);
         println!(
             "Decoded purchase instructions only, synthetic signer privileges, {program}, {} CU",
             result.compute_units_consumed

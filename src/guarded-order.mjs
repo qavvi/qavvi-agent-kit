@@ -3,11 +3,15 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { amount, fields } from "./capsules/wire.js";
 import { binary } from "./capsules/finality-core.js";
 import { verifyGuardedSale, verifyGuardedSaleV2 } from "./guarded-sale.mjs";
-import { verifyGuardedSaleSettlement } from "./guarded-settlement.mjs";
+import {
+  reconcileGuardedSale,
+  verifyGuardedSaleSettlement,
+} from "./guarded-settlement.mjs";
+import { inspectLaunchGuard, launchGuardProgram } from "./launch-guard.mjs";
 
 const format = "qavvi.launch-guard.order.v1";
 const digest = (bytes) => bytesToHex(sha256(bytes));
-const orderId = (json) => digest(new TextEncoder().encode(json));
+const jsonDigest = (json) => digest(new TextEncoder().encode(json));
 const encode = (bytes) => btoa(String.fromCharCode(...bytes));
 function check(value) {
   if (!value)
@@ -56,17 +60,17 @@ export function prepareGuardedOrder(input) {
         }
       : {}),
   });
-  return Object.freeze({ orderJson, orderSha256: orderId(orderJson) });
+  return Object.freeze({ orderJson, orderSha256: jsonDigest(orderJson) });
 }
 
 // Only caller-owned order bytes and a pin from an independent record are
 // trusted. A match is an accounting check, never approval to credit or retry.
-export function verifyGuardedOrderReport({ orderJson, orderSha256, record }) {
+function readOrder({ orderJson, orderSha256, record }) {
   check(
     typeof orderJson === "string" &&
       orderJson.length <= 16384 &&
       typeof orderSha256 === "string" &&
-      orderId(orderJson) === orderSha256,
+      jsonDigest(orderJson) === orderSha256,
   );
   const original = JSON.parse(orderJson);
   check(JSON.stringify(original) === orderJson);
@@ -105,7 +109,7 @@ export function verifyGuardedOrderReport({ orderJson, orderSha256, record }) {
   );
   const wire = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
   check(digest(wire) === order.wireSha256);
-  return verifyGuardedSaleSettlement({
+  return {
     policy,
     condition: order.condition,
     terms: order.terms,
@@ -113,5 +117,106 @@ export function verifyGuardedOrderReport({ orderJson, orderSha256, record }) {
     record,
     maxFeeLamports: order.maxFeeLamports,
     ...(typed ? { publicKeys } : {}),
+  };
+}
+
+export function verifyGuardedOrderReport(input) {
+  return verifyGuardedSaleSettlement(readOrder(input));
+}
+
+// Require a separate operator pin for the capture and the program build.
+// A hash embedded in an observation cannot establish what ran in the bank.
+function snapshotCheck(ok) {
+  if (!ok) throw Error("Guarded purchase snapshot mismatch.");
+}
+
+function account(raw, lamports) {
+  const {
+    data,
+    lamports: balance,
+    ...info
+  } = fields(raw, ["address", "owner", "executable", "lamports", "data"]);
+  snapshotCheck(amount(balance) === lamports.get(info.address));
+  // The entire file is bounded. inspectLaunchGuard enforces the precise
+  // binary layout for each account, including permitted mint extensions.
+  snapshotCheck(typeof data === "string");
+  const decoded = atob(data);
+  snapshotCheck(btoa(decoded) === data);
+  return { ...info, data: Uint8Array.from(decoded, (c) => c.charCodeAt(0)) };
+}
+
+export function verifyGuardedOrderSnapshot(input) {
+  const { snapshotJson, snapshotSha256, programSha256, ...purchase } = fields(
+    input,
+    [
+      "orderJson",
+      "orderSha256",
+      "record",
+      "snapshotJson",
+      "snapshotSha256",
+      "programSha256",
+    ],
+  );
+  snapshotCheck(
+    typeof snapshotJson === "string" &&
+      snapshotJson.length <= 65536 &&
+      jsonDigest(snapshotJson) === snapshotSha256 &&
+      typeof programSha256 === "string" &&
+      /^[0-9a-f]{64}$/.test(programSha256),
+  );
+  const parsed = JSON.parse(snapshotJson);
+  snapshotCheck(JSON.stringify(parsed) === snapshotJson);
+  const snap = fields(parsed, [
+    "format",
+    "wireSha256",
+    "program",
+    "programSha256",
+    "slot",
+    "now",
+    "guard",
+    "mint",
+    "vault",
+  ]);
+  const order = readOrder(purchase);
+  snapshotCheck(
+    snap.format === "qavvi.launch-guard.snapshot.v1" &&
+      snap.wireSha256 === digest(order.wire) &&
+      snap.program === launchGuardProgram &&
+      snap.programSha256 === programSha256,
+  );
+  const { report, lamports, tokenTotal, blockTime } =
+    reconcileGuardedSale(order);
+  const { slot, now } = snap;
+  snapshotCheck(
+    slot === report.slot &&
+      (blockTime === null || blockTime === now || blockTime === String(now)),
+  );
+  const mint = account(snap.mint, lamports);
+  const state = inspectLaunchGuard(order.policy, order.condition, {
+    guard: account(snap.guard, lamports),
+    mint,
+    vault: account(snap.vault, lamports),
+    now,
+    slot,
+  });
+  // The seller, buyer and vault are distinct. Their conserved raw units
+  // cannot exceed the captured supply, even if all reported deltas match.
+  snapshotCheck(
+    state.balance === report.vaultBalance &&
+      mint.data[44] === report.decimals &&
+      tokenTotal <= new DataView(mint.data.buffer).getBigUint64(36, true),
+  );
+  return Object.freeze({
+    ...report,
+    snapshotMatched: true,
+    programExecutionVerified: false,
+    programSha256,
+    snapshotSha256,
+    now,
+    nonce: state.nonce,
+    pendingAmount: state.pendingAmount,
+    executeAfter: state.executeAfter,
+    locked: state.locked,
+    horizonEnd: state.horizonEnd,
   });
 }
