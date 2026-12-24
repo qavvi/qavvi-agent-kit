@@ -6,7 +6,12 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { address, fields } from "./wire.js";
 import { authenticateFinalityEpoch } from "./finality-stake.js";
 import { verifyFinalityVote } from "./finality-wire.js";
-import { createFinalityEngine } from "./finality-core.js";
+import {
+  binary,
+  block,
+  createFinalityEngine,
+  loadEpochs,
+} from "./finality-core.js";
 
 export const votePeerRevision = "22a89cbdb526db9f08ec05e5cc3f813ade5e5568";
 const domain = new TextEncoder().encode("qavvi.simd-0772.peer-rank.v1\0");
@@ -251,6 +256,10 @@ export function verifyPeerVoteProof(input, proof) {
   engine.verifier.addEpoch(s.record);
   engine.verifier.addEpoch(next);
   const { current, tally } = engine.votingSet({ epoch, slot, blockId });
+  return tallyPackets(s, current, tally, packets, (bytes) => bytes);
+}
+
+function tallyPackets(s, current, tally, packets, decode) {
   const count = Array.isArray(packets) ? packets.length : 0;
   check(
     count > 0 && count % 3 === 0 && count <= 3 * current.validators.size,
@@ -270,11 +279,114 @@ export function verifyPeerVoteProof(input, proof) {
       "identity",
       "bytes",
     ]);
-    const result = collector.push(identity, bytes);
+    const result = collector.push(identity, decode(bytes));
     if (result.status === "dropped")
       throw Error("Dropped " + result.reason + " peer vote chunk.");
     check(!result.evicted, "Too many pending peer votes.");
   }
   check(collector.pending === 0, "Incomplete peer votes.");
   return tally.summary();
+}
+
+// A portable archive contains the original peer identities and datagrams.
+// Neither a claimed revision nor a rank map in the archive is a trust root.
+export function replayPeerVoteBundle(bundle, trust, target) {
+  const requested = block(target);
+  const { revision, epochs, proofs } = fields(bundle, [
+    "revision",
+    "epochs",
+    "proofs",
+  ]);
+  const {
+    revision: pinned,
+    rankDigests,
+    ...network
+  } = fields(trust, [
+    "revision",
+    "genesisHash",
+    "shredVersion",
+    "activationEpoch",
+    "activationSlot",
+    "epochDigests",
+    "rankDigests",
+  ]);
+  check(
+    revision === votePeerRevision && pinned === votePeerRevision,
+    "Unexpected peer vote revision.",
+  );
+  const count = Array.isArray(proofs) ? proofs.length : 0;
+  check(
+    count >= 1 &&
+      count <= 64 &&
+      Array.isArray(rankDigests) &&
+      rankDigests.length === count &&
+      Array.isArray(epochs) &&
+      epochs.length === count + 1 &&
+      Array.isArray(network.epochDigests) &&
+      network.epochDigests.length === epochs.length,
+    "Expected one proof and rank pin per epoch, plus one lookahead stake record and pin.",
+  );
+
+  const engine = createFinalityEngine(network);
+  const { verifier, pins } = engine;
+  loadEpochs(verifier, epochs);
+  const start = BigInt(network.activationEpoch);
+  const seen = new Set();
+  const trace = [];
+  for (let i = 0; i < count; i++) {
+    const { epoch, slot, blockId, rankMap, packets } = fields(
+      entry(proofs, i),
+      ["epoch", "slot", "blockId", "rankMap", "packets"],
+    );
+    check(!seen.has(epoch), "Duplicate peer proof epoch.");
+    seen.add(epoch);
+    // votingSet checks the epoch range, activation slot and lookahead record.
+    // Index pins by that validated epoch, never by packet arrival order.
+    const { current, tally } = engine.votingSet({ epoch, slot, blockId });
+    const index = Number(BigInt(epoch) - start);
+    const epochDigest = pins[index];
+    const rankDigest = entry(rankDigests, index);
+    const proof = tallyPackets(
+      { epochDigest, rankMap, rankDigest, shredVersion: network.shredVersion },
+      current,
+      tally,
+      packets,
+      (bytes) => binary(bytes, [1124, 304]),
+    );
+    check(proof.directProofVerified, "Insufficient stake for a direct proof.");
+    engine.recordProof(proof);
+    const { missingEpoch, lastVerified } = verifier.status();
+    trace.push(
+      Object.freeze({
+        epoch,
+        slot,
+        blockId,
+        epochDigest,
+        nextDigest: pins[index + 1],
+        rankDigest,
+        current: proof.current,
+        next: proof.next,
+        missingEpoch,
+        lastVerifiedSlot: lastVerified?.slot ?? null,
+      }),
+    );
+  }
+
+  const verified = verifier.verifyBlock(requested);
+  check(
+    BigInt(verified.certificate.epoch) === start + BigInt(count - 1),
+    "Target must be the last proved epoch.",
+  );
+  // The shared tally engine's legacy wire revision never describes this input.
+  const result = Object.freeze({
+    ...verified,
+    revision: votePeerRevision,
+    activationEpoch: network.activationEpoch,
+    activationSlot: network.activationSlot,
+    shredVersion: network.shredVersion,
+    epochContinuityVerified: true,
+    networkActivationVerified: false,
+    transportAuthenticated: false,
+  });
+  return Object.freeze({ result, trace: Object.freeze(trace) });
 }

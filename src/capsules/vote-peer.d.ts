@@ -1,4 +1,11 @@
-import type { FinalityProof } from "./finality.js";
+import type {
+  FinalityBlock,
+  FinalityBundle,
+  FinalityProof,
+  FinalityResult,
+  FinalityTraceEntry,
+  FinalityTrust,
+} from "./finality.js";
 import type { FinalityChunk, FinalityVote } from "./finality-wire.js";
 import type { FinalityEpoch } from "./finality-stake.js";
 
@@ -73,3 +80,48 @@ export function verifyPeerVoteProof(
     packets: readonly PeerVotePacket[];
   }>,
 ): FinalityProof;
+
+export type PeerVoteBundle = Readonly<{
+  revision: typeof votePeerRevision;
+  /** Ordered records from activation through the lookahead epoch. */
+  epochs: FinalityBundle["epochs"];
+  /** One proof per epoch, in arrival order. Datagram bytes are canonical base64. */
+  proofs: readonly (FinalityBlock &
+    Readonly<{
+      epoch: string;
+      rankMap: readonly PeerRank[];
+      packets: readonly Readonly<{ identity: string; bytes: string }>[];
+    }>)[];
+}>;
+export type PeerVoteTrust = FinalityTrust &
+  Readonly<{
+    revision: typeof votePeerRevision;
+    /** Independently pinned in epoch order, excluding the lookahead epoch. */
+    rankDigests: readonly string[];
+  }>;
+export type PeerVoteReplay = Readonly<{
+  result: Omit<FinalityResult, "revision" | "kind" | "parentLinks"> &
+    Pick<FinalityTrust, "activationEpoch" | "activationSlot" | "shredVersion"> &
+    Readonly<{
+      revision: typeof votePeerRevision;
+      kind: "direct";
+      parentLinks: 0;
+      epochContinuityVerified: true;
+      networkActivationVerified: false;
+      transportAuthenticated: false;
+    }>;
+  trace: readonly (FinalityTraceEntry &
+    Readonly<{
+      blockId: string;
+      epochDigest: string;
+      nextDigest: string;
+      rankDigest: string;
+    }>)[];
+}>;
+/** Replay 1 to 64 consecutive proofs under independent pins. The target
+ * must match the last proved epoch. Throws on gaps or insufficient stake. */
+export function replayPeerVoteBundle(
+  bundle: PeerVoteBundle,
+  trust: PeerVoteTrust,
+  target: FinalityBlock,
+): PeerVoteReplay;

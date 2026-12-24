@@ -13,12 +13,13 @@ import { binary } from "../src/capsules/finality-core.js";
 import { finalityEpochDigest } from "../src/capsules/finality-stake.js";
 import {
   peerRankDigest,
+  replayPeerVoteBundle,
   verifyPeerVoteProof,
   votePeerRevision,
 } from "../src/capsules/vote-peer.js";
 
 const usage =
-  "Usage: qavvi-vote-peer --demo | --fixture | verify proof.json trust.json";
+  "Usage: qavvi-vote-peer --demo | --fixture | verify proof.json trust.json | --replay-fixture | replay bundle.json trust.json";
 const report = {
   revision: votePeerRevision,
   scope: "direct-proof-only",
@@ -118,6 +119,31 @@ export function peerVoteFixtures() {
   });
 }
 
+// Repackage the passing synthetic proof without creating additional votes.
+function replayFixture() {
+  const { proof, trust } = peerVoteFixtures()[0];
+  const { record, next, rankMap, packets } = proof;
+  const { revision, shredVersion, slot, blockId } = trust;
+  return {
+    bundle: {
+      revision,
+      epochs: [record, next],
+      proofs: [{ epoch: record.epoch, slot, blockId, rankMap, packets }],
+    },
+    trust: {
+      revision,
+      genesisHash: record.genesisHash,
+      shredVersion,
+      activationEpoch: record.epoch,
+      activationSlot: record.firstSlot,
+      epochDigests: [trust.epochDigest, trust.nextDigest],
+      rankDigests: [trust.rankDigest],
+      slot,
+      blockId,
+    },
+  };
+}
+
 function rows(value, max, convert) {
   check(Array.isArray(value) && value.length > 0 && value.length <= max);
   return value.map(convert);
@@ -182,6 +208,8 @@ function verify({ proof, trust }) {
 function run(args) {
   if (args.length === 1 && args[0] === "--fixture")
     return peerVoteFixtures()[0];
+  if (args.length === 1 && args[0] === "--replay-fixture")
+    return replayFixture();
   if (args.length === 1 && args[0] === "--demo") {
     const fixtures = peerVoteFixtures();
     const cases = fixtures.map(verify);
@@ -202,6 +230,25 @@ function run(args) {
     const result = verify({ trust, proof });
     if (!result.directProofVerified) process.exitCode = 2;
     return { ...report, source: "caller-supplied", ...result };
+  }
+  if (args.length === 3 && args[0] === "replay") {
+    const { slot, blockId, ...trust } = fields(read(args[2], 64 * 1024), [
+      "revision",
+      "genesisHash",
+      "shredVersion",
+      "activationEpoch",
+      "activationSlot",
+      "epochDigests",
+      "rankDigests",
+      "slot",
+      "blockId",
+    ]);
+    const bundle = read(args[1], 64 * 1024 * 1024);
+    const { result, trace } = replayPeerVoteBundle(bundle, trust, {
+      slot,
+      blockId,
+    });
+    return { ...result, trace, source: "caller-supplied" };
   }
   throw Error(usage);
 }

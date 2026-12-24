@@ -109,6 +109,8 @@ npx --no-install qavvi-verify-settlement --demo
 
 ## Verify post-quantum block votes offline
 
+For the 44-byte peer header in the merged proposal, [replay peer votes across epochs](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/simd-0772.md#replay-peer-votes-across-epochs) with the source build of `@qavvi/capsules/vote-peer`. Supply each epoch's trusted stake and peer mapping separately. The older tools below use the archived 76-byte format.
+
 Run `npx --no-install qavvi-verify-finality --demo` to check synthetic ML-DSA-44 votes, dual stake thresholds and a missing epoch. The [SIMD-0772 guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality.md) covers streaming votes and replaying exported proofs with `@qavvi/capsules/finality`. This draft verifier requires independently authenticated epoch records. It does not change payment settlement or verify transaction inclusion.
 
 Run `npx --no-install qavvi-serve-finality --demo` to [serve a proof locally](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality.md#run-a-local-proof-service). The service restores five synthetic votes from SQLite. It withholds the proof until a sixth vote fills a missing epoch. A separate client checks the block without trusting the server's verdict. This requires Node.js on a local POSIX filesystem.
