@@ -4,7 +4,9 @@ on:
     paths:
       - "programs/launch-guard/**"
       - "src/launch-guard*.mjs"
-      - "src/guarded-sale.mjs"
+      - "src/guarded-*.mjs"
+      - "cli/guarded-report.mjs"
+      - "scripts/check-guard-reports.mjs"
       - "src/capsules/vote-registration.js"
       - "cli/vote-registration.mjs"
       - "cli/launch-guard.mjs"
@@ -22,7 +24,9 @@ on:
     paths:
       - "programs/launch-guard/**"
       - "src/launch-guard*.mjs"
-      - "src/guarded-sale.mjs"
+      - "src/guarded-*.mjs"
+      - "cli/guarded-report.mjs"
+      - "scripts/check-guard-reports.mjs"
       - "src/capsules/vote-registration.js"
       - "cli/vote-registration.mjs"
       - "cli/launch-guard.mjs"

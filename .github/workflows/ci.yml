@@ -62,12 +62,15 @@ jobs:
           shasum -a 256 -c benchmarks/SHA256SUMS
           settlement="$PWD/examples/quantum-readiness/evidence/rpc/06-swap.json"
           accounts="$PWD/tests/fixtures/authorities"
+          guard="$PWD/examples/solana/launch-guard"
           cd "$(mktemp -d)"
           npm init --yes
           npm install --ignore-scripts --no-audit --no-fund "$package"
           node --input-type=module -e 'import {openPaymentOrderStore} from "@qavvi/capsules/order-store"; import {parseAuthorityApprovalPolicy, verifyAuthorityApproval} from "@qavvi/capsules/authority-approval"; import {verifyUsdcPaymentRecovery} from "@qavvi/capsules/usdc"'
           node --input-type=module -e 'import {verifyGuardedSaleV2} from "@qavvi/capsules/launch-guard"; import {verifyVoteRegistrationTransaction} from "@qavvi/capsules/vote-registration"; import {verifyPeerVoteProof} from "@qavvi/capsules/vote-peer"'
           node_modules/.bin/qavvi-launch-guard --demo
+          pin='2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083'
+          node_modules/.bin/qavvi-launch-guard verify "$guard/$pin.order.json" "$guard/$pin.result.json" "$pin"
           node_modules/.bin/qavvi-vote-registration --demo
           node_modules/.bin/qavvi-vote-peer --demo
           node_modules/.bin/qavvi-check-usdc --help

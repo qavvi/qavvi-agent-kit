@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Offline packet rehearsal with deterministic public keys. No network calls.
 import { realpathSync } from "node:fs";
+import { verifyPurchaseFiles } from "./guarded-report.mjs";
 import { pathToFileURL } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
@@ -215,7 +216,17 @@ export function rehearseLaunchGuard(extended = false) {
       mlDsa44: inspectReadiness(typed).mlDsa44,
     },
   };
-  return { report, policy, condition, typedTerms, keys, typed, signatures };
+  return {
+    report,
+    policy,
+    condition,
+    terms,
+    classic,
+    typedTerms,
+    keys,
+    typed,
+    signatures,
+  };
 }
 
 if (
@@ -223,8 +234,20 @@ if (
   process.argv[1] !== "-" &&
   import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
 ) {
-  if (process.argv.length !== 3 || process.argv[2] !== "--demo") {
-    console.error("Usage: qavvi-launch-guard --demo");
+  if (process.argv.length === 6 && process.argv[2] === "verify") {
+    try {
+      const report = verifyPurchaseFiles(...process.argv.slice(3));
+      console.log(JSON.stringify(report, null, 2));
+    } catch {
+      console.error(
+        "Could not verify the guarded purchase. Check the pinned order, signed packet and balance report.",
+      );
+      process.exitCode = 1;
+    }
+  } else if (process.argv.length !== 3 || process.argv[2] !== "--demo") {
+    console.error(
+      "Usage: qavvi-launch-guard --demo | verify order.json result.json order-sha256",
+    );
     process.exitCode = 1;
   } else {
     console.log(

@@ -16,8 +16,11 @@ solana-instruction = "3.4.1"
 solana-message = { version = "4.4.1", features = ["wincode"] }
 solana-ml-dsa = "=0.1.0"
 solana-program-error = "3.0.1"
+solana-program-pack = "3.1.0"
 solana-sha256-hasher = { version = "=3.1.0", features = ["sha2"] }
 solana-signature = { version = "=3.6.0", features = ["verify"] }
+# Serialize Mollusk's raw transaction error in optional replay evidence.
+solana-transaction-error = { version = "3.3.2", features = ["serde"] }
 wincode = "=0.5.5"
 spl-token-interface = "=2.0.0"
 

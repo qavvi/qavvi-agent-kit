@@ -4,17 +4,21 @@
 //! instructions in an isolated VM. No validator accepts a v2 packet here.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use mollusk_svm::{
-    program::keyed_account_for_system_program, result::types::TransactionProgramResult, Mollusk,
+    program::{create_program_account_loader_v3, keyed_account_for_system_program},
+    result::types::{TransactionProgramResult, TransactionResult},
+    Mollusk,
 };
 use mollusk_svm_programs_token::{token, token2022};
+use serde_json::{json, Value};
 use solana_account::Account;
 use solana_address::Address;
 use solana_instruction::{AccountMeta, Instruction};
 use solana_ml_dsa::ml_dsa_44::{Signature, VerifyingKey};
 use solana_program_error::ProgramError;
+use solana_program_pack::Pack;
 use solana_sha256_hasher::hash;
 use spl_token_interface::state::{Account as TokenAccount, AccountState, Mint};
-use std::process::Command;
+use std::{env, fs, path::PathBuf, process::Command};
 
 const PROGRAM: Address = Address::from_str_const("HVA8woqtGdvaDBy6ULphjnRfoWYCuLoKzQVdpKtjatBA");
 const ASSOCIATED: Address = Address::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
@@ -222,16 +226,19 @@ fn rust_checks_both_typed_signatures_addresses_and_purchase_terms() {
     }
 }
 
-// Decode from the verified bytes. Mollusk takes Instruction objects and
-// supplies signer privileges, so signature checks must precede this step.
-fn decode_sale(wire: &[u8], program: Address) -> Vec<Instruction> {
-    assert!(valid(wire, program));
-    let keys = wire[42..362]
+fn sale_keys(wire: &[u8]) -> impl Iterator<Item = Address> + '_ {
+    wire[42..362]
         .as_chunks::<32>()
         .0
         .iter()
         .map(|b| Address::new_from_array(*b))
-        .collect::<Vec<_>>();
+}
+
+// Decode from the verified bytes. Mollusk takes Instruction objects and
+// supplies signer privileges, so signature checks must precede this step.
+fn decode_sale(wire: &[u8], program: Address) -> Vec<Instruction> {
+    assert!(valid(wire, program));
+    let keys = sale_keys(wire).collect::<Vec<_>>();
     let writable = keys.len() - usize::from(wire[3]);
     let mut payload = &wire[382..MESSAGE];
     let ixs = wire[370..382]
@@ -283,6 +290,7 @@ fn funded(svm: &mut Mollusk, program: Address, public: &[u8]) -> Vec<(Address, A
         (SELLER, wallet()),
         (guard, Account::default()),
         (MINT, mint),
+        (PROGRAM, create_program_account_loader_v3(&PROGRAM)),
         keyed_account_for_system_program(),
         token_program,
     ];
@@ -326,6 +334,82 @@ fn funded(svm: &mut Mollusk, program: Address, public: &[u8]) -> Vec<(Address, A
     bank
 }
 
+// The bank includes the setup creator and uses a different order than the
+// signed packet. Read every balance by address, including program accounts.
+fn balances(wire: &[u8], bank: &[(Address, Account)]) -> (Vec<u64>, Vec<Value>) {
+    let account = |key| &bank.iter().find(|(k, _)| *k == key).unwrap().1;
+    let mint = account(MINT);
+    let decimals = Mint::unpack(&mint.data).unwrap().decimals;
+    let mut lamports = vec![];
+    let mut tokens = vec![];
+    for (index, key) in sale_keys(wire).enumerate() {
+        let a = account(key);
+        lamports.push(a.lamports);
+        if a.owner == mint.owner && key != MINT {
+            // Token-2022 appends extensions after the SPL base state.
+            let state = TokenAccount::unpack(&a.data[..TokenAccount::LEN]).unwrap();
+            assert_eq!(state.mint, MINT);
+            tokens.push(json!({
+                "accountIndex": index,
+                "mint": state.mint.to_string(),
+                "owner": state.owner.to_string(),
+                "programId": a.owner.to_string(),
+                "uiTokenAmount": { "amount": state.amount.to_string(), "decimals": decimals }
+            }));
+        }
+    }
+    assert_eq!(tokens.len(), 3);
+    (lamports, tokens)
+}
+
+// Optional local replay of the verified bytes and the VM's instruction
+// results. Mollusk neither processes the v2 envelope nor charges a fee.
+fn export_evidence(
+    wire: &[u8],
+    program: Address,
+    slot: u64,
+    before: &[(Address, Account)],
+    result: &TransactionResult,
+) {
+    let Some(dir) = env::var_os("QAVVI_GUARD_EVIDENCE_DIR").filter(|d| !d.is_empty()) else {
+        return;
+    };
+    let (pre, pre_tokens) = balances(wire, before);
+    let (post, post_tokens) = balances(wire, &result.resulting_accounts);
+    assert_eq!(pre.iter().sum::<u64>(), post.iter().sum::<u64>());
+    let evidence = json!({
+        "synthetic": true,
+        "source": "mollusk",
+        "result": {
+            "version": wire[0] & 0x7f,
+            "slot": slot,
+            "transaction": [STANDARD.encode(wire), "base64"],
+            "meta": {
+                "err": result.raw_result.as_ref().err(),
+                "fee": 0,
+                "computeUnitsConsumed": result.compute_units_consumed,
+                "preBalances": pre, "postBalances": post,
+                "preTokenBalances": pre_tokens, "postTokenBalances": post_tokens,
+                "innerInstructions": [],
+                "loadedAddresses": { "writable": [], "readonly": [] }
+            }
+        }
+    });
+    let token = if program == token::ID {
+        "spl"
+    } else {
+        "token2022"
+    };
+    let outcome = if result.raw_result.is_ok() {
+        "success"
+    } else {
+        "failure"
+    };
+    fs::create_dir_all(&dir).unwrap();
+    let path = PathBuf::from(dir).join(format!("{token}-{outcome}.json"));
+    fs::write(path, serde_json::to_vec(&evidence).unwrap()).unwrap();
+}
+
 #[test]
 #[ignore = "requires compiled Launch Guard ELF and Node SDK dependencies"]
 fn decoded_typed_purchase_instructions_settle_or_revert_in_vm() {
@@ -340,6 +424,9 @@ fn decoded_typed_purchase_instructions_settle_or_revert_in_vm() {
         let index = |key| bank.iter().position(|(k, _)| *k == key).unwrap();
         let budget = u32::from_le_bytes(wire[362..366].try_into().unwrap());
         svm.compute_budget.compute_unit_limit = u64::from(budget);
+        // Registration needs CPI, but this sale has only top-level instructions.
+        // Forbid nested execution before reporting an empty inner instruction list.
+        svm.compute_budget.max_instruction_stack_depth = 1;
         // The exact same signed message must fail one raw unit below its floor.
         let mut low = bank.clone();
         for (owner, amount) in [(guard, 49_999_999u64), (SELLER, 50_000_001u64)] {
@@ -350,6 +437,7 @@ fn decoded_typed_purchase_instructions_settle_or_revert_in_vm() {
             fail.program_result,
             TransactionProgramResult::Failure(0, ProgramError::InsufficientFunds)
         );
+        assert!((1..=u64::from(budget)).contains(&fail.compute_units_consumed));
         assert_eq!(fail.resulting_accounts, low);
         let result = svm.process_transaction_instructions(&ixs, &bank, Some(&BUYER));
         assert_eq!(result.raw_result, Ok(()));
@@ -368,6 +456,8 @@ fn decoded_typed_purchase_instructions_settle_or_revert_in_vm() {
         assert_eq!(amount(SELLER), 49_000_000);
         assert_eq!(amount(guard), 50_000_000);
         assert_eq!(after[index(guard)], bank[index(guard)]);
+        export_evidence(&wire, program, svm.sysvars.clock.slot, &low, &fail);
+        export_evidence(&wire, program, svm.sysvars.clock.slot, &bank, &result);
         println!(
             "Decoded purchase instructions only, synthetic signer privileges, {program}, {} CU",
             result.compute_units_consumed

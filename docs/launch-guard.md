@@ -16,6 +16,58 @@ npm run test:launch-guard
 
 The first command after installation measures actual signed packets. The second builds the [Solana program](../programs/launch-guard/src/lib.rs), runs host tests, loads the compiled program in Mollusk and checks the SDK output independently in Rust. The SDK modules are available in a local source build under `@qavvi/capsules/launch-guard`. The registry release 0.32.0 predates them.
 
+## Replay a guarded purchase
+
+This [recording](../examples/solana/launch-guard) comes from the compiled program in a local VM. After installing dependencies, run this from the repository root. Replaying the files needs only Node.
+
+```sh
+id=2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083
+dir=examples/solana/launch-guard
+node cli/launch-guard.mjs verify "$dir/$id.order.json" "$dir/$id.result.json" "$id"
+```
+
+The buyer paid 20,000,000 simulated lamports and received 1,000,000 raw token units. The vault held 50,000,000 units before and after the purchase. The fee is zero because the VM ran the decoded instructions with simulated signer privileges. Rust and JavaScript independently checked the signatures on the v2 packet.
+
+The two signatures cover the transaction. They do **not** authenticate the balance report. A matching report can be fabricated. The checker leaves `executionVerified`, `finalityVerified` and `custodyVerified` false. Never use this result alone to credit a payment, unlock funds or retry a trade.
+
+The full VM suite compares both token programs with the signed orders. It also rejects each failed trade, including a copy with a false success flag. To save a fresh SPL example for the CLI or your agent, run `npm run test:launch-guard -- "$PWD/guard-replay"` with a directory that does not already exist.
+
+## Save an order before collecting a report
+
+An application can pin the signed packet and its own fee ceiling after checking the user's terms. Save the exact returned JSON and keep the digest in the application's own order records. The digest covers the file bytes, including any whitespace. Never accept the expected digest from the same untrusted source as the result.
+
+```js
+import {
+  prepareGuardedOrder, verifyGuardedOrderReport,
+} from "qavvi-agent-kit/solana/launch-guard";
+
+// policy, condition and terms come from the reviewed order.
+const order = prepareGuardedOrder({
+  policy, condition, terms, wire, publicKeys, maxFeeLamports: "10000",
+});
+// After obtaining a separate balance report, reload the trusted order.
+const report = verifyGuardedOrderReport({ ...order, record });
+console.log(report.buyerDebitLamports, report.amount, report.vaultBalance);
+```
+
+For legacy transactions omit `publicKeys`. For v2 supply the buyer and seller ML-DSA-44 public keys. The fee limit is a local accounting policy. A limit of `"0"` selects fee-free rehearsal only. If your app already has the exact signed packet, use `verifyGuardedSaleSettlement` with the same inputs plus `record` for a direct check.
+
+The record follows the [Solana getTransaction result](https://solana.com/docs/rpc/http/gettransaction) with base64 transaction encoding. Supply the result object without the JSON-RPC envelope. Include version `"legacy"` or `2`, the slot, fee, error status, the complete lamport and token balances and an empty `innerInstructions` array. This narrow profile uses only static accounts. It rejects additional transfers, account substitutions, duplicate token rows, a changed vault balance, an out-of-window slot or a buyer fee above the ceiling. Save token quantities as raw decimal strings. Preserve large integer balances as decimal strings before parsing them into JavaScript numbers.
+
+The CLI accepts an exact order of up to 16 KiB and a report of up to 128 KiB. It expects JSON.stringify formatting for strings and numbers, with optional indentation in the report. For instance, use `1` in place of `1.0` for a rounded display amount, or omit that optional display field. The checker compares raw quantities. Duplicate keys and ambiguous numeric encodings fail.
+
+## Let an agent check a purchase
+
+Set `QAVVI_GUARD_INBOX` to an absolute, operator-controlled directory in the local Agent Kit MCP server environment. Restart the bridge. Leave the setting unset to keep the tool disabled. For the public rehearsal, use the absolute path to `examples/solana/launch-guard`.
+
+Store the order and unwrapped result as `<orderSha256>.order.json` and `<orderSha256>.result.json` in that directory. Keep the agent's access read-only. Pass only the digest from your own order record to `verify_guarded_purchase`.
+
+```json
+{"orderSha256":"2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083"}
+```
+
+The agent gets the two file digests, version, slot, quantities, fee and verification scope. The tool excludes account addresses, signed bytes and provider logs from its response. It cannot list the directory, select a path, send a transaction or call a provider. Anyone with access to the tool and a valid order digest can see the amounts. Use a separate directory for each access group.
+
 ## What a buyer can require
 
 The [VM tests](../programs/vault-tests/tests/launch_guard.rs) use a synthetic lock of 50 tokens, with six decimals. The buyer offers 0.02 SOL for one token from a separate seller.
@@ -71,6 +123,8 @@ Initialization takes five instructions, including two public key writes and two 
 The v2 rehearsal creates two typed signer addresses, builds the corresponding token accounts and signs the same 452-byte message twice with independent ML-DSA-44 keys. Each signature uses its own raw address as context. [Rust independently verifies the signed wire](../programs/vault-tests/tests/typed_guard.rs). In a separate synthetic bank the VM ran the three decoded instructions. A shortfall of one raw unit stopped the purchase without changing balances. At the exact floor, 20,000,000 lamports and 1,000,000 raw token units changed hands. The v2 packet is an offline compatibility test. The local VM accepts supplied signer privileges and does not execute a native v2 validator transaction.
 
 [Experimental Solana Kit](../tests/interop/solana-kit/protocol.test.mjs) reproduced both signed v2 packets byte for byte and derived the same typed signer addresses.
+
+[Agent Kit CI](../.github/workflows/solana-readiness.yml) verifies two signed packets with the [Readiness Action](https://github.com/qavvi/solana-readiness-action/commit/bbeb5fa706b5744b8d2ae54b7124f8a27029e977). The [earlier Edgenet exchange](edgenet-swap.md) used 7,778 bytes. The local guarded purchase used 7,920. CI permits up to 142 bytes of growth and requires 272 bytes free. This comparison measures size across two different transactions. Only the earlier exchange ran on Edgenet.
 
 The compiled program exercised both classic SPL Token and a narrow Token-2022 profile. The latter used [archived $QAVVI mint bytes](../tests/fixtures/authorities/qavvi.json) at slot 484765545 with simulated token balances, owners and orders. Peak measured purchase costs across the standard timing cases were 10,238 CU for classic SPL and 16,345 CU for the archived mint. A synthetic 4,096-byte metadata case used 87,405 CU. These are local instruction measurements. They exclude native signature processing, network fees and production account contention.
 

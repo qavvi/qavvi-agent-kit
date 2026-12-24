@@ -1,0 +1,284 @@
+// Offline comparison only. Both signatures cover the message, not its RPC
+// metadata. An unchanged vault amount cannot establish custody or a horizon.
+import { inspectReadiness } from "./capsules/readiness-inspect.js";
+import { amount, fields } from "./capsules/wire.js";
+import { verifyGuardedSale, verifyGuardedSaleV2 } from "./guarded-sale.mjs";
+
+const invalid = "Invalid guarded sale execution record.";
+const tokenError = "Unexpected guarded sale token balance or authority.";
+
+function check(ok, reason = invalid) {
+  if (!ok) throw Error(reason);
+}
+
+// Accept ordinary JSON data, with no getters or unexpected fields supplying
+// conflicting results. Reject sparse lists even when every present row fits.
+function object(input, required, optional = []) {
+  try {
+    return fields(input, [
+      ...required,
+      ...optional.filter((name) => Object.hasOwn(input, name)),
+    ]);
+  } catch {
+    throw Error(invalid);
+  }
+}
+
+function list(value, count) {
+  check(
+    Array.isArray(value) &&
+      value.length === count &&
+      Reflect.ownKeys(value).length === count + 1,
+  );
+  return Array.from({ length: count }, (_, index) => {
+    const item = Object.getOwnPropertyDescriptor(value, index);
+    check(item?.enumerable && Object.hasOwn(item, "value"));
+    return item.value;
+  });
+}
+
+// Raw token amounts are strings. RPC lamports and slots may also be safe
+// JSON integers. A lossless archive can preserve larger u64s as strings.
+function units(value) {
+  return value === "0" ? 0n : amount(value);
+}
+
+function unsigned(value) {
+  if (typeof value === "string") return units(value);
+  check(Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0));
+  return BigInt(value);
+}
+
+function inspectRecord(record, tx, encoded, condition) {
+  const result = object(
+    record,
+    ["slot", "version", "transaction", "meta"],
+    ["blockTime", "signature", "transactionId", "accountKeys"],
+  );
+  const slot = unsigned(result.slot);
+  check(
+    slot > 0n && slot >= condition.slot && slot <= condition.validUntilSlot,
+    "Reported slot outside the guarded sale window.",
+  );
+  const [packet, encoding] = list(result.transaction, 2);
+  check(
+    result.version === tx.version &&
+      packet === encoded &&
+      encoding === "base64" &&
+      (!Object.hasOwn(result, "signature") ||
+        result.signature === tx.transactionId) &&
+      (!Object.hasOwn(result, "transactionId") ||
+        result.transactionId === tx.transactionId),
+    "Reported transaction differs from the signed guarded sale.",
+  );
+  const meta = object(
+    result.meta,
+    [
+      "err",
+      "fee",
+      "preBalances",
+      "postBalances",
+      "preTokenBalances",
+      "postTokenBalances",
+      "innerInstructions",
+    ],
+    [
+      "status",
+      "loadedAddresses",
+      "rewards",
+      "logMessages",
+      "returnData",
+      "computeUnitsConsumed",
+      "costUnits",
+      "accountKeys",
+    ],
+  );
+  check(
+    meta.err === null &&
+      (!Object.hasOwn(meta, "status") ||
+        object(meta.status, ["Ok"]).Ok === null),
+    "Guarded sale execution did not report success.",
+  );
+  // This profile uses only static accounts and three top-level instructions.
+  // No inner call, reward, or lookup may change the accounting.
+  list(meta.innerInstructions, 0);
+  if (meta.rewards !== null && Object.hasOwn(meta, "rewards"))
+    list(meta.rewards, 0);
+  check(!Object.hasOwn(meta, "returnData") || meta.returnData === null);
+  if (Object.hasOwn(meta, "loadedAddresses")) {
+    const loaded = object(meta.loadedAddresses, ["writable", "readonly"]);
+    list(loaded.writable, 0);
+    list(loaded.readonly, 0);
+  }
+  if (Object.hasOwn(meta, "computeUnitsConsumed")) {
+    const used = unsigned(meta.computeUnitsConsumed);
+    check(used > 0n && (!tx.config || used <= tx.config.computeUnitLimit));
+  }
+  if (Object.hasOwn(meta, "costUnits")) unsigned(meta.costUnits);
+  for (const entry of [result, meta]) {
+    if (!Object.hasOwn(entry, "accountKeys")) continue;
+    const keys = list(entry.accountKeys, tx.accountKeys.length);
+    check(
+      keys.every((key, i) => key === tx.accountKeys[i]),
+      "Unexpected account keys.",
+    );
+  }
+  return { slot: Number(slot), meta };
+}
+
+function checkLamports(meta, keys, sale, limit) {
+  const fee = unsigned(meta.fee);
+  // A zero limit explicitly selects a fee-free instruction rehearsal.
+  check(
+    fee <= limit && (fee > 0n || limit === 0n),
+    "Reported guarded sale fee outside buyer limit.",
+  );
+  const before = list(meta.preBalances, keys.length).map(unsigned);
+  const after = list(meta.postBalances, keys.length).map(unsigned);
+  const payment = BigInt(sale.lamports);
+  const debit = payment + fee;
+  const existing = new Set([
+    sale.guard,
+    sale.mint,
+    sale.vault,
+    sale.source,
+    sale.destination,
+  ]);
+  keys.forEach((key, i) => {
+    const delta =
+      key === sale.buyer ? -debit : key === sale.seller ? payment : 0n;
+    check(
+      after[i] - before[i] === delta && (!existing.has(key) || before[i] > 0n),
+      "Balances disagree with the guarded SOL payment or buyer fee.",
+    );
+  });
+  return { feeLamports: String(fee), buyerDebitLamports: String(debit) };
+}
+
+function checkTokens(meta, keys, sale) {
+  const { source, destination, vault, seller, buyer, guard } = sale;
+  const owners = new Map([
+    [source, seller],
+    [destination, buyer],
+    [vault, guard],
+  ]);
+  function read(rows) {
+    const balances = new Map();
+    let total = 0n;
+    for (const item of list(rows, owners.size)) {
+      const row = object(item, [
+        "accountIndex",
+        "owner",
+        "mint",
+        "programId",
+        "uiTokenAmount",
+      ]);
+      const index = row.accountIndex;
+      check(
+        Number.isInteger(index) && index >= 0 && index < keys.length,
+        tokenError,
+      );
+      const key = keys[index];
+      // UI quantities may be rounded. Compare only raw units and precision.
+      const raw = object(
+        row.uiTokenAmount,
+        ["amount", "decimals"],
+        ["uiAmount", "uiAmountString"],
+      );
+      check(
+        owners.has(key) &&
+          !balances.has(key) &&
+          row.owner === owners.get(key) &&
+          row.mint === sale.mint &&
+          row.programId === sale.tokenProgram &&
+          Object.is(raw.decimals, sale.decimals),
+        tokenError,
+      );
+      const balance = units(raw.amount);
+      total += balance;
+      balances.set(key, balance);
+    }
+    // All three accounts hold a single mint with a u64 supply.
+    check(total <= 0xffff_ffff_ffff_ffffn, tokenError);
+    return balances;
+  }
+  const before = read(meta.preTokenBalances);
+  const after = read(meta.postTokenBalances);
+  const delta = (key) => after.get(key) - before.get(key);
+  const delivery = BigInt(sale.amount);
+  check(
+    delta(source) === -delivery && delta(destination) === delivery,
+    "Token delivery differs from the guarded sale.",
+  );
+  check(
+    delta(vault) === 0n && before.get(vault) >= BigInt(sale.minLocked),
+    "Reported vault balance changed or fell below the buyer floor.",
+  );
+  return String(before.get(vault));
+}
+
+export function verifyGuardedSaleSettlement(input) {
+  const typed = Object.hasOwn(input, "publicKeys");
+  const { policy, condition, terms, wire, record, maxFeeLamports, publicKeys } =
+    fields(input, [
+      "policy",
+      "condition",
+      "terms",
+      "wire",
+      "record",
+      "maxFeeLamports",
+      ...(typed ? ["publicKeys"] : []),
+    ]);
+  const limit = units(maxFeeLamports);
+  check(
+    wire instanceof Uint8Array &&
+      wire.buffer instanceof ArrayBuffer &&
+      wire.length > 0 &&
+      wire.length <= (typed ? 8192 : 1232),
+    "Expected signed guarded sale bytes.",
+  );
+  const bytes = new Uint8Array(wire);
+  if (typed) verifyGuardedSaleV2(policy, condition, terms, publicKeys, bytes);
+  else verifyGuardedSale(policy, condition, terms, bytes);
+
+  // The sale verifier rebuilt every instruction and ATA from trusted terms.
+  // Read indices from that exact wire. The two writable ATAs are sorted by
+  // address, so their order can change across mints and signer schemes.
+  const tx = inspectReadiness(bytes);
+  const keys = tx.accountKeys;
+  const [assertion, , transfer] = tx.instructions;
+  const [guard, mint, vault, buyer, seller, source, destination] =
+    assertion.accountIndices.map((i) => keys[i]);
+  const sale = {
+    buyer,
+    seller,
+    source,
+    destination,
+    guard,
+    mint,
+    vault,
+    tokenProgram: transfer.programId,
+    amount: terms.amount,
+    decimals: terms.decimals,
+    lamports: terms.lamports,
+    minLocked: condition.minLocked,
+  };
+  const encoded = btoa(String.fromCharCode(...bytes));
+  const { slot, meta } = inspectRecord(record, tx, encoded, condition);
+  const payment = checkLamports(meta, keys, sale, limit);
+  const vaultBalance = checkTokens(meta, keys, sale);
+  return Object.freeze({
+    evidence: "reported-balances",
+    signaturesChecked: true,
+    balancesMatched: true,
+    executionVerified: false,
+    finalityVerified: false,
+    custodyVerified: false,
+    version: tx.version,
+    transactionId: tx.transactionId,
+    slot,
+    ...sale,
+    ...payment,
+    vaultBalance,
+  });
+}

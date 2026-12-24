@@ -8,8 +8,9 @@ import { createProtectedClient } from './protected-client.mjs';
 import { createTrustStore } from './trust-store.mjs';
 import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
+import { createPurchaseReader } from '../cli/guarded-report.mjs';
 
-export function createServer(client = createClient(), { protectedClient } = {}) {
+export function createServer(client = createClient(), { protectedClient, guardInbox } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
   const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.17.0' });
   const wrap = fn => async args => {
@@ -17,6 +18,14 @@ export function createServer(client = createClient(), { protectedClient } = {}) 
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
   };
   const readOnly = { readOnlyHint: true, openWorldHint: true };
+  if (guardInbox !== undefined) {
+    const verify = createPurchaseReader(guardInbox);
+    server.registerTool('verify_guarded_purchase', {
+      description: 'Check both buyer and seller signatures and reported balance changes for a locally approved Launch Guard order. Use an order digest from your own records. A match cannot establish execution, finality or custody and must never authorize payment or credit.',
+      inputSchema: z.strictObject({ orderSha256: z.string().length(64).regex(/^[0-9a-f]{64}$/) }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, wrap(verify));
+  }
   server.registerTool('search_services', {
     description: 'Discover Qavvi services. Discovery-only listings may not be callable; inspect before use.',
     inputSchema: { query: z.string().default(''), scope: z.enum(['callable', 'all']).default('callable') }, annotations: readOnly,
@@ -57,7 +66,7 @@ export function createServer(client = createClient(), { protectedClient } = {}) 
 export async function start() {
   const client = createClient();
   const protectedClient = await protectedClientFromEnvironment(client);
-  await createServer(client, { protectedClient }).connect(new StdioServerTransport());
+  await createServer(client, { protectedClient, guardInbox: process.env.QAVVI_GUARD_INBOX }).connect(new StdioServerTransport());
 }
 
 export async function protectedClientFromEnvironment(client, env = process.env) {

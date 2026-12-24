@@ -67,3 +67,44 @@ jobs:
         env:
           REMAINING: ${{ steps.mixed.outputs.remaining-bytes }}
         run: test "$REMAINING" = 528
+
+  guarded-purchase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Build a signed purchase and extract the earlier Edgenet exchange
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import { writeFileSync } from "node:fs";
+          import { rehearseLaunchGuard } from "./cli/launch-guard.mjs";
+          import swap from "./examples/solana/edgenet-ml-dsa-swap.json" with {type:"json"};
+          writeFileSync("exchange.bin", Buffer.from(swap.record.transaction[0],"base64"), {flag:"wx"});
+          writeFileSync("guard.bin", rehearseLaunchGuard().typed, {flag:"wx"});
+          JS
+      - name: Require both signatures and keep 272 bytes free
+        id: guard
+        uses: qavvi/solana-readiness-action@bbeb5fa706b5744b8d2ae54b7124f8a27029e977
+        with:
+          baseline: exchange.bin
+          baseline-sha256: '24c67ebbe7d85fcf4534e10889734a21d077be34f14e76cb239db375c76ce547'
+          transaction: guard.bin
+          max-growth: '142'
+          min-free: '272'
+          require-ml: 'true'
+      - name: Confirm the reference was checked
+        if: >-
+          steps.guard.outputs.passed != 'true' ||
+          steps.guard.outputs.baseline-pinned != 'true' ||
+          steps.guard.outputs.baseline-signatures-verified != 'true' ||
+          steps.guard.outputs.baseline-wire-bytes != '7778' ||
+          steps.guard.outputs.ml-dsa-44 != '2' ||
+          steps.guard.outputs.projected-growth-bytes == ''
+        run: exit 1

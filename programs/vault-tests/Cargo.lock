@@ -1781,10 +1781,12 @@ dependencies = [
  "solana-message",
  "solana-ml-dsa",
  "solana-program-error",
+ "solana-program-pack",
  "solana-sha256-hasher",
  "solana-signature",
  "solana-syscalls",
  "solana-system-program",
+ "solana-transaction-error",
  "spl-token-interface",
  "wincode 0.5.5",
 ]
@@ -3231,6 +3233,8 @@ version = "3.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "054e54d15164b0c34cb744600a1a0330e9fd97a12d979f2eb95904c807a07713"
 dependencies = [
+ "serde",
+ "serde_derive",
  "solana-instruction-error",
  "solana-sanitize",
 ]

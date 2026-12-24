@@ -23,7 +23,7 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 
 ## Protocol research in this repository
 
-- [Launch Guard](docs/launch-guard.md) checks the creator's token lock inside a purchase. The compiled Solana program rejected a trade when custody fell one raw unit short. The SDK also fits two ML-DSA-44 signers in a 7,920-byte v2 transaction.
+- [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) to check what the buyer paid, what the seller delivered and what stayed in the vault.
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and verifies peer votes against two epochs of admitted stake. Run the 60% and 59% boundary cases locally.
 
 These are source previews with local tests. They do not change the deployed Launchpad, the published 0.32.0 package or mainnet payment finality.
@@ -297,6 +297,7 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | Tool | What your agent can do |
 | --- | --- |
 | `quote_mainnet_swap` | Estimate WSOL to USDC from one small mainnet pool without a wallet |
+| `verify_guarded_purchase` | [Compare a saved order with reported balance changes](docs/launch-guard.md#let-an-agent-check-a-purchase) in an opt-in local directory |
 | `search_services` | Find services in the Qavvi catalogue |
 | `inspect_service` | Review a service's details before using it |
 | `quote_service` | Request pricing and payment requirements |
