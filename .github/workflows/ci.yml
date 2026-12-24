@@ -19,6 +19,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+      - name: Check signed Guard and voting packets against the experimental Solana Kit
+        if: matrix.node == '24.22.1'
+        run: |
+          npm ci --prefix tests/interop/solana-kit --ignore-scripts --no-audit --no-fund
+          node --test tests/interop/solana-kit/protocol.test.mjs
       - name: Check the SLH-DSA known-answer vector and rejection cases
         if: matrix.node == '24.22.1'
         run: cargo test --locked --tests --manifest-path examples/quantum-readiness/verifiers/sphincs/Cargo.toml
@@ -61,6 +66,10 @@ jobs:
           npm init --yes
           npm install --ignore-scripts --no-audit --no-fund "$package"
           node --input-type=module -e 'import {openPaymentOrderStore} from "@qavvi/capsules/order-store"; import {parseAuthorityApprovalPolicy, verifyAuthorityApproval} from "@qavvi/capsules/authority-approval"; import {verifyUsdcPaymentRecovery} from "@qavvi/capsules/usdc"'
+          node --input-type=module -e 'import {verifyGuardedSaleV2} from "@qavvi/capsules/launch-guard"; import {verifyVoteRegistrationTransaction} from "@qavvi/capsules/vote-registration"; import {verifyPeerVoteProof} from "@qavvi/capsules/vote-peer"'
+          node_modules/.bin/qavvi-launch-guard --demo
+          node_modules/.bin/qavvi-vote-registration --demo
+          node_modules/.bin/qavvi-vote-peer --demo
           node_modules/.bin/qavvi-check-usdc --help
           node_modules/.bin/qavvi-recover-usdc --help
           node --input-type=module -e 'import {measureQuantumTransactions, compareQuantumTransactions, simulateQuantumBudget} from "@qavvi/capsules/quantum"'

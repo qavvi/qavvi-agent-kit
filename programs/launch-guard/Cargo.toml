@@ -1,0 +1,39 @@
+[package]
+name = "qavvi-launch-guard"
+edition = "2021"
+rust-version = "1.89"
+version = "0.1.0"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pinocchio = { version = "=0.12.0", default-features = false, features = ["account-resize", "cpi", "copy"] }
+pinocchio-system = "=0.7.1"
+solana-address = { version = "2.8", features = ["decode", "syscalls"] }
+solana-ml-dsa = "=0.1.0"
+solana-sha256-hasher = "3.1"
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+solana-address = { version = "2.8", features = ["curve25519"] }
+solana-sha256-hasher = { version = "3.1", features = ["sha2"] }
+
+[dev-dependencies]
+base64 = "0.22"
+serde_json = "1"
+
+[profile.release]
+overflow-checks = true
+lto = false
+codegen-units = 1
+
+# Match the verifier's upstream release profile. Adding a branch per
+# arithmetic operation exceeds the SBF branch range in its unrolled code.
+# The vault's own arithmetic retains overflow checks.
+[profile.release.package.solana-ml-dsa]
+overflow-checks = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

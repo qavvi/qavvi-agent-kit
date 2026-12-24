@@ -21,6 +21,13 @@ This runs a live encrypted review with example accounts and a fresh mainnet bloc
 
 Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without moving funds. For the MCP bridge, confidential AI tools and repository examples, [install the full Agent Kit from GitHub](docs/README.md#install-the-agent-kit).
 
+## Protocol research in this repository
+
+- [Launch Guard](docs/launch-guard.md) checks the creator's token lock inside a purchase. The compiled Solana program rejected a trade when custody fell one raw unit short. The SDK also fits two ML-DSA-44 signers in a 7,920-byte v2 transaction.
+- [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and verifies peer votes against two epochs of admitted stake. Run the 60% and 59% boundary cases locally.
+
+These are source previews with local tests. They do not change the deployed Launchpad, the published 0.32.0 package or mainnet payment finality.
+
 ## Measure post-quantum transactions
 
 **New in 0.32.0**. Check a signed transaction, see how many compute units (CU) it consumed and set a budget for your next build. Run this offline against the Edgenet transfer included with the SDK.

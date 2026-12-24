@@ -2,6 +2,8 @@
 
 Capsules can answer one question offline. Given a particular Solana block, authenticated validator records and a set of votes, do the signatures and stake meet the rules in [SIMD-0772](https://github.com/solana-foundation/solana-improvement-documents/pull/772)?
 
+For the newer 44-byte peer header and proof of possession, see [the merged proposal checks](simd-0772.md).
+
 This implementation targets [draft revision 2d40958](https://github.com/solana-foundation/solana-improvement-documents/blob/2d40958ce17c733d52a230d374ba1961734c3844/proposals/0772-post-quantum-consensus-safety.md). The included votes are synthetic. The SDK makes no network activation claim. Existing payment checks still use RPC settlement data. A successful block check alone cannot justify crediting a payment.
 
 For an exact payment, [check transaction inclusion and SOL settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality-settlement.md) with additional shred and execution evidence. The block-only results below remain unchanged.

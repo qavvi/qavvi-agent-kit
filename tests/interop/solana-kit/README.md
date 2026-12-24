@@ -53,3 +53,15 @@ git -C "$paykit" checkout --detach FETCH_HEAD
 For this public fixture, both implementations use the same deterministic test seed and the fee payer's address bytes as the ML-DSA context. The 326-byte partially signed transaction becomes 3,995 bytes. Its SHA-256 digest is `27c8565950871dee79429d172b1e73cbc3a291d27bc8c3076656b18995e8c5fd`.
 
 These checks cover [SIMD-0759 transaction encoding](https://github.com/solana-foundation/solana-improvement-documents/blob/74c50984158b8fd7271cd4af95e274aa9b0e96e7/proposals/0759-typed-transaction-signers.md) and signature verification. Settlement, consensus finality and mainnet support are outside their scope.
+
+## Launch Guard and voting keys
+
+From the repository root, run the packet checks against this folder's pinned experimental Solana Kit.
+
+```sh
+npm ci --ignore-scripts
+npm ci --prefix tests/interop/solana-kit --ignore-scripts
+node --test tests/interop/solana-kit/protocol.test.mjs
+```
+
+The local fixtures cover two purchase packets with ML-DSA-44 buyers and sellers, plus all six registration formats from [SIMD-0772](../../../docs/simd-0772.md). The check compares exact signed bytes and derives typed addresses. It does not send transactions.

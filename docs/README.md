@@ -91,7 +91,10 @@ Test [Solana’s v2 transaction format](https://solana.com/upgrades/post-quantum
 
 ## Solana block finality
 
-These tools implement draft SIMD-0772 checks against synthetic examples. Live verification requires authenticated epoch records, validator votes and inclusion evidence. Mainnet checkout uses RPC finality.
+- [Check post-quantum registration and peer votes](simd-0772.md) against the merged proposal.
+- [Rehearse a purchase with a creator lock](launch-guard.md) in the local Solana VM.
+
+The older tools below implement draft SIMD-0772 checks against synthetic examples. Live verification requires authenticated epoch records, validator votes and inclusion evidence. Mainnet checkout uses RPC finality.
 
 - [Check consensus without RPC](consensus.md). [Verify an example in your browser](https://qavvi.xyz/consensus).
 - [Build epoch pins from trusted replay](finality-bootstrap.md) and [assemble a proof from raw votes and data shreds](consensus-build.md).

@@ -160,8 +160,8 @@ function readClassic(bytes) {
 // SIMD-0385 puts the Ed25519 signatures after the message. Keep the
 // measured Edgenet guest's typed-signers.js unchanged. The common reader
 // below validates both versions' account lists and instruction payloads.
-function readV1(bytes) {
-  check(bytes.length <= 4096 && bytes.length >= v2Header, "Invalid v1 size.");
+function readV1(bytes, limit) {
+  check(bytes.length <= limit && bytes.length >= v2Header, "Invalid v1 size.");
   const required = bytes[1],
     readonlySigned = bytes[2];
   const instructionCount = bytes[40],
@@ -231,11 +231,11 @@ function readV1(bytes) {
   };
 }
 
-function readTyped(bytes) {
+function readTyped(bytes, v1Limit) {
   // The existing verifier checks the entire message, all typed signatures,
   // address bindings, instruction indices and exact end of the wire.
   const v1 = bytes[0] === 0x81;
-  const tx = v1 ? readV1(bytes) : inspectTypedTransaction(bytes);
+  const tx = v1 ? readV1(bytes, v1Limit) : inspectTypedTransaction(bytes);
   check(
     tx.signers.every((s) => s.scheme !== "ML-DSA-44" || s.canonical),
     "The readiness profile requires canonical ML-DSA-44 signer addresses.",
@@ -346,6 +346,16 @@ function project(tx) {
 }
 
 export function inspectReadiness(wire) {
+  return inspect(wire, 4096);
+}
+
+// Internal, isolated to the SIMD-0772 size rehearsal under SIMD-0742.
+// The regular readiness entry point keeps its current v1 limit.
+export function inspectRegistrationWire(wire) {
+  return inspect(wire, 8192);
+}
+
+function inspect(wire, v1Limit) {
   check(
     wire instanceof Uint8Array &&
       wire.length > 0 &&
@@ -355,7 +365,7 @@ export function inspectReadiness(wire) {
   const bytes = new Uint8Array(wire);
   const { readonlyUnsigned, ...tx } =
     bytes[0] === 0x81 || bytes[0] === SIMD_0759.versionByte
-      ? readTyped(bytes)
+      ? readTyped(bytes, v1Limit)
       : readClassic(bytes);
   const writableAccountIndices = [];
   for (let i = 0; i < tx.accountKeys.length; i++) {

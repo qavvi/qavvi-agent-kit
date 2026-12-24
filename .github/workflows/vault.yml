@@ -2,6 +2,15 @@ name: Validate Solana vault
 on:
   push:
     paths:
+      - "programs/launch-guard/**"
+      - "src/launch-guard*.mjs"
+      - "src/guarded-sale.mjs"
+      - "src/capsules/vote-registration.js"
+      - "cli/vote-registration.mjs"
+      - "cli/launch-guard.mjs"
+      - "scripts/launch-guard-fixtures.mjs"
+      - "scripts/test-launch-guard.sh"
+      - "tests/fixtures/authorities/qavvi.json"
       - "programs/qavvi-vault/**"
       - "programs/vault-tests/**"
       - "tests/fixtures/vault-*.json"
@@ -11,6 +20,15 @@ on:
       - ".github/workflows/vault.yml"
   pull_request:
     paths:
+      - "programs/launch-guard/**"
+      - "src/launch-guard*.mjs"
+      - "src/guarded-sale.mjs"
+      - "src/capsules/vote-registration.js"
+      - "cli/vote-registration.mjs"
+      - "cli/launch-guard.mjs"
+      - "scripts/launch-guard-fixtures.mjs"
+      - "scripts/test-launch-guard.sh"
+      - "tests/fixtures/authorities/qavvi.json"
       - "programs/qavvi-vault/**"
       - "programs/vault-tests/**"
       - "tests/fixtures/vault-*.json"
@@ -48,6 +66,11 @@ jobs:
       - name: Install Solana build tools
         if: steps.solana.outputs.cache-hit != 'true'
         run: cargo install cargo-build-sbf --version 4.6.0 --locked --bin cargo-build-sbf --debug
+      - name: Run Launch Guard and SIMD-0772 cross-checks
+        working-directory: .
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:launch-guard
       - name: Build vault for the Solana VM
         run: |
           set -o pipefail
@@ -67,7 +90,6 @@ jobs:
       - name: Build and test the separately addressed pilot
         run: |
           set -euo pipefail
-          npm ci --prefix ../.. --ignore-scripts --no-audit --no-fund
           export SBF_OUT_DIR="$PWD/target/deploy"
           export CARGO_TARGET_DIR="$PWD/../vault-tests/target"
           # Keep the same relative include paths for the signed test vectors.
