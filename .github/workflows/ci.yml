@@ -74,13 +74,21 @@ jobs:
           node --input-type=module <<'PROJECT'
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
-          import {verifyProjectHistory} from "@qavvi/capsules/project-history";
+          import {verifyProjectHistory, compareProjectAuthorityObservation} from "@qavvi/capsules/project-history";
           const read = path => JSON.parse(readFileSync(path, "utf8"));
           const checkpoint = read("project-checkpoint.json");
           assert.equal(checkpoint.headHash, "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f");
           const report = verifyProjectHistory(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint});
           assert.equal(report.status, "unchanged");
           assert.equal(report.chainStateVerified, false);
+          const fixture = name => read("node_modules/@qavvi/capsules/tests/fixtures/project-" + name + ".json");
+          const direct = compareProjectAuthorityObservation(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint}, fixture("authority-direct"), 485596323);
+          assert.equal(direct.status, "match");
+          assert.equal(direct.authority, checkpoint.creator);
+          const shared = compareProjectAuthorityObservation(fixture("mainnet-observation").export, {expectedMint: "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi"}, fixture("authority-shared"), 485596323);
+          assert.equal(shared.reason, "admin-revoked");
+          assert.equal(shared.signedSplitStatus, "match");
+          assert.equal(shared.consensusVerified, false);
           PROJECT
           node_modules/.bin/qavvi-launch-guard --demo
           pin='2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083'

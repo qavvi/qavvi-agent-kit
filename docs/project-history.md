@@ -94,6 +94,53 @@ const result = await observeProjectLaunch(exportedHistory, { expectedMint }, {
 
 For a different RPC, obtain [getGenesisHash](https://solana.com/docs/rpc/http/getgenesishash) and the finalized base64 transaction through your own trusted transport. Pass their result values as `{ genesisHash, transaction }`. A missing or failed transaction, different wire bytes, wrong cluster, different slot, fee, version or resolved lookup accounts fails the comparison. Sponsored records also require matching pre- and post-balances. Reusing the registry's own response for both sides provides no independent evidence.
 
+## Compare the creator and fee split
+
+A project can have a valid signed history after its creator role changes. Check the role at a specific Solana slot before relying on it. Keep that result separate from the launch transaction check.
+
+Replay these two public mainnet observations offline from the repository root. Both archives use finalized reads at slot 485596323 on December 25, 2026 UTC.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+import { compareProjectAuthorityObservation } from "qavvi-agent-kit/solana/project-history";
+
+const read = name => JSON.parse(readFileSync("tests/fixtures/project-" + name + ".json", "utf8"));
+for (const [bundle, expectedMint, archive] of [
+  [read("qavvi"), "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump", "authority-direct"],
+  [read("mainnet-observation").export, "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi", "authority-shared"],
+]) {
+  const result = compareProjectAuthorityObservation(bundle, { expectedMint }, read(archive), 485596323);
+  console.log(result.slot, result.status, result.role ?? result.reason, result.signedSplitStatus);
+}
+JS
+```
+
+| Project | Creator comparison | Signed split |
+| --- | --- | --- |
+| [Qavvi registration](../tests/fixtures/project-authority-direct.json) | `match` with the `curve-creator` at that slot | `not-declared` |
+| [Launch with fee sharing](../tests/fixtures/project-authority-shared.json) | `unavailable` because the stored admin was revoked | `match` for the signed 90/10 allocation |
+
+The second record shows why these checks are separate. The original wallet still receives a share and appears in the admin field. Revocation prevents counting it as an active sharing admin. A matching allocation says nothing about fees earned, distributed, spent or burned.
+
+For a fresh read, choose a recent finalized slot independently and pass it as `minimumSlot`. Reusing the archive slot would allow a stale response. The [optional Node helper](../examples/solana/project-observation.mjs) sends your IP and the two public account addresses to the selected RPC. It supports only the public mainnet origin.
+
+```js
+import { observeProjectAuthority } from "./examples/solana/project-observation.mjs";
+
+const result = await observeProjectAuthority(exportedHistory, { expectedMint, checkpoint }, {
+  endpoint: "https://api.mainnet-beta.solana.com",
+  minimumSlot,
+});
+```
+
+For another trusted transport, derive `addresses = projectAuthorityAccounts(expectedMint)`. Fetch the mainnet genesis hash and request both addresses in that order in **one** [getMultipleAccounts](https://solana.com/docs/rpc/http/getmultipleaccounts) call with `{ commitment: "finalized", encoding: "base64", minContextSlot: minimumSlot }`. Pass `{ genesisHash, addresses, accounts }` as evidence, with the complete RPC result (context and value) in `accounts`. The node is responsible for address order, finality and truthful account bytes. The caller sets a positive slot floor. Neither check proves consensus or guarantees the latest state.
+
+- **Creator.** `match` or `mismatch` compares the signed creator to the curve's direct creator or the active, unrevoked version 2 sharing admin. Check `role` to see which field was compared. This is a public address comparison. It cannot establish possession of a private key, mint authority or treasury control.
+- **Unavailable.** Missing accounts, holder rewards, unsupported signer addresses, paused or legacy sharing, and revoked admins yield `unavailable` with a reason. Never substitute a fee recipient. A detached sharing account cannot override the curve creator.
+- **Allocation.** `signedSplitStatus` compares both addresses and exact shares against a linked, active version 2 configuration with revoked admin and a SOL quote. An absent required account yields `unavailable`. Registrations and legacy launches have no signed allocation and yield `not-declared`.
+- **Rejected input.** Invalid history, rollback, divergence, stale observations, wrong cluster, malformed shares and unsupported layouts throw. Keep the previous checkpoint on any failure. The supported account fields follow the Pump [curve](https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump.json) and [sharing](https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump_fees.json) definitions. Recheck compatibility before adopting new account versions.
+
 ## What the evidence covers
 
 Each record commits to the canonical v1 payload. The verifier checks the creator's Ed25519 and the project's ML-DSA-65 signatures, signers, previous hashes and sequence. Record positions establish order. The check cannot establish trusted wall-clock times, the absence of later records or which branch of two signed histories is authoritative.

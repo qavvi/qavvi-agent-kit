@@ -42,6 +42,8 @@ export interface ProjectLaunch {
   readonly signature: string;
   readonly messageHash: string;
   readonly version: 0 | "legacy";
+  /** Recipient of the signed 10% share, if declared in the launch. */
+  readonly signedFeeRecipient: string | null;
   readonly signedTransactionVerified: true;
   readonly executionVerified: false;
 }
@@ -107,3 +109,66 @@ export function compareProjectLaunchObservation(
   options: ProjectHistoryOptions,
   evidence: { genesisHash: string; transaction: unknown },
 ): ProjectLaunchObservation;
+
+/** Canonical Pump curve and fee-sharing configuration, in RPC request order. */
+export function projectAuthorityAccounts(
+  mint: string,
+): readonly [string, string];
+
+export interface ProjectAuthorityEvidence {
+  readonly genesisHash: string;
+  readonly addresses: readonly [string, string];
+  /** A single finalized getMultipleAccounts result with base64 data. */
+  readonly accounts: unknown;
+}
+
+export interface ProjectSharingConfig {
+  readonly version: 1 | 2;
+  readonly active: boolean;
+  /** May remain set after revocation. Use the observation's role to compare. */
+  readonly storedAdmin: string | null;
+  readonly adminRevoked: boolean;
+  readonly recipients: readonly Readonly<{ address: string; bps: number }>[];
+}
+
+export type ProjectAuthorityObservation = Readonly<
+  {
+    history: ProjectHistoryReport & { checkpoint: ProjectCheckpoint };
+    genesisHash: string;
+    slot: number;
+    curveAddress: string;
+    sharingAddress: string;
+    curveCreator: string | null;
+    sharing: ProjectSharingConfig | null;
+    signedSplitStatus: "match" | "mismatch" | "unavailable" | "not-declared";
+    consensusVerified: false;
+  } & (
+    | {
+        status: "match" | "mismatch";
+        role: "curve-creator" | "sharing-admin";
+        authority: string;
+        reason: null;
+      }
+    | {
+        status: "unavailable";
+        role: null;
+        authority: null;
+        reason:
+          | "missing-curve"
+          | "missing-config"
+          | "holder-rewards"
+          | "paused"
+          | "legacy-locked"
+          | "admin-revoked"
+          | "unsupported-authority";
+      }
+  )
+>;
+
+/** Compare a signed creator and any signed split to a single RPC observation at or after the caller's slot floor. */
+export function compareProjectAuthorityObservation(
+  bundle: unknown,
+  options: ProjectHistoryOptions,
+  evidence: ProjectAuthorityEvidence,
+  minimumSlot: number,
+): ProjectAuthorityObservation;

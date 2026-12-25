@@ -14,6 +14,7 @@ import { TOKEN_PROGRAM_ID, associatedTokenAddress } from "./capsules/token.js";
 
 const pump = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 const fees = "pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ";
+export { pump as pumpProgram, fees as pumpFeesProgram };
 const amm = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA";
 const mayhem = "MAyhSmzXzV1pTf7LsNkrNwkWKTo4ougAJ1PPg47MD4e";
 const system = "11111111111111111111111111111111";
@@ -497,6 +498,7 @@ export function checkLaunchBinding(p, fingerprint, proof, observation) {
     signature,
     messageHash: p.messageHash,
     version: p.feeTable ? 0 : "legacy",
+    signedFeeRecipient: p.feeWallet ?? null,
     signedTransactionVerified: true,
     executionVerified: false,
   });

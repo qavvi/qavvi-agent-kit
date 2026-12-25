@@ -4,6 +4,8 @@ import { address, fields } from "./capsules/wire.js";
 import { mainnetGenesis } from "./capsules/devnet-rpc.js";
 import { verifyProjectRecord } from "./project-record.mjs";
 import { checkLaunchBinding, readProjectExecution } from "./project-launch.mjs";
+import { compareCreator } from "./project-authority.mjs";
+export { projectAuthorityAccounts } from "./project-authority.mjs";
 
 const maxRows = 4096;
 const format = "qavvi.project-checkpoint.v1";
@@ -229,6 +231,25 @@ export function verifyProjectHistory(bundle, options) {
   } catch {
     // Neither input nor dependency errors are safe to echo to another tool.
     throw Error("Could not verify project history against the supplied pins.");
+  }
+}
+
+// Check a creator separately from a launch. An older signature remains
+// valid even if the corresponding on-chain role has since changed.
+export function compareProjectAuthorityObservation(
+  bundle,
+  options,
+  evidence,
+  minimumSlot,
+) {
+  try {
+    const history = replay(bundle, options);
+    check(history.checkpoint !== null);
+    return compareCreator(history, evidence, minimumSlot);
+  } catch {
+    throw Error(
+      "Could not compare the signed project with the supplied authority observation.",
+    );
   }
 }
 

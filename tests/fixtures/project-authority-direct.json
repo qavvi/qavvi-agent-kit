@@ -1,0 +1,24 @@
+{
+  "genesisHash": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "addresses": [
+    "EangT4f5fCuoXwGFEzoE6ueHzHGC1naRBz4gFHHGFesU",
+    "WMr28kRmMq36pkYPXLNFYXW89jifeAfG9YBRoLPoyrA"
+  ],
+  "accounts": {
+    "context": {
+      "slot": 485596323
+    },
+    "value": [
+      {
+        "data": [
+          "F7f4N2DYrGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAxqR+jQMAAXqyw1fAQ3g1VVDy7TXqEe77LMrr86ze/jzYAeFZmzVyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACsI/wGAAAAAAAAAAAAAAAAAAAAAAAAALC+4xwAAAAAerLDV8BDeDVVUPLtNeoR7vssyuvzrN7+PNgB4VmbNXI=",
+          "base64"
+        ],
+        "executable": false,
+        "owner": "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+        "space": 206
+      },
+      null
+    ]
+  }
+}

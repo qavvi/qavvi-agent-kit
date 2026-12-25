@@ -1,9 +1,13 @@
 // Opt in by supplying the public mainnet HTTPS origin. That node sees the
-// caller's IP and verified launch signature. Its answer is one observation.
+// caller's IP and the verified launch signature or the two public authority
+// addresses. Its answer is one observation.
 import { isDeepStrictEqual } from "node:util";
+import { fields } from "../../src/capsules/wire.js";
 import { mainnetGenesis } from "../../src/capsules/devnet-rpc.js";
 import {
+  compareProjectAuthorityObservation,
   compareProjectLaunchObservation,
+  projectAuthorityAccounts,
   verifyProjectHistory,
 } from "../../src/project-history.mjs";
 
@@ -59,12 +63,10 @@ async function read(fetchImpl, signal, method, params, limit) {
   return reply.result;
 }
 
-export async function observeProjectLaunch(bundle, options, transport) {
+async function queryMainnet(transport, method, params, limit) {
   const controller = new AbortController();
   let timer;
   try {
-    const history = verifyProjectHistory(bundle, options);
-    if (!history.launch || !history.checkpoint) throw Error();
     const { endpoint, fetchImpl = globalThis.fetch } = transport;
     if (
       (endpoint !== origin && endpoint !== origin + "/") ||
@@ -80,15 +82,32 @@ export async function observeProjectLaunch(bundle, options, transport) {
         reject(Error());
       }, 10_000);
     });
-    const rpc = (method, params, limit) =>
-      Promise.race([
-        read(fetchImpl, controller.signal, method, params, limit),
-        deadline,
-      ]);
+    const rpc = (...args) =>
+      Promise.race([read(fetchImpl, controller.signal, ...args), deadline]);
 
     const genesisHash = await rpc("getGenesisHash", [], 4096);
     if (genesisHash !== mainnetGenesis) throw Error();
-    const transaction = await rpc(
+    return { genesisHash, value: await rpc(method, params, limit) };
+  } catch (error) {
+    controller.abort();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Reject a changed history or changed pins across the asynchronous reads.
+function checked(history, result) {
+  if (!isDeepStrictEqual(result.history, history)) throw Error();
+  return result;
+}
+
+export async function observeProjectLaunch(bundle, options, transport) {
+  try {
+    const history = verifyProjectHistory(bundle, options);
+    if (!history.launch || !history.checkpoint) throw Error();
+    const { genesisHash, value: transaction } = await queryMainnet(
+      transport,
       "getTransaction",
       [
         history.launch.signature,
@@ -104,15 +123,50 @@ export async function observeProjectLaunch(bundle, options, transport) {
       genesisHash,
       transaction,
     });
-    // Reject a changed history or changed pins across the asynchronous reads.
-    if (!isDeepStrictEqual(result.history, history)) throw Error();
-    return result;
+    return checked(history, result);
   } catch {
-    controller.abort();
     throw Error(
       "Could not corroborate the project launch with the public RPC.",
     );
-  } finally {
-    clearTimeout(timer);
+  }
+}
+
+export async function observeProjectAuthority(bundle, options, transport) {
+  try {
+    const history = verifyProjectHistory(bundle, options);
+    if (!history.checkpoint) throw Error();
+
+    // Capture the caller's minimum slot once, before either asynchronous read.
+    // Never take an address, endpoint or minimum slot from registry data.
+    const settings = fields(transport, [
+      "endpoint",
+      "minimumSlot",
+      ...(Object.hasOwn(transport, "fetchImpl") ? ["fetchImpl"] : []),
+    ]);
+    const { minimumSlot } = settings;
+    if (!Number.isSafeInteger(minimumSlot) || minimumSlot < 1) throw Error();
+    const addresses = projectAuthorityAccounts(history.mint);
+    const { genesisHash, value: accounts } = await queryMainnet(
+      settings,
+      "getMultipleAccounts",
+      [
+        addresses,
+        {
+          commitment: "finalized",
+          encoding: "base64",
+          minContextSlot: minimumSlot,
+        },
+      ],
+      32 * 1024,
+    );
+    const result = compareProjectAuthorityObservation(
+      bundle,
+      options,
+      { genesisHash, addresses, accounts },
+      minimumSlot,
+    );
+    return checked(history, result);
+  } catch {
+    throw Error("Could not compare project authority with the public RPC.");
   }
 }

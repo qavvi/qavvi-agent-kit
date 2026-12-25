@@ -42,7 +42,7 @@ The command verifies an encrypted review of an unsigned 1 USDC transfer. It neve
 
 ## Check a Launchpad project
 
-[Verify a downloaded project history](project-history.md), save a checkpoint and identify later link changes, signing key rotations and treasury approvals. The guide includes a mainnet transaction comparison and a separate offline replay of Qavvi’s own registration.
+[Verify a downloaded project history](project-history.md), save a checkpoint and identify later link changes, signing key rotations and treasury approvals. Replay a mainnet launch and [compare the creator and fee split](project-history.md#compare-the-creator-and-fee-split) with independent account observations.
 
 ## Check a deployment before release
 
