@@ -159,6 +159,35 @@ jobs:
 
 Use a clean Linux runner with Bash, Node 22 or 24 and npm. The action accepts a single regular file at the workspace root. To change its name, update both `sparse-checkout` and the action's `history` input. Do not load an action from the candidate checkout. The pinned action installs its locked dependencies in a temporary directory with install scripts disabled. Verification uses local data and needs no RPC, wallet, secrets or write permission. For a fully offline job, preinstall the trusted kit and use the CLI above.
 
+## Import history and checkpoint files
+
+Use the review branch for these two import functions and the prepared creator check below. The published 0.33.0 SDK accepts parsed objects. Its CLI already checks raw files.
+
+Pass the original UTF-8 bytes as a `Uint8Array` or Node `Buffer`. Ordinary `JSON.parse` and `Response.json()` may discard duplicate keys or round numbers before the verifier sees them. When handling uploads, cap the stream before buffering it. The history limit is 32 MiB and the checkpoint limit is 4 KiB.
+
+After saving `qavvi-first.json` in the registration example, run this from the checkout.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+import {
+  parseProjectCheckpoint,
+  parseProjectHistory,
+  verifyProjectHistory,
+} from "qavvi-agent-kit/solana/project-history";
+
+const expectedMint = "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump";
+const checkpoint = parseProjectCheckpoint(readFileSync("qavvi-first.json"), expectedMint);
+const history = parseProjectHistory(readFileSync("tests/fixtures/project-qavvi.json"));
+const report = verifyProjectHistory(history, { expectedMint, checkpoint });
+console.log(report.status, report.records, report.chainStateVerified);
+JS
+```
+
+Expect `unchanged 1 false`. The parser checks the history file format and row count. Only the verifier checks the signatures and record order. A checkpoint must match the expected mint and come from a source you trust separately. Anyone can construct a correctly formatted checkpoint.
+
+Keep the saved checkpoint on any error. Never fall back to a first visit when a saved file fails to load. If the report shows new records, inspect them and ask for approval before replacing the checkpoint. For an automated gate, use `checkProjectHistoryPin` with the same inputs.
+
 ## Integrate the verifier
 
 ```js

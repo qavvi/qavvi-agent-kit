@@ -96,18 +96,21 @@ jobs:
           node --input-type=module <<'PROJECT'
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
-          import {verifyProjectHistory, checkProjectHistoryPin, compareProjectAuthorityObservation} from "@qavvi/capsules/project-history";
+          import {parseProjectCheckpoint, parseProjectHistory, verifyProjectHistory, checkProjectHistoryPin, compareProjectAuthorityObservation} from "@qavvi/capsules/project-history";
           const read = path => JSON.parse(readFileSync(path, "utf8"));
-          const checkpoint = read("project-checkpoint.json");
+          const expectedMint = process.env.PROJECT_MINT;
+          const checkpoint = parseProjectCheckpoint(readFileSync("project-checkpoint.json"), expectedMint);
+          const history = parseProjectHistory(readFileSync(process.env.PROJECT_EXPORT));
+          const options = {expectedMint, checkpoint};
           assert.equal(checkpoint.headHash, "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f");
-          const report = verifyProjectHistory(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint});
+          const report = verifyProjectHistory(history, options);
           assert.equal(report.status, "unchanged");
           assert.equal(report.chainStateVerified, false);
-          const decision = checkProjectHistoryPin(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint});
+          const decision = checkProjectHistoryPin(history, options);
           assert.equal(decision.allowed, true);
           assert.deepEqual(read("project-decision.json"), decision);
           const fixture = name => read("node_modules/@qavvi/capsules/tests/fixtures/project-" + name + ".json");
-          const direct = compareProjectAuthorityObservation(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint}, fixture("authority-direct"), 485596323);
+          const direct = compareProjectAuthorityObservation(history, options, fixture("authority-direct"), 485596323);
           assert.equal(direct.status, "match");
           assert.equal(direct.authority, checkpoint.creator);
           const shared = compareProjectAuthorityObservation(fixture("mainnet-observation").export, {expectedMint: "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi"}, fixture("authority-shared"), 485596323);

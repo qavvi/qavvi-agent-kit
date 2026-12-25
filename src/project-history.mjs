@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { address, fields } from "./capsules/wire.js";
 import { mainnetGenesis } from "./capsules/devnet-rpc.js";
+import { maxCheckpointBytes, parseProjectJson } from "./project-json.mjs";
 import { verifyProjectRecord } from "./project-record.mjs";
 import { checkLaunchBinding, readProjectExecution } from "./project-launch.mjs";
 import {
@@ -55,6 +56,38 @@ function readCheckpoint(value, mint) {
       : c.firstHash !== c.headHash,
   );
   return c;
+}
+
+function historyEnvelope(bundle) {
+  const data = shape(bundle, ["mint", "rows"], ["more", "snapshot"]);
+  check(!Object.hasOwn(data, "more") || data.more === false);
+  const { rows } = data;
+  check(Array.isArray(rows));
+  const count = rows.length;
+  check(Number.isSafeInteger(count) && count > 0 && count <= maxRows);
+  return { data, count };
+}
+
+// Parsing only checks the file encoding and envelope. Keep signature checks
+// and the caller's independent trust decisions in the existing verifier.
+export function parseProjectHistory(bytes) {
+  try {
+    const { data } = historyEnvelope(parseProjectJson(bytes));
+    address(data.mint);
+    return data;
+  } catch {
+    throw Error("Could not parse the project history.");
+  }
+}
+
+export function parseProjectCheckpoint(bytes, expectedMint) {
+  try {
+    address(expectedMint);
+    const data = parseProjectJson(bytes, maxCheckpointBytes);
+    return Object.freeze(readCheckpoint(data, expectedMint));
+  } catch {
+    throw Error("Could not parse the project checkpoint.");
+  }
 }
 
 function readOptions(options) {
@@ -135,14 +168,9 @@ function replay(bundle, pins, observation, trace) {
     initialFingerprint,
     checkpoint: pin,
   } = pins;
-  const data = shape(bundle, ["mint", "rows"], ["more", "snapshot"]);
-  check(
-    data.mint === mint && (!Object.hasOwn(data, "more") || data.more === false),
-  );
+  const { data, count } = historyEnvelope(bundle);
+  check(data.mint === mint);
   const { rows } = data;
-  check(Array.isArray(rows));
-  const count = rows.length;
-  check(Number.isSafeInteger(count) && count > 0 && count <= maxRows);
   const changes = [];
   let first,
     head,

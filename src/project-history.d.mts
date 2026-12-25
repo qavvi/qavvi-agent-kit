@@ -84,6 +84,15 @@ export type ProjectHistoryReport = Readonly<
     )
 >;
 
+/** Decode up to 32 MiB of UTF-8. The contents remain untrusted until verified. */
+export function parseProjectHistory(bytes: Uint8Array): unknown;
+
+/** Decode up to 4 KiB and check the expected mint. Authenticate the source separately. */
+export function parseProjectCheckpoint(
+  bytes: Uint8Array,
+  expectedMint: string,
+): ProjectCheckpoint;
+
 /** Verify the signed contents of a parsed public history. Throws on malformed, unsupported or invalid evidence. */
 export function verifyProjectHistory(
   bundle: unknown,

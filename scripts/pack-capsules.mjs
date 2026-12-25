@@ -189,6 +189,7 @@ try {
     "src/capsules/authority-lock.d.ts",
     "cli/project-history.mjs",
     "cli/project-json.mjs",
+    "src/project-json.mjs",
     "src/project-history.mjs",
     "src/project-history.d.mts",
     "src/project-authority.mjs",
