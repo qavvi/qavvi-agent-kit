@@ -241,6 +241,10 @@ const result = await observeProjectLaunch(exportedHistory, { expectedMint }, {
 
 The helper checks the launch before the first request and again after the response. Use plain data for the transport settings. Pass only `endpoint` and, for a custom reader, an optional `fetchImpl` function. Both requests share a ten-second deadline. A failed check stops without retrying or changing your checkpoint.
 
+Both Node readers check the raw RPC response before comparing it with your export. They reject duplicate JSON fields, including escaped names that decode to the same key, and nesting beyond 32 levels. A conflicting genesis response stops the second request. Slots, fees, numeric transaction versions, account sizes and sponsored balances must use plain unsigned integers within JavaScript’s safe range. A fraction or exponent that rounds to the expected value fails the check. Unrelated fields such as a large rent epoch or a decimal display amount do not affect it.
+
+These checks apply to the optional Node transport. A custom reader must check the original response bytes itself. Once a parser has discarded a duplicate field or rounded a number, the SDK cannot recover the original value. Run `node --test tests/project-rpc-json.test.mjs` from the Agent Kit checkout for offline examples.
+
 ### Check inputs across an asynchronous read
 
 If your app supplies its own RPC reader, prepare the comparison **before** sending a request. The SDK checks the signed history, pins, exact transaction bytes, claimed slot and fee, and both balance vectors for sponsored launches. Keep the export and options unchanged until the response arrives. A difference between the initial and final checks fails even if the final export matches the RPC. Unrelated log messages and timestamps do not affect the result.

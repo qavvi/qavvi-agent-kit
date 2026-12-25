@@ -13,6 +13,43 @@ import {
 
 const origin = "https://api.mainnet-beta.solana.com";
 
+// For valid JSON every colon outside a string names exactly one member.
+// Duplicate names (even escaped ones) collapse during JSON.parse, so the
+// surviving objects then have fewer keys. Bound nesting before the reviver.
+function parseReply(text) {
+  let members = 0;
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ":") members++;
+    else if (c === "{" || c === "[") {
+      if (++depth > 32) throw Error();
+    } else if (c === "}" || c === "]") depth--;
+  }
+  const reply = JSON.parse(text, (_, value, context) => {
+    if (value !== null && typeof value === "object" && !Array.isArray(value))
+      members -= Object.keys(value).length;
+    // Only exact unsigned integer tokens may participate in comparisons.
+    // NaN cannot equal a valid slot, fee, version, space or balance, while
+    // unrelated u64 metadata and UI decimals can still be ignored.
+    if (
+      typeof value === "number" &&
+      (!Number.isSafeInteger(value) ||
+        value < 0 ||
+        context.source !== String(value))
+    )
+      return NaN;
+    return value;
+  });
+  if (members !== 0) throw Error();
+  return reply;
+}
+
 async function read(fetchImpl, signal, method, params, limit) {
   signal.throwIfAborted();
   const id = crypto.randomUUID();
@@ -49,7 +86,7 @@ async function read(fetchImpl, signal, method, params, limit) {
     size += chunk.length;
   }
   signal.throwIfAborted();
-  const reply = JSON.parse(
+  const reply = parseReply(
     new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)),
   );
   if (
