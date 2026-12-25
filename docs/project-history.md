@@ -130,6 +130,27 @@ Only `expectedMint` is required. Omit optional properties when absent. Pass plai
 
 The CLI accepts regular UTF-8 JSON files up to 32 MiB for histories and 4 KiB for checkpoints. Use JSON as serialized by the browser, optionally pretty printed. Duplicate fields, alternate escape spellings and lossy numbers are rejected. The verifier accepts 1 to 4,096 contiguous rows starting at sequence zero. Supply a complete export with `mint` and `rows`. An API page marked `more: true` is incomplete.
 
+The byte and record limits are independent. Key rotations can make an export exceed 32 MiB before it reaches 4,096 records. Keep the original file intact. Removing signed rows changes what the verifier can establish.
+
+## Measure local verification
+
+From the [Agent Kit source checkout](../scripts/benchmark-project-history.mjs) with dependencies installed, measure one file using an independently known mint. Each invocation runs in a fresh Node process. It reads local data, checks the signed records and prints counts, timings and peak process memory. It never saves a checkpoint.
+
+```sh
+node scripts/benchmark-project-history.mjs tests/fixtures/project-qavvi.json \
+  --mint F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
+node scripts/benchmark-project-history.mjs --batch 4096
+node scripts/benchmark-project-history.mjs --boundary
+```
+
+| Workload | What the measurement covers |
+| --- | --- |
+| Single export | One linked history. Replace the file and mint together to measure your own export. Invalid evidence exits nonzero. |
+| Independent fixture replays | The batch above checks the signed five-record fixture 819 times and its first record once. That is 4,096 record checks across 820 separate histories. The longest linked history is five records. |
+| Broken link rejection | A 32 MiB JSON file with 4,096 rows is constructed in memory. The script verifies the five-row prefix separately and requires rejection of the repeated update at sequence five. This measures input handling and early rejection. |
+
+`parseMs` covers decoding, structural limits and canonical JSON checks. `verifyMs` covers signature and history checks. `rejectMs` times only the failing verification. File reads, input construction and module loading are outside these timers. `peakRssKiB` includes the entire process, including setup. Compare like workloads on the same machine and Node version. Only the single-export mode measures how long it takes to verify a specific project from start to tip.
+
 ## Reproduce a mainnet comparison
 
 The [archived launch and RPC observation](../tests/fixtures/project-mainnet-observation.json) contain the public signed record and the fields needed from a separate [getTransaction result](https://solana.com/docs/rpc/http/gettransaction). The read used base64, finalized commitment and maximum transaction version 0 on December 24, 2026 UTC. The export's fee and slot are unsigned. Compare them with a separately selected RPC.

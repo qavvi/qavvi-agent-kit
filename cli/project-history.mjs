@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 import { constants } from "node:fs";
 import { parseArgs } from "node:util";
+import {
+  maxCheckpointBytes,
+  maxHistoryBytes,
+  parseProjectJson,
+} from "./project-json.mjs";
 import { readPacket } from "./vote-input.mjs";
 import { saveFinalityCheckpoint } from "../src/capsules/finality-files.js";
 
@@ -49,49 +54,7 @@ function options(args) {
 
 function readJson(file, limit) {
   if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK) throw Error();
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(readPacket(file, limit));
-  // A 32 MiB file could otherwise expand to millions of tiny arrays. The
-  // export has at most 4096 shallow signed rows. Bound structural elements
-  // and whitespace splits before allocating the parsed object graph.
-  let budget = 1_000_000;
-  let depth = 0;
-  let quoted = false;
-  let start = 0;
-  let compact = "";
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') quoted = !quoted;
-    else if (quoted) {
-      if (c === "\\") i++;
-    } else if (c === "{" || c === "[") {
-      if (++depth > 32) throw Error();
-      budget--;
-    } else if (c === "}" || c === "]") depth--;
-    else if (c === ",") budget--;
-    else if (c === " " || c === "\t" || c === "\n" || c === "\r") {
-      if (start < i) {
-        budget--;
-        compact += text.slice(start, i);
-      }
-      start = i + 1;
-    }
-    if (budget < 0) throw Error();
-  }
-  compact += text.slice(start);
-  // Compare with the browser's JSON encoding, allowing pretty printing.
-  // This rejects duplicate fields and numbers that lose precision in JS.
-  const data = JSON.parse(text);
-  if (
-    !data ||
-    typeof data !== "object" ||
-    Array.isArray(data) ||
-    JSON.stringify(data) !== compact
-  )
-    throw Error();
-  return data;
+  return parseProjectJson(readPacket(file, limit), limit);
 }
 
 let failure = "Invalid arguments. See node cli/project-history.mjs --help.";
@@ -107,10 +70,10 @@ async function main(args) {
   if (opts.key) pins.initialFingerprint = opts.key;
   if (opts.checkpoint) {
     failure = "Could not read the local checkpoint.";
-    pins.checkpoint = readJson(opts.checkpoint, 4096);
+    pins.checkpoint = readJson(opts.checkpoint, maxCheckpointBytes);
   }
   failure = "Could not read the local project history.";
-  const bundle = readJson(opts.file, 32 * 1024 * 1024);
+  const bundle = readJson(opts.file, maxHistoryBytes);
   failure = "Could not load the local verifier. Check the kit installation.";
   const { verifyProjectHistory, checkProjectHistoryPin } = await import(
     "../src/project-history.mjs"
