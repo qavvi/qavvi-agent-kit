@@ -55,7 +55,23 @@ Here the archived registration is the original. For your own project, substitute
 | `shorter` | Every supplied record matches the beginning of the original. Later records are missing. |
 | `diverged` | The two exports have different signed records at the same position, even if one export is shorter. |
 
-`sharedRecords` counts matching records from the start. For a fork at the second record, it is `1` and `firstDifference.sequence` is `1` because numbering starts at zero. Compare `referenceHash` and `candidateHash` at that position in the respective exports. With no conflicting pair, `firstDifference` is `null`. Unsigned registry metadata does not affect the comparison.
+`sharedRecords` counts matching records from the start. For a fork at the second record, it is `1` and `firstDifference.sequence` is `1` because numbering starts at zero. Compare `referenceHash` and `candidateHash` at that position in the respective exports. With no conflicting pair, `firstDifference` is `null`. Unsigned registry metadata never changes the signed status or the saved checkpoint.
+
+When both exports start with the same signed launch, `launchClaims` shows the slot and transaction fee in lamports reported by each file. The signed records can be `unchanged` while the reported fee differs. A later fork still permits comparison of the shared launch. Registrations and histories with different first records omit `launchClaims`.
+
+For example, one file might report a fee of 10,000 lamports and the other 10,001.
+
+```json
+{
+  "reference": { "slot": 485011906, "feeLamports": 10000 },
+  "candidate": { "slot": 485011906, "feeLamports": 10001 },
+  "slotChanged": false,
+  "feeChanged": true,
+  "executionVerified": false
+}
+```
+
+This example changes the fee in a local copy. Neither file establishes what Solana charged. Even two identical claims can be wrong. To check the launch, compare each export with a separate Solana observation using `compareProjectLaunchObservation`.
 
 ```js
 import { compareProjectHistories } from "qavvi-agent-kit/solana/project-history";
@@ -68,9 +84,13 @@ if (result.status === "diverged") {
   const { sequence, referenceHash, candidateHash } = result.firstDifference;
   console.log(sequence, referenceHash, candidateHash);
 }
+const claims = result.launchClaims;
+if (claims && (claims.slotChanged || claims.feeChanged)) {
+  console.log("Check launch claims against Solana", claims.reference, claims.candidate);
+}
 ```
 
-This mode returns no replacement checkpoint and never selects a winning history. Preserve both exports if they conflict. It cannot establish freshness, launch execution, current authority or treasury settlement. With `--reference`, only `unchanged` exits 0. Differences and verification failures exit 1. Argument errors exit 2. Use this mode separately from `--save-checkpoint` and `--require-unchanged`.
+This mode returns no replacement checkpoint and never selects a winning history. Preserve both exports if they conflict. It cannot establish freshness, launch execution, current authority or treasury settlement. With `--reference`, only `unchanged` exits 0, even if the unsigned claims differ. Signed changes and verification failures exit 1. Argument errors exit 2. Use this mode separately from `--save-checkpoint` and `--require-unchanged`.
 
 ## Require review in CI
 

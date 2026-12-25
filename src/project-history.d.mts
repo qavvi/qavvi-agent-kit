@@ -90,12 +90,26 @@ export function verifyProjectHistory(
   options: ProjectHistoryOptions,
 ): ProjectHistoryReport;
 
+/** Unsigned execution metadata reported in one launch export. */
+export interface ProjectLaunchClaims {
+  readonly slot: number;
+  readonly feeLamports: number;
+}
+
 export type ProjectHistoryComparison = Readonly<
   {
     referenceRecords: number;
     candidateRecords: number;
     /** Number of consecutive identical signed records from the start. */
     sharedRecords: number;
+    /** Only present for a shared signed launch. Independent of the signed status and pin policy. */
+    launchClaims?: Readonly<{
+      reference: ProjectLaunchClaims;
+      candidate: ProjectLaunchClaims;
+      slotChanged: boolean;
+      feeChanged: boolean;
+      executionVerified: false;
+    }>;
     chainStateVerified: false;
     completenessVerified: false;
   } & (

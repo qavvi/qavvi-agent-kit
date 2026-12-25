@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   checkProjectHistoryPin,
   compareProjectHistories,
+  compareProjectLaunchObservation,
   verifyProjectHistory,
 } from "../src/project-history.mjs";
 
@@ -74,6 +75,7 @@ function expectComparison(reference, candidate, pin, status, sharedRecords) {
 test("unsigned metadata is ignored and the rotation activates its new key at the pin", () => {
   const copy = structuredClone(rotated);
   copy.snapshot = { creator: other.mint };
+  copy.rows[0].proof = fixture("launch").rows[0].proof;
   copy.rows[1].created_at = "2050-01-01T00:00:00Z";
   copy.rows[2].proof = { website: "https://untrusted.example" };
   expectComparison(rotated, copy, rotationPin, "unchanged", 3);
@@ -166,4 +168,122 @@ test("matching signed hashes still require a valid launch transaction in each ex
   unrelated.rows[0].proof = fixture("launch").rows[0].proof;
   reject(original, unrelated, options);
   reject(unrelated, original, options);
+});
+
+test("slot and fee claims are independent of signed differences, pin policy and RPC evidence", () => {
+  const { export: original, evidence } = fixture("mainnet-observation");
+  const expectedMint = original.mint;
+  const { checkpoint } = verifyProjectHistory(original, { expectedMint });
+  const pins = { expectedMint, checkpoint };
+  const gate = checkProjectHistoryPin(original, pins);
+  const reference = { slot: 485011906, feeLamports: 10000 };
+  for (const [slot, feeLamports] of [
+    [485011906, 10000],
+    [485011907, 10000],
+    [485011906, 10001],
+    [485011905, 9999],
+  ]) {
+    const changed = structuredClone(original);
+    const execution = changed.rows[0].proof.execution;
+    execution.slot = slot;
+    execution.meta.fee = feeLamports;
+    execution.meta.logMessages = ["\n::error::untrusted"];
+    const candidate = { slot, feeLamports };
+    const slotChanged = slot !== reference.slot;
+    const feeChanged = feeLamports !== reference.feeLamports;
+    for (const reversed of [false, true]) {
+      const report = reversed
+        ? compareProjectHistories(changed, original, pins)
+        : compareProjectHistories(original, changed, pins);
+      assert.deepEqual(report, {
+        status: "unchanged",
+        referenceRecords: 1,
+        candidateRecords: 1,
+        sharedRecords: 1,
+        firstDifference: null,
+        launchClaims: {
+          reference: reversed ? candidate : reference,
+          candidate: reversed ? reference : candidate,
+          slotChanged,
+          feeChanged,
+          executionVerified: false,
+        },
+        chainStateVerified: false,
+        completenessVerified: false,
+      });
+      assert.ok(Object.isFrozen(report.launchClaims));
+      assert.ok(Object.isFrozen(report.launchClaims.reference));
+      assert.ok(Object.isFrozen(report.launchClaims.candidate));
+    }
+    assert.deepEqual(
+      verifyProjectHistory(changed, pins).checkpoint,
+      checkpoint,
+    );
+    assert.deepEqual(checkProjectHistoryPin(changed, pins), gate);
+    if (slotChanged || feeChanged)
+      assert.throws(() =>
+        compareProjectLaunchObservation(changed, pins, evidence),
+      );
+    else
+      assert.equal(
+        compareProjectLaunchObservation(changed, pins, evidence)
+          .transactionMatched,
+        true,
+      );
+  }
+});
+
+test("the comparison retains verified input snapshots even if the original is edited during replay", () => {
+  const original = fixture("launch");
+  const candidate = structuredClone(original);
+  const expectedMint = original.mint;
+  const { checkpoint } = verifyProjectHistory(original, { expectedMint });
+  candidate.rows[0].proof.execution.slot++;
+  candidate.rows = new Proxy(candidate.rows, {
+    getOwnPropertyDescriptor(rows, field) {
+      if (field === "0") {
+        const execution = original.rows[0].proof.execution;
+        execution.slot++;
+        execution.meta.fee++;
+      }
+      return Reflect.getOwnPropertyDescriptor(rows, field);
+    },
+  });
+  const report = compareProjectHistories(original, candidate, {
+    expectedMint,
+    checkpoint,
+  });
+  assert.equal(original.rows[0].proof.execution.slot, 101);
+  assert.deepEqual(report.launchClaims, {
+    reference: { slot: 100, feeLamports: 10000 },
+    candidate: { slot: 101, feeLamports: 10000 },
+    slotChanged: true,
+    feeChanged: false,
+    executionVerified: false,
+  });
+});
+
+test("reporting unsigned claims never relaxes number or sponsored funding checks", () => {
+  for (const original of fixture("launch-profiles")) {
+    const expectedMint = original.mint;
+    const { checkpoint } = verifyProjectHistory(original, { expectedMint });
+    const pins = { expectedMint, checkpoint };
+    const changed = structuredClone(original);
+    const execution = changed.rows[0].proof.execution;
+    execution.slot++;
+    assert.equal(
+      compareProjectHistories(original, changed, pins).launchClaims.slotChanged,
+      true,
+    );
+    if (original.rows[0].record.payload.sponsor) {
+      execution.meta.fee++;
+      reject(original, changed, pins);
+      reject(changed, original, pins);
+    }
+    execution.meta.fee = Number.MAX_SAFE_INTEGER + 1;
+    reject(original, changed, pins);
+    execution.meta.fee = original.rows[0].proof.execution.meta.fee;
+    execution.slot = 0;
+    reject(changed, original, pins);
+  }
 });

@@ -95,7 +95,9 @@ function setup(t) {
     }
     const report = JSON.parse(result.stdout);
     assert.equal(result.stdout, JSON.stringify(report) + "\n");
-    assert.ok(Buffer.byteLength(result.stdout) <= 384);
+    assert.ok(
+      Buffer.byteLength(result.stdout) <= (report.launchClaims ? 640 : 384),
+    );
     return report;
   }
   return { path, write, run };
@@ -248,4 +250,61 @@ test("reference mode requires explicit, unambiguous inputs and forbids saving an
     ["--require-unchanged", ...args],
   ])
     run(argv, 2, "Invalid arguments. See node cli/project-history.mjs --help.");
+});
+
+test("reference prints only bounded launch claims and leaves the signed-only CI decision intact", (t) => {
+  const { run, write } = setup(t);
+  const original = fixture("mainnet-observation").export;
+  const argv = args.with(2, original.mint);
+  const key =
+    "763d84f40b3af3a02961aaacf5aee6a63acbe2742d9fd83b5a13b3d0c0a9a608";
+  const hash =
+    "fd78be75a6e336d669cd51a1b5af550238ce79bda1e07c163ffe16d61532ffa6";
+  write(pin, {
+    format: tip.format,
+    mint: original.mint,
+    creator: "HzCDX3fjoHh2sQjJ5nBUA5Q62TKnJMKGaDKh8eRS8npz",
+    initialFingerprint: key,
+    activeFingerprint: key,
+    firstHash: hash,
+    headHash: hash,
+    sequence: 0,
+  });
+  write(reference, original);
+  const next = structuredClone(original);
+  const execution = next.rows[0].proof.execution;
+  execution.slot = Number.MAX_SAFE_INTEGER;
+  execution.meta.fee = 1;
+  execution.meta.logMessages = ["\n::error::private", "https://example.org"];
+  write(candidate, next);
+  assert.deepEqual(run(argv, 0), {
+    status: "unchanged",
+    referenceRecords: 1,
+    candidateRecords: 1,
+    sharedRecords: 1,
+    firstDifference: null,
+    launchClaims: {
+      reference: { slot: 485011906, feeLamports: 10000 },
+      candidate: { slot: Number.MAX_SAFE_INTEGER, feeLamports: 1 },
+      slotChanged: true,
+      feeChanged: true,
+      executionVerified: false,
+    },
+    chainStateVerified: false,
+    completenessVerified: false,
+  });
+  assert.deepEqual(run([...argv.slice(0, -2), "--require-unchanged"], 0), {
+    status: "unchanged",
+    allowed: true,
+    records: 1,
+    pinnedRecords: 1,
+    changes: { updates: 0, linkChanges: 0, rotations: 0, treasuryApprovals: 0 },
+  });
+  execution.meta.fee = "private";
+  write(candidate, next);
+  run(
+    argv,
+    1,
+    "Could not verify the project history against the supplied pins.",
+  );
 });

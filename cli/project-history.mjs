@@ -19,7 +19,7 @@ const help = {
     "Compare with a trusted checkpoint using --checkpoint. Use --save-checkpoint to create a new file in a trusted local directory. Existing files are never replaced.",
   ci: "With --require-unchanged, --checkpoint is required and --save-checkpoint is forbidden. Only unchanged exits 0. Prints the decision and counts only.",
   reference:
-    "Use --reference ORIGINAL.json with --checkpoint to compare file.json with the signed export at that exact checkpoint. Cannot combine with --save-checkpoint or --require-unchanged. Only unchanged exits 0.",
+    "Use --reference ORIGINAL.json with --checkpoint to compare file.json with the signed export at that exact checkpoint. Only unchanged signed records exit 0. For a shared launch, launchClaims compares unsigned slots and fees without verifying execution or changing the exit code. Cannot combine with --save-checkpoint or --require-unchanged.",
   limits:
     "Use the original UTF-8 JSON export or a pretty-printed copy. Regular files only, up to 32 MiB for exports and 4 KiB for checkpoints.",
   exits:

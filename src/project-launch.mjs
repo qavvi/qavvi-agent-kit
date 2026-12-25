@@ -420,7 +420,7 @@ function compareLoaded(tx, loaded) {
   }
 }
 
-export function checkLaunchBinding(p, fingerprint, proof, observation) {
+export function checkLaunchBinding(p, fingerprint, proof, observation, trace) {
   checkUri(p, fingerprint);
   const { signature, execution } = fields(proof, ["signature", "execution"]);
   const e = readProjectExecution(execution);
@@ -494,6 +494,10 @@ export function checkLaunchBinding(p, fingerprint, proof, observation) {
       }
     }
   }
+  // Only two-export comparisons need these unsigned numbers. Copy them from
+  // the validated projection so the caller never has to reread the proof.
+  if (trace)
+    trace.launch = Object.freeze({ slot: e.slot, feeLamports: e.meta.fee });
   return Object.freeze({
     signature,
     messageHash: p.messageHash,

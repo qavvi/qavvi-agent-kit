@@ -125,7 +125,7 @@ function event(seq, hash, p, fingerprint, lastLink) {
   };
 }
 
-function replay(bundle, pins, observation, recordHashes) {
+function replay(bundle, pins, observation, trace) {
   const {
     expectedMint: mint,
     expectedCreator,
@@ -181,7 +181,13 @@ function replay(bundle, pins, observation, recordHashes) {
       };
       lastLink = p.website;
       if (p.kind === "launch")
-        launch = checkLaunchBinding(p, fingerprint, row.proof, observation);
+        launch = checkLaunchBinding(
+          p,
+          fingerprint,
+          row.proof,
+          observation,
+          trace,
+        );
     } else {
       check(p.wallet === first.creator && publicKey === activeKey);
       if (pin && i > pin.sequence)
@@ -193,7 +199,7 @@ function replay(bundle, pins, observation, recordHashes) {
     head = { hash, fingerprint: activeFingerprint };
     // Capture the verified digest here. Never reread the supplied rows after
     // verification or treat unsigned registry fields as part of the history.
-    recordHashes?.push(hash);
+    trace?.hashes.push(hash);
     if (i === pin?.sequence) atPin = head;
   }
   const current = Object.freeze({
@@ -246,25 +252,38 @@ export function compareProjectHistories(reference, candidate, options) {
   try {
     const pins = readOptions(options);
     check(Object.hasOwn(pins, "checkpoint"));
-    const original = [];
-    const incoming = [];
+    const original = { hashes: [], launch: null };
+    const incoming = { hashes: [], launch: null };
     const saved = replay(reference, pins, undefined, original);
     check(saved.status === "unchanged");
     const next = replay(candidate, pins, undefined, incoming);
 
-    const overlap = Math.min(original.length, incoming.length);
+    const overlap = Math.min(saved.records, next.records);
     let sharedRecords = 0;
     while (
       sharedRecords < overlap &&
-      original[sharedRecords] === incoming[sharedRecords]
+      original.hashes[sharedRecords] === incoming.hashes[sharedRecords]
     )
       sharedRecords++;
     const firstDifference =
       sharedRecords < overlap
         ? Object.freeze({
             sequence: sharedRecords,
-            referenceHash: original[sharedRecords],
-            candidateHash: incoming[sharedRecords],
+            referenceHash: original.hashes[sharedRecords],
+            candidateHash: incoming.hashes[sharedRecords],
+          })
+        : null;
+    // Only compare claims about the same signed first record. A later
+    // signed fork does not change which launch the two exports describe.
+    const launchClaims =
+      sharedRecords > 0 && original.launch && incoming.launch
+        ? Object.freeze({
+            reference: original.launch,
+            candidate: incoming.launch,
+            slotChanged: original.launch.slot !== incoming.launch.slot,
+            feeChanged:
+              original.launch.feeLamports !== incoming.launch.feeLamports,
+            executionVerified: false,
           })
         : null;
     return Object.freeze({
@@ -273,6 +292,7 @@ export function compareProjectHistories(reference, candidate, options) {
       candidateRecords: next.records,
       sharedRecords,
       firstDifference,
+      ...(launchClaims ? { launchClaims } : {}),
       chainStateVerified: false,
       completenessVerified: false,
     });
