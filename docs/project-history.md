@@ -33,9 +33,45 @@ node cli/project-history.mjs latest.json --mint "$mint" --checkpoint qavvi-first
 | `shorter` | The export stops before your checkpoint. Retain your copy and obtain the missing records. |
 | `diverged` | A signed identity or pinned record conflicts with your copy. Keep both exports and investigate. |
 
-The last two statuses exit with code 1 and return no replacement checkpoint. Missing links, invalid signatures, partial pages, unsupported evidence and mismatched explicit pins also exit with code 1. Bad arguments exit with code 2. All other statuses exit with code 0, including `advanced`. An application that requires review of every change should allow only `unchanged` against a trusted checkpoint.
+The last two statuses exit with code 1 and return no replacement checkpoint. Missing links, invalid signatures, partial pages, unsupported evidence and mismatched explicit pins also exit with code 1. Bad arguments exit with code 2. By default, all other statuses exit with code 0, including `advanced`. To require review of every change, add `--require-unchanged`.
 
 Use `--save-checkpoint new-file.json` only after review. The command creates a new file and refuses to overwrite an existing file. Store the checkpoint somewhere the project cannot write. Anyone able to replace your checkpoint can replace your baseline. Keep the original export if you need to inspect previous content.
+
+## Require review in CI
+
+Suppose an app displays a project's website. Even a correctly signed change to that link should get a human review before the app ships it. Give the job a previously approved checkpoint and mint from outside the candidate's control. From a trusted checkout, try the archived registration against the checkpoint saved above.
+
+```sh
+node cli/project-history.mjs tests/fixtures/project-qavvi.json \
+  --mint "$mint" --checkpoint qavvi-first.json --require-unchanged
+```
+
+The exact match exits 0 and prints one line.
+
+```json
+{"status":"unchanged","allowed":true,"records":1,"pinnedRecords":1,"changes":{"updates":0,"linkChanges":0,"rotations":0,"treasuryApprovals":0}}
+```
+
+Only `unchanged` passes. A valid extension, shorter export or signed fork exits 1. Missing files, invalid signatures and malformed data fail with a fixed diagnostic. Missing required arguments, repeated options and any attempt to use `--save-checkpoint` in this mode exit 2. Fail the job on every nonzero exit, timeout or missing result.
+
+Counts describe **only** a verified extension. An update with a new nonempty link increments both `updates` and `linkChanges`. A rotation changes the signing key. A treasury approval says nothing about whether funds moved. A fork can have zero reported changes and still fail. The check emits no links, messages, addresses or replacement pin.
+
+For your own CI job, keep the verifier, job definition, expected mint and checkpoint under separate review. Supply only the candidate export as a regular file in a runner-controlled directory. Never run code from the candidate, install its dependencies or let it replace a parent directory with a symlink. Run the command directly and propagate its exit status.
+
+The [GitHub Action](../actions/project-history/action.yml) applies this policy using a protected mint and checkpoint JSON. Pin the action to an independently reviewed full commit SHA. Its only candidate input is a root filename such as `project-history.json`. The action installs locked dependencies with install scripts disabled in a temporary directory. Verification runs locally. No wallet, RPC, signing key or write permission is needed.
+
+For an application, call the same policy through the SDK. Treat an exception as a failed check.
+
+```js
+import { checkProjectHistoryPin } from "qavvi-agent-kit/solana/project-history";
+
+const decision = checkProjectHistoryPin(exportedHistory, { expectedMint, checkpoint });
+if (!decision.allowed) throw new Error("Project history requires review.");
+```
+
+**After a block**, preserve the previous checkpoint. Inspect the same immutable export with the ordinary comparison command and review each new signed record. For an approved extension, save to a new file in a trusted directory, verify the reviewed tip hash and promote that file through a separate approval. For a shorter or conflicting history, investigate the source before accepting any replacement.
+
+The policy compares signed content. A source can replay the accepted export and hide a later update. Unsigned registry metadata can also change independently. Check freshness, launch execution, current authority and settlement separately.
 
 ## Integrate the verifier
 

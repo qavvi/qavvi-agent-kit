@@ -90,6 +90,29 @@ export function verifyProjectHistory(
   options: ProjectHistoryOptions,
 ): ProjectHistoryReport;
 
+export type ProjectHistoryPinCheck = Readonly<
+  {
+    records: number;
+    pinnedRecords: number;
+    /** Counts cover only a verified extension. Link changes are a subset of updates. */
+    changes: Readonly<{
+      updates: number;
+      linkChanges: number;
+      rotations: number;
+      treasuryApprovals: number;
+    }>;
+  } & (
+    | { status: "unchanged"; allowed: true }
+    | { status: "advanced" | "diverged" | "shorter"; allowed: false }
+  )
+>;
+
+/** Allow only an exact signed history match. Missing pins or invalid evidence throw. No freshness or chain check. */
+export function checkProjectHistoryPin(
+  bundle: unknown,
+  options: ProjectHistoryOptions & { checkpoint: ProjectCheckpoint },
+): ProjectHistoryPinCheck;
+
 export type ProjectLaunchObservation = Readonly<{
   history: ProjectHistoryReport & {
     kind: "launch";

@@ -125,13 +125,13 @@ function event(seq, hash, p, fingerprint, lastLink) {
   };
 }
 
-function replay(bundle, options, observation) {
+function replay(bundle, pins, observation) {
   const {
     expectedMint: mint,
     expectedCreator,
     initialFingerprint,
     checkpoint: pin,
-  } = readOptions(options);
+  } = pins;
   const data = shape(bundle, ["mint", "rows"], ["more", "snapshot"]);
   check(
     data.mint === mint && (!Object.hasOwn(data, "more") || data.more === false),
@@ -227,10 +227,43 @@ function replay(bundle, options, observation) {
 
 export function verifyProjectHistory(bundle, options) {
   try {
-    return replay(bundle, options);
+    return replay(bundle, readOptions(options));
   } catch {
     // Neither input nor dependency errors are safe to echo to another tool.
     throw Error("Could not verify project history against the supplied pins.");
+  }
+}
+
+// A CI check must not learn its trust anchor from the candidate, or hand the
+// next job a replacement checkpoint. Only emit fixed labels and counts.
+export function checkProjectHistoryPin(bundle, options) {
+  try {
+    const pins = readOptions(options);
+    check(Object.hasOwn(pins, "checkpoint"));
+    const report = replay(bundle, pins);
+    const changes = {
+      updates: 0,
+      linkChanges: 0,
+      rotations: 0,
+      treasuryApprovals: 0,
+    };
+    for (const change of report.changes) {
+      if (change.kind === "update") {
+        changes.updates++;
+        if (change.linkChanged) changes.linkChanges++;
+      } else if (change.kind === "rotation") changes.rotations++;
+      else if (change.kind === "treasury") changes.treasuryApprovals++;
+      else throw Error();
+    }
+    return Object.freeze({
+      status: report.status,
+      allowed: report.status === "unchanged",
+      records: report.records,
+      pinnedRecords: pins.checkpoint.sequence + 1,
+      changes: Object.freeze(changes),
+    });
+  } catch {
+    throw Error("Could not check the signed history against the project pin.");
   }
 }
 
@@ -243,7 +276,7 @@ export function compareProjectAuthorityObservation(
   minimumSlot,
 ) {
   try {
-    const history = replay(bundle, options);
+    const history = replay(bundle, readOptions(options));
     check(history.checkpoint !== null);
     return compareCreator(history, evidence, minimumSlot);
   } catch {
@@ -263,7 +296,7 @@ export function compareProjectLaunchObservation(bundle, options, evidence) {
     ]);
     check(genesisHash === mainnetGenesis);
     const transaction = readProjectExecution(raw);
-    const history = replay(bundle, options, { transaction });
+    const history = replay(bundle, readOptions(options), { transaction });
     check(history.launch && history.checkpoint);
     return Object.freeze({
       history,

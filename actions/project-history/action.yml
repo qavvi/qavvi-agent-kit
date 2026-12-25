@@ -1,0 +1,23 @@
+name: Check signed Qavvi project history
+description: Require an exact match with a previously approved project checkpoint.
+inputs:
+  mint:
+    description: Expected public Solana mint from a trusted source.
+    required: true
+  checkpoint:
+    description: Reviewed checkpoint JSON from protected configuration.
+    required: true
+  history:
+    description: Name of a regular JSON file at the workspace root.
+    required: false
+    default: project-history.json
+runs:
+  using: composite
+  steps:
+    - name: Compare the signed history with the approved checkpoint
+      shell: bash
+      env:
+        PROJECT_MINT: ${{ inputs.mint }}
+        PROJECT_CHECKPOINT: ${{ inputs.checkpoint }}
+        PROJECT_HISTORY: ${{ inputs.history }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"

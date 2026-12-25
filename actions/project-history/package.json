@@ -1,0 +1,14 @@
+{
+  "name": "qavvi-project-history-check",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
+    "bs58": "6.0.0"
+  }
+}

@@ -19,6 +19,25 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+      - name: Stage the archived registration as untrusted input
+        run: cp tests/fixtures/project-qavvi.json project-history.json
+      - name: Test the history action against an independent fixed checkpoint
+        uses: ./actions/project-history
+        env:
+          npm_config_offline: "true"
+        with:
+          mint: F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
+          checkpoint: |
+            {
+              "format": "qavvi.project-checkpoint.v1",
+              "mint": "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump",
+              "creator": "9FxqcJj9iZJsXjH7AEXK9Awkz6GJBEgfxjqtqcTevSZP",
+              "initialFingerprint": "e9bd56f3a8f641be20660b3a5723c7901df7f0809014f93d7337f4141ffa74fd",
+              "firstHash": "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f",
+              "sequence": 0,
+              "headHash": "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f",
+              "activeFingerprint": "e9bd56f3a8f641be20660b3a5723c7901df7f0809014f93d7337f4141ffa74fd"
+            }
       - name: Check signed Guard and voting packets against the experimental Solana Kit
         if: matrix.node == '24.22.1'
         run: |
@@ -71,16 +90,20 @@ jobs:
           export PROJECT_EXPORT=node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json
           export PROJECT_MINT=F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
           node_modules/.bin/qavvi-project-history "$PROJECT_EXPORT" --mint "$PROJECT_MINT" --save-checkpoint project-checkpoint.json > registration.json
+          node_modules/.bin/qavvi-project-history "$PROJECT_EXPORT" --mint "$PROJECT_MINT" --checkpoint project-checkpoint.json --require-unchanged > project-decision.json
           node --input-type=module <<'PROJECT'
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
-          import {verifyProjectHistory, compareProjectAuthorityObservation} from "@qavvi/capsules/project-history";
+          import {verifyProjectHistory, checkProjectHistoryPin, compareProjectAuthorityObservation} from "@qavvi/capsules/project-history";
           const read = path => JSON.parse(readFileSync(path, "utf8"));
           const checkpoint = read("project-checkpoint.json");
           assert.equal(checkpoint.headHash, "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f");
           const report = verifyProjectHistory(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint});
           assert.equal(report.status, "unchanged");
           assert.equal(report.chainStateVerified, false);
+          const decision = checkProjectHistoryPin(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint});
+          assert.equal(decision.allowed, true);
+          assert.deepEqual(read("project-decision.json"), decision);
           const fixture = name => read("node_modules/@qavvi/capsules/tests/fixtures/project-" + name + ".json");
           const direct = compareProjectAuthorityObservation(read(process.env.PROJECT_EXPORT), {expectedMint: process.env.PROJECT_MINT, checkpoint}, fixture("authority-direct"), 485596323);
           assert.equal(direct.status, "match");

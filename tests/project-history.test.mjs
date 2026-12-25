@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { verifyProjectHistory } from "qavvi-agent-kit/solana/project-history";
+import {
+  checkProjectHistoryPin,
+  verifyProjectHistory,
+} from "qavvi-agent-kit/solana/project-history";
 
 const fixture = (name) =>
   JSON.parse(
@@ -26,30 +29,81 @@ const initial =
 const active =
   "9cddf68c635429858aa97f703477a8bc10287d78469c0fc5de0999932fd24c6e";
 const invalid = /Could not verify project history/;
+const invalidPin = /Could not check the signed history against the project pin/;
+
+function assertDecision(bundle, options, status, changes = {}) {
+  const before = structuredClone(options);
+  const decision = checkProjectHistoryPin(bundle, options);
+  assert.deepEqual(options, before);
+  assert.ok(Object.isFrozen(decision) && Object.isFrozen(decision.changes));
+  assert.deepEqual(decision, {
+    status,
+    allowed: status === "unchanged",
+    records: bundle.rows.length,
+    pinnedRecords: before.checkpoint.sequence + 1,
+    changes: {
+      updates: 0,
+      linkChanges: 0,
+      rotations: 0,
+      treasuryApprovals: 0,
+      ...changes,
+    },
+  });
+}
 
 test("archived public Qavvi registration matches its pinned creator, project key and first hash", () => {
   const expectedMint = "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump";
   const expectedCreator = "9FxqcJj9iZJsXjH7AEXK9Awkz6GJBEgfxjqtqcTevSZP";
   const initialFingerprint =
     "e9bd56f3a8f641be20660b3a5723c7901df7f0809014f93d7337f4141ffa74fd";
-  const r = verifyProjectHistory(qavvi, {
-    expectedMint,
-    expectedCreator,
+  const pins = { expectedMint, expectedCreator, initialFingerprint };
+  const firstHash =
+    "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f";
+  const checkpoint = {
+    format: "qavvi.project-checkpoint.v1",
+    mint: expectedMint,
+    creator: expectedCreator,
     initialFingerprint,
-  });
+    activeFingerprint: initialFingerprint,
+    firstHash,
+    headHash: firstHash,
+    sequence: 0,
+  };
+  const r = verifyProjectHistory(qavvi, pins);
   assert.equal(r.status, "baseline");
   assert.equal(r.kind, "register");
   assert.equal(r.launch, null);
-  assert.equal(
-    r.headHash,
-    "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f",
-  );
-  assert.equal(r.checkpoint.sequence, 0);
+  assert.equal(r.headHash, firstHash);
+  assert.deepEqual(r.checkpoint, checkpoint);
   assert.equal(r.signaturesVerified, true);
   assert.equal(r.chainStateVerified, false);
   assert.equal(r.completenessVerified, false);
   assert.equal(r.creatorPinned, true);
   assert.equal(r.initialKeyPinned, true);
+  assertDecision(qavvi, { ...pins, checkpoint }, "unchanged");
+});
+
+test("the pin check requires both independent inputs and cannot create a baseline", () => {
+  const checkpoint = pin(5);
+  for (const options of [
+    { checkpoint },
+    { expectedMint: mint },
+    { expectedMint: mint, checkpoint: null },
+    { expectedMint: mint, checkpoint, saveCheckpoint: true },
+  ])
+    assert.throws(() => checkProjectHistoryPin(history, options), invalidPin);
+});
+
+test("a single rotation or treasury approval blocks the pin check without replacing the pin", () => {
+  for (const [n, change] of [
+    [3, "rotations"],
+    [5, "treasuryApprovals"],
+  ]) {
+    const options = { expectedMint: mint, checkpoint: { ...pin(n - 1) } };
+    assertDecision(prefix(n), options, "advanced", { [change]: 1 });
+  }
+  const checkpoint = { ...pin(3), activeFingerprint: initial };
+  assertDecision(prefix(3), { expectedMint: mint, checkpoint }, "diverged");
 });
 
 test("the first observation cannot itself establish project identity", () => {
@@ -175,6 +229,7 @@ test("unsigned registry fields cannot establish a different signer or settlement
     verify({ ...x, more: false }, { checkpoint: pin(1) }),
     verify(history, { checkpoint: pin(1) }),
   );
+  assertDecision(x, { expectedMint: mint, checkpoint: pin(5) }, "unchanged");
 });
 
 test("reject unsupported, unbound, missing and out-of-order records even behind a saved checkpoint", () => {
@@ -201,6 +256,10 @@ test("reject unsupported, unbound, missing and out-of-order records even behind 
     const x = structuredClone(history);
     change(x);
     assert.throws(() => verify(x, { checkpoint }), invalid);
+    assert.throws(
+      () => checkProjectHistoryPin(x, { expectedMint: mint, checkpoint }),
+      invalidPin,
+    );
   }
 });
 
@@ -217,9 +276,11 @@ test("malformed or cross-project checkpoint is never downgraded into a new basel
     { activeFingerprint: active },
     { creator: "invalid" },
   ]) {
+    const checkpoint = { ...pin(1), ...change };
+    assert.throws(() => verify(history, { checkpoint }), invalid);
     assert.throws(
-      () => verify(history, { checkpoint: { ...pin(1), ...change } }),
-      invalid,
+      () => checkProjectHistoryPin(history, { expectedMint: mint, checkpoint }),
+      invalidPin,
     );
   }
 });

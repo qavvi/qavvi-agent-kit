@@ -6,16 +6,17 @@ import { saveFinalityCheckpoint } from "../src/capsules/finality-files.js";
 
 const help = {
   usage:
-    "node cli/project-history.mjs file.json --mint MINT [--creator ADDRESS] [--key SHA256] [--checkpoint pin.json] [--save-checkpoint NEWFILE]",
+    "node cli/project-history.mjs file.json --mint MINT [--creator ADDRESS] [--key SHA256] [--checkpoint pin.json] [--save-checkpoint NEWFILE | --require-unchanged]",
   scope:
     "Verify a local Qavvi history export offline. Signatures cannot prove completeness, on-chain execution or token safety.",
   pins: "Supply the expected mint independently. Optional pins check the creator wallet and the initial project key's SHA-256 fingerprint. Never pass a private key.",
   checkpoint:
     "Compare with a trusted checkpoint using --checkpoint. Use --save-checkpoint to create a new file in a trusted local directory. Existing files are never replaced.",
+  ci: "With --require-unchanged, --checkpoint is required and --save-checkpoint is forbidden. Only unchanged exits 0. Prints the decision and counts only.",
   limits:
     "Use the original UTF-8 JSON export or a pretty-printed copy. Regular files only, up to 32 MiB for exports and 4 KiB for checkpoints.",
   exits:
-    "Exit 0 for baseline, unchanged or advanced, 1 for shorter, diverged or failed checks, and 2 for invalid arguments.",
+    "By default, exit 0 for baseline, unchanged or advanced. Exit 1 for a blocked or failed check and 2 for invalid arguments.",
 };
 
 function options(args) {
@@ -30,12 +31,15 @@ function options(args) {
       key: string,
       checkpoint: string,
       "save-checkpoint": string,
+      "require-unchanged": { type: "boolean" },
     },
   });
   if (
     positionals.length !== 1 ||
     !positionals[0] ||
     !values.mint ||
+    (values["require-unchanged"] &&
+      (!values.checkpoint || values["save-checkpoint"])) ||
     !Object.values(values).every(Boolean) ||
     tokens.length !== Object.keys(values).length + 1
   )
@@ -108,8 +112,16 @@ async function main(args) {
   failure = "Could not read the local project history.";
   const bundle = readJson(opts.file, 32 * 1024 * 1024);
   failure = "Could not load the local verifier. Check the kit installation.";
-  const { verifyProjectHistory } = await import("../src/project-history.mjs");
+  const { verifyProjectHistory, checkProjectHistoryPin } = await import(
+    "../src/project-history.mjs"
+  );
   failure = "Could not verify the project history against the supplied pins.";
+  if (opts["require-unchanged"]) {
+    const decision = checkProjectHistoryPin(bundle, pins);
+    console.log(JSON.stringify(decision));
+    if (decision.allowed) process.exitCode = 0;
+    return;
+  }
   const report = verifyProjectHistory(bundle, pins);
   const accepted = ["baseline", "unchanged", "advanced"].includes(
     report.status,
