@@ -2,7 +2,10 @@ import { constants } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { maxHistoryBytes, parseProjectJson } from "../cli/project-json.mjs";
 import { readPacket } from "../cli/vote-input.mjs";
-import { verifyProjectHistory } from "../src/project-history.mjs";
+import {
+  compareProjectHistories,
+  verifyProjectHistory,
+} from "../src/project-history.mjs";
 
 const fixture = new URL(
   "../tests/fixtures/project-history.json",
@@ -93,7 +96,46 @@ function boundary() {
   throw Error();
 }
 
+// Two full-size exports share five signed records. Vary only unsigned
+// metadata. A non-BMP character forces the string beyond Latin-1.
+function compareBoundary() {
+  const seed = parseProjectJson(load(fixture));
+  const { checkpoint } = verifyProjectHistory(seed, { expectedMint: mint });
+  if (checkpoint.sequence !== 4 || checkpoint.headHash !== tip) throw Error();
+  const header = JSON.stringify(seed).slice(0, -1) + ',"snapshot":"🟢';
+  function padded(fill) {
+    const bytes = Buffer.alloc(maxHistoryBytes, fill);
+    if (bytes.write(header) !== Buffer.byteLength(header)) throw Error();
+    bytes.write('"}', bytes.length - 2);
+    return bytes;
+  }
+  const original = padded("a");
+  const incoming = padded("b");
+  const start = performance.now();
+  const reference = parseProjectJson(original);
+  const candidate = parseProjectJson(incoming);
+  const parseMs = elapsed(start);
+  const replay = performance.now();
+  const result = compareProjectHistories(reference, candidate, {
+    expectedMint: mint,
+    checkpoint,
+  });
+  if (result.status !== "unchanged" || result.sharedRecords !== 5)
+    throw Error();
+  return {
+    workload: "two-export-comparison",
+    bytesPerExport: maxHistoryBytes,
+    histories: 2,
+    longestHistory: result.sharedRecords,
+    verifiedRows: result.referenceRecords + result.candidateRecords,
+    parseMs,
+    verifyMs: elapsed(replay),
+  };
+}
+
 function run(args) {
+  if (args.length === 1 && args[0] === "--compare-boundary")
+    return compareBoundary();
   if (args.length === 1 && args[0] === "--boundary") return boundary();
   if (
     args.length === 2 &&
@@ -125,7 +167,7 @@ try {
   );
 } catch {
   console.error(
-    "History benchmark failed. Supply FILE --mint MINT, --batch 1..4096 or --boundary.",
+    "History benchmark failed. Supply FILE --mint MINT, --batch 1..4096, --boundary or --compare-boundary.",
   );
   process.exitCode = 1;
 }

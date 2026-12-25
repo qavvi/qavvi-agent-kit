@@ -10,13 +10,47 @@ function checkEncoding(text, data) {
     // JSON.parse has ruled out every non-JSON control character.
     while (cursor < text.length && text.charCodeAt(cursor) <= 32) cursor++;
   }
-  function token(expected) {
-    skipWhitespace();
+  function match(expected) {
     if (!text.startsWith(expected, cursor)) throw Error();
     cursor += expected.length;
   }
+  function token(expected) {
+    skipWhitespace();
+    match(expected);
+  }
+  function stringToken(value) {
+    // One metadata key or value can span nearly the whole export. Let the
+    // native encoder handle escapes, but bound its temporary strings.
+    const chunk = 16 * 1024;
+    if (value.length <= chunk) return token(JSON.stringify(value));
+    token('"');
+    // JSON.parse already checked the grammar. A matching literal with no
+    // quotes or escapes can be compared directly in the original text.
+    if (
+      !value.includes('"') &&
+      !value.includes("\\") &&
+      text.startsWith(value, cursor)
+    ) {
+      cursor += value.length;
+      return match('"');
+    }
+    let start = 0;
+    while (start < value.length) {
+      let end = Math.min(start + chunk, value.length);
+      // Splitting a surrogate pair would encode each half as a lone escape.
+      const last = value.charCodeAt(end - 1);
+      if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--;
+      const quoted = JSON.stringify(value.slice(start, end));
+      // Whitespace inside quotes is significant, even at a chunk boundary.
+      match(quoted.slice(1, -1));
+      start = end;
+    }
+    match('"');
+  }
   function visit(value) {
-    if (value === null || typeof value !== "object") {
+    if (typeof value === "string") {
+      stringToken(value);
+    } else if (value === null || typeof value !== "object") {
       token(JSON.stringify(value));
     } else if (Array.isArray(value)) {
       token("[");
@@ -31,7 +65,7 @@ function checkEncoding(text, data) {
       for (const key of Object.keys(value)) {
         if (!first) token(",");
         first = false;
-        token(JSON.stringify(key));
+        stringToken(key);
         token(":");
         visit(value[key]);
       }

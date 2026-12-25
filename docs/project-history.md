@@ -176,6 +176,7 @@ node scripts/benchmark-project-history.mjs tests/fixtures/project-qavvi.json \
   --mint F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
 node scripts/benchmark-project-history.mjs --batch 4096
 node scripts/benchmark-project-history.mjs --boundary
+node scripts/benchmark-project-history.mjs --compare-boundary
 ```
 
 | Workload | What the measurement covers |
@@ -183,8 +184,11 @@ node scripts/benchmark-project-history.mjs --boundary
 | Single export | One linked history. Replace the file and mint together to measure your own export. Invalid evidence exits nonzero. |
 | Independent fixture replays | The batch above checks the signed five-record fixture 819 times and its first record once. That is 4,096 record checks across 820 separate histories. The longest linked history is five records. |
 | Broken link rejection | A 32 MiB JSON file with 4,096 rows is constructed in memory. The script verifies the five-row prefix separately and requires rejection of the repeated update at sequence five. This measures input handling and early rejection. |
+| Two-export comparison | Two 32 MiB exports contain the same five signed records and different large unsigned metadata strings. The script requires an unchanged comparison against a checkpoint from the known fixture. The timed comparison checks ten records in total. The longest history is five. |
 
 `parseMs` covers decoding, structural limits and canonical JSON checks. `verifyMs` covers signature and history checks. `rejectMs` times only the failing verification. File reads, input construction and module loading are outside these timers. `peakRssKiB` includes the entire process, including setup. Compare like workloads on the same machine and Node version. Only the single-export mode measures how long it takes to verify a specific project from start to tip.
+
+When sizing a CI runner for `--reference`, run `--compare-boundary` in several fresh processes. The parser checks long keys and values in bounded chunks when they need escaping. Both parsed exports still occupy memory during comparison. The 32 MiB limit applies to each input file, and peak process memory can be much higher.
 
 ## Reproduce a mainnet comparison
 

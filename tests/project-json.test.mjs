@@ -108,12 +108,20 @@ test("history measurements distinguish signed batches, a single export and parse
   assert.equal(boundary.verifiedPrefixRows, 5);
   assert.equal(boundary.firstBrokenSequence, 5);
   assert.equal(boundary.verifiedRows, undefined);
+  const comparison = bench("--compare-boundary");
+  assert.equal(comparison.workload, "two-export-comparison");
+  assert.equal(comparison.bytesPerExport, maxHistoryBytes);
+  assert.equal(comparison.histories, 2);
+  assert.equal(comparison.verifiedRows, 10);
+  assert.equal(comparison.longestHistory, 5);
+  assert.ok(comparison.verifyMs >= 0);
 });
 
 test("a failed history benchmark does not publish timings, user input or paths", () => {
   for (const args of [
     ["--batch", "0"],
     ["--batch", "4097"],
+    ["--compare-boundary", "private.json"],
     ["tests/fixtures/project-qavvi.json", "--mint", "wrong-mint"],
     ["private.json", "--mint", "::error::"],
   ]) {
