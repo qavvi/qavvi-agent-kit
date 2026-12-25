@@ -110,7 +110,7 @@ The policy compares signed content. A source can replay the accepted export and 
 
 Put the candidate export in `project-history.json` at your repository root. Set two repository variables under trusted maintainer control. `QAVVI_PROJECT_MINT` holds the expected public mint. `QAVVI_PROJECT_CHECKPOINT` holds the reviewed checkpoint JSON itself, up to 4 KiB. Both are public data. Missing values fail the check.
 
-Review the [pinned action](https://github.com/qavvi/qavvi-agent-kit/tree/33e4fe017ce329cc023cc85d9eb07fcdaffc4d8a/actions/project-history) before adding this job. Protect the workflow independently from the proposed change. For example, require maintainer review of workflow edits before merge. A proposed change that can replace its own check could also skip verification. Follow GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
+Review the [pinned action](https://github.com/qavvi/qavvi-agent-kit/tree/8b4d4c8e0c5a126e988735428cd5713f9c826d5d/actions/project-history) before adding this job. Protect the workflow independently from the proposed change. For example, require maintainer review of workflow edits before merge. A proposed change that can replace its own check could also skip verification. Follow GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 
 ```yaml
 name: Signed project history
@@ -131,7 +131,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: /project-history.json
           sparse-checkout-cone-mode: false
-      - uses: qavvi/qavvi-agent-kit/actions/project-history@33e4fe017ce329cc023cc85d9eb07fcdaffc4d8a
+      - uses: qavvi/qavvi-agent-kit/actions/project-history@8b4d4c8e0c5a126e988735428cd5713f9c826d5d
         with:
           mint: ${{ vars.QAVVI_PROJECT_MINT }}
           checkpoint: ${{ vars.QAVVI_PROJECT_CHECKPOINT }}
