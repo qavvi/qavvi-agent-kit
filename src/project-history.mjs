@@ -199,7 +199,7 @@ function replay(bundle, pins, observation, trace) {
     head = { hash, fingerprint: activeFingerprint };
     // Capture the verified digest here. Never reread the supplied rows after
     // verification or treat unsigned registry fields as part of the history.
-    trace?.hashes.push(hash);
+    trace?.hashes?.push(hash);
     if (i === pin?.sequence) atPin = head;
   }
   const current = Object.freeze({
@@ -355,9 +355,47 @@ export function compareProjectAuthorityObservation(
   }
 }
 
+// The signed tip commits to the chain, but not the unsigned slot, fee or
+// sponsored balances. Capture them in the same pass that checks the packet.
+// Pins and checkpoints have a fixed field order. Only these bounded, validated
+// values are serialized, never the caller's object, metadata or RPC logs.
+function launchSnapshot(bundle, options, observation) {
+  const pins = readOptions(options);
+  const trace = { captureExecution: true, balances: null };
+  const history = replay(bundle, pins, observation, trace);
+  check(history.launch && history.checkpoint);
+  return {
+    signature: history.launch.signature,
+    inputs: JSON.stringify([
+      pins,
+      history.checkpoint,
+      trace.launch,
+      trace.packet,
+      trace.balances,
+    ]),
+    history,
+  };
+}
+
+export function prepareProjectLaunchObservation(bundle, options) {
+  try {
+    const { signature, inputs } = launchSnapshot(bundle, options);
+    return Object.freeze({
+      signature,
+      compare: (evidence) => matchLaunch(bundle, options, evidence, inputs),
+    });
+  } catch {
+    throw Error("Could not prepare the signed project launch for comparison.");
+  }
+}
+
 // The caller selects the RPC independently. No URL or RPC result from the
 // project export is treated as an independent observation.
 export function compareProjectLaunchObservation(bundle, options, evidence) {
+  return matchLaunch(bundle, options, evidence);
+}
+
+function matchLaunch(bundle, options, evidence, preparedInputs) {
   try {
     const { genesisHash, transaction: raw } = fields(evidence, [
       "genesisHash",
@@ -365,8 +403,15 @@ export function compareProjectLaunchObservation(bundle, options, evidence) {
     ]);
     check(genesisHash === mainnetGenesis);
     const transaction = readProjectExecution(raw);
-    const history = replay(bundle, readOptions(options), { transaction });
-    check(history.launch && history.checkpoint);
+    let history;
+    if (preparedInputs === undefined) {
+      history = replay(bundle, readOptions(options), { transaction });
+      check(history.launch && history.checkpoint);
+    } else {
+      const current = launchSnapshot(bundle, options, { transaction });
+      check(current.inputs === preparedInputs);
+      history = current.history;
+    }
     return Object.freeze({
       history,
       signature: history.launch.signature,

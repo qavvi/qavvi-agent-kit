@@ -6,7 +6,7 @@ import { fields } from "../../src/capsules/wire.js";
 import { mainnetGenesis } from "../../src/capsules/devnet-rpc.js";
 import {
   compareProjectAuthorityObservation,
-  compareProjectLaunchObservation,
+  prepareProjectLaunchObservation,
   projectAuthorityAccounts,
   verifyProjectHistory,
 } from "../../src/project-history.mjs";
@@ -104,13 +104,16 @@ function checked(history, result) {
 
 export async function observeProjectLaunch(bundle, options, transport) {
   try {
-    const history = verifyProjectHistory(bundle, options);
-    if (!history.launch || !history.checkpoint) throw Error();
+    const launch = prepareProjectLaunchObservation(bundle, options);
+    const settings = fields(transport, [
+      "endpoint",
+      ...(Object.hasOwn(transport, "fetchImpl") ? ["fetchImpl"] : []),
+    ]);
     const { genesisHash, value: transaction } = await queryMainnet(
-      transport,
+      settings,
       "getTransaction",
       [
-        history.launch.signature,
+        launch.signature,
         {
           commitment: "finalized",
           encoding: "base64",
@@ -119,11 +122,7 @@ export async function observeProjectLaunch(bundle, options, transport) {
       ],
       128 * 1024,
     );
-    const result = compareProjectLaunchObservation(bundle, options, {
-      genesisHash,
-      transaction,
-    });
-    return checked(history, result);
+    return launch.compare({ genesisHash, transaction });
   } catch {
     throw Error(
       "Could not corroborate the project launch with the public RPC.",

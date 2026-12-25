@@ -239,7 +239,33 @@ const result = await observeProjectLaunch(exportedHistory, { expectedMint }, {
 });
 ```
 
-For a different RPC, obtain [getGenesisHash](https://solana.com/docs/rpc/http/getgenesishash) and the finalized base64 transaction through your own trusted transport. Pass their result values as `{ genesisHash, transaction }`. A missing or failed transaction, different wire bytes, wrong cluster, different slot, fee, version or resolved lookup accounts fails the comparison. Sponsored records also require matching pre- and post-balances. Reusing the registry's own response for both sides provides no independent evidence.
+The helper checks the launch before the first request and again after the response. Use plain data for the transport settings. Pass only `endpoint` and, for a custom reader, an optional `fetchImpl` function. Both requests share a ten-second deadline. A failed check stops without retrying or changing your checkpoint.
+
+### Check inputs across an asynchronous read
+
+If your app supplies its own RPC reader, prepare the comparison **before** sending a request. The SDK checks the signed history, pins, exact transaction bytes, claimed slot and fee, and both balance vectors for sponsored launches. Keep the export and options unchanged until the response arrives. A difference between the initial and final checks fails even if the final export matches the RPC. Unrelated log messages and timestamps do not affect the result.
+
+Replay the sequence offline from the source checkout. The fixture supplies the archived response in place of your RPC reader.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+import { prepareProjectLaunchObservation } from "qavvi-agent-kit/solana/project-history";
+
+const sample = JSON.parse(readFileSync("tests/fixtures/project-mainnet-observation.json", "utf8"));
+const pending = prepareProjectLaunchObservation(sample.export, {
+  expectedMint: "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi",
+});
+console.log(pending.signature);
+const evidence = await Promise.resolve(sample.evidence);
+const result = pending.compare(evidence);
+console.log(result.slot, result.feeLamports, result.consensusVerified);
+JS
+```
+
+Expect `485011906 10000 false`. The prepared object retains references to the export and options for the second check. Discard it after use. It cannot track temporary edits reverted before that check. Preparation and comparison are local operations and cannot establish independent consensus.
+
+For a different RPC, obtain [getGenesisHash](https://solana.com/docs/rpc/http/getgenesishash) and the finalized base64 transaction through your own trusted transport. Use `pending.signature` for the transaction lookup. Pass the two result values to `pending.compare({ genesisHash, transaction })`. If you already have the response, `compareProjectLaunchObservation` checks only the inputs you supply at that time. A missing or failed transaction, different wire bytes, wrong cluster, different slot, fee, version or resolved lookup accounts fails the comparison. Sponsored records also require matching pre- and post-balances. Reusing the registry's own response for both sides provides no independent evidence.
 
 ## Compare the creator and fee split
 

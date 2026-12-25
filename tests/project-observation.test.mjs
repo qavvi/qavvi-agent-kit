@@ -5,6 +5,7 @@ import { observeProjectLaunch } from "../examples/solana/project-observation.mjs
 import { mainnetGenesis } from "../src/capsules/devnet-rpc.js";
 import {
   compareProjectLaunchObservation,
+  prepareProjectLaunchObservation,
   verifyProjectHistory,
 } from "../src/project-history.mjs";
 
@@ -223,4 +224,203 @@ test("a stalled transport that ignores cancellation still times out", async (t) 
   t.mock.timers.tick(10_001);
   await assert.rejects(pending, failure);
   assert.equal(signal.aborted, true);
+});
+
+// Replace the export's assertions with other individually valid values
+// during the read. The final export and the supplied RPC will agree.
+async function changeWhileReading(original, transaction, edit, phase, reverse) {
+  const bundle = structuredClone(original);
+  const options = { expectedMint: bundle.mint };
+  const execution = bundle.rows[0].proof.execution;
+  const rpc = structuredClone(transaction);
+  if (reverse) edit(rpc, 1);
+  else edit(execution, 1);
+  const before = verifyProjectHistory(bundle, options);
+  assert.throws(() =>
+    compareProjectLaunchObservation(bundle, options, {
+      genesisHash: mainnetGenesis,
+      transaction: rpc,
+    }),
+  );
+  const calls = [];
+  const fetchImpl = async (_, init) => {
+    const { method, id } = JSON.parse(init.body);
+    calls.push(method);
+    if (method === phase) edit(execution, reverse ? 1 : -1);
+    return reply(id, method === "getGenesisHash" ? mainnetGenesis : rpc);
+  };
+  await assert.rejects(
+    observeProjectLaunch(bundle, options, { endpoint, fetchImpl }),
+    failure,
+  );
+  assert.deepEqual(calls, ["getGenesisHash", "getTransaction"]);
+  const after = compareProjectLaunchObservation(bundle, options, {
+    genesisHash: mainnetGenesis,
+    transaction: rpc,
+  });
+  assert.deepEqual(after.history, before);
+}
+
+for (const phase of ["getGenesisHash", "getTransaction"]) {
+  test("slot and fee cannot be replaced during " + phase, async () => {
+    const archive = fixture("project-mainnet-observation");
+    for (const edit of [
+      (e, n) => (e.slot += n),
+      (e, n) => (e.meta.fee += n),
+      (e, n) => {
+        e.slot += n;
+        e.meta.fee += n;
+      },
+    ]) {
+      for (const reverse of [true, false])
+        await changeWhileReading(
+          archive.export,
+          archive.evidence.transaction,
+          edit,
+          phase,
+          reverse,
+        );
+    }
+  });
+
+  test("sponsored balances cannot be rewritten during " + phase, async () => {
+    const sponsored = fixture("project-launch-profiles")[1];
+    const transaction = sponsored.rows[0].proof.execution;
+    for (const edit of [
+      (e, n) => {
+        e.meta.preBalances[0] += n;
+        e.meta.postBalances[0] += n;
+      },
+      (e, n) => {
+        e.meta.postBalances[2] += n;
+        e.meta.postBalances[3] -= n;
+      },
+    ]) {
+      for (const reverse of [true, false])
+        await changeWhileReading(sponsored, transaction, edit, phase, reverse);
+    }
+  });
+}
+
+test("a stable sponsored export matches its synthetic execution without exposing balances", async () => {
+  const bundle = fixture("project-launch-profiles")[1];
+  const options = { expectedMint: bundle.mint };
+  const transaction = structuredClone(bundle.rows[0].proof.execution);
+  const calls = [];
+  const result = await observeProjectLaunch(bundle, options, {
+    endpoint,
+    fetchImpl: reader(calls, transaction),
+  });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    result,
+    compareProjectLaunchObservation(bundle, options, {
+      genesisHash: mainnetGenesis,
+      transaction,
+    }),
+  );
+  assert.equal(result.feeLamports, 15000);
+  assert.equal(result.consensusVerified, false);
+  assert.doesNotMatch(JSON.stringify(result), /preBalances|postBalances/);
+});
+
+test("an explicit creator pin cannot be dropped while an equivalent checkpoint remains", async () => {
+  const { checkpoint } = verifyProjectHistory(launch, pins);
+  const options = { ...pins, checkpoint, expectedCreator: checkpoint.creator };
+  const pending = observeProjectLaunch(launch, options, {
+    endpoint,
+    fetchImpl: reader([]),
+  });
+  delete options.expectedCreator;
+  await assert.rejects(pending, failure);
+});
+
+test("the SDK compares a prepared launch without exposing or serializing export metadata", () => {
+  const { export: bundle, evidence } = fixture("project-mainnet-observation");
+  const options = { expectedMint: bundle.mint };
+  const { checkpoint } = verifyProjectHistory(bundle, options);
+  options.checkpoint = Object.freeze(checkpoint);
+  const ignored = {
+    toJSON() {
+      throw Error("untrusted metadata");
+    },
+  };
+  bundle.snapshot = ignored;
+  const meta = bundle.rows[0].proof.execution.meta;
+  Object.defineProperty(meta, "logs", {
+    get() {
+      throw Error("unexpected access");
+    },
+  });
+  meta.preBalances = [ignored]; // Not used for an unsponsored launch.
+  const pending = prepareProjectLaunchObservation(bundle, options);
+  assert.ok(Object.isFrozen(pending));
+  assert.deepEqual(Object.keys(pending).sort(), ["compare", "signature"]);
+  assert.equal(pending.signature, bundle.rows[0].proof.signature);
+  assert.deepEqual(JSON.parse(JSON.stringify(pending)), {
+    signature: pending.signature,
+  });
+  bundle.snapshot = null;
+  assert.deepEqual(
+    pending.compare(evidence),
+    compareProjectLaunchObservation(bundle, options, evidence),
+  );
+  assert.throws(
+    () => pending.compare({ ...evidence, transaction: null }),
+    /Could not match/,
+  );
+  assert.throws(
+    () => pending.compare({ ...evidence, genesisHash: "other" }),
+    /Could not match/,
+  );
+  const tampered = structuredClone(evidence);
+  tampered.transaction.transaction[0] = "bad packet";
+  assert.throws(() => pending.compare(tampered), /Could not match/);
+  assert.throws(
+    () =>
+      prepareProjectLaunchObservation(registration, {
+        expectedMint: registration.mint,
+      }),
+    /Could not prepare/,
+  );
+});
+
+test("replacing both the mint pin and launch cannot redirect a prepared check", () => {
+  const bundle = structuredClone(launch);
+  const options = { ...pins };
+  const pending = prepareProjectLaunchObservation(bundle, options);
+  const other = fixture("project-mainnet-observation");
+  Object.assign(bundle, other.export);
+  options.expectedMint = bundle.mint;
+  assert.equal(
+    compareProjectLaunchObservation(bundle, options, other.evidence)
+      .transactionMatched,
+    true,
+  );
+  assert.throws(() => pending.compare(other.evidence), /Could not match/);
+});
+
+test("the launch reader never invokes accessors on the transport or execution fields", async () => {
+  const calls = [];
+  let reads = 0;
+  for (const key of ["endpoint", "fetchImpl", "slot", "fee", "transaction"]) {
+    const bundle = structuredClone(launch);
+    const settings = { endpoint, fetchImpl: reader(calls) };
+    const input = bundle.rows[0].proof.execution;
+    const target = Object.hasOwn(settings, key)
+      ? settings
+      : key === "fee"
+        ? input.meta
+        : input;
+    const value = target[key];
+    Object.defineProperty(target, key, {
+      get() {
+        reads++;
+        return value;
+      },
+    });
+    await assert.rejects(observeProjectLaunch(bundle, pins, settings), failure);
+  }
+  assert.equal(reads, 0);
+  assert.equal(calls.length, 0);
 });

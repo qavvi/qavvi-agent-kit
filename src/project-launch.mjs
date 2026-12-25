@@ -494,10 +494,15 @@ export function checkLaunchBinding(p, fingerprint, proof, observation, trace) {
       }
     }
   }
-  // Only two-export comparisons need these unsigned numbers. Copy them from
-  // the validated projection so the caller never has to reread the proof.
-  if (trace)
+  // Snapshot only validated values, before the caller can edit the export.
+  // The public two-export comparison never includes packets or balances.
+  if (trace) {
     trace.launch = Object.freeze({ slot: e.slot, feeLamports: e.meta.fee });
+    if (trace.captureExecution) {
+      trace.packet = encoded;
+      if (p.sponsor) trace.balances = [e.meta.preBalances, e.meta.postBalances];
+    }
+  }
   return Object.freeze({
     signature,
     messageHash: p.messageHash,

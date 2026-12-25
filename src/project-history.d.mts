@@ -172,11 +172,27 @@ export type ProjectLaunchObservation = Readonly<{
   consensusVerified: false;
 }>;
 
+export interface ProjectLaunchEvidence {
+  readonly genesisHash: string;
+  readonly transaction: unknown;
+}
+
+/** Capture the checked launch and pins before requesting an independent observation.
+ * Keep both inputs unchanged until compare returns. Neither operation sends a request.
+ */
+export function prepareProjectLaunchObservation(
+  bundle: unknown,
+  options: ProjectHistoryOptions,
+): Readonly<{
+  signature: string;
+  compare: (evidence: ProjectLaunchEvidence) => ProjectLaunchObservation;
+}>;
+
 /** Compare signed bytes and declared outcomes with an independently sourced, finalized base64 getTransaction result. */
 export function compareProjectLaunchObservation(
   bundle: unknown,
   options: ProjectHistoryOptions,
-  evidence: { genesisHash: string; transaction: unknown },
+  evidence: ProjectLaunchEvidence,
 ): ProjectLaunchObservation;
 
 /** Canonical Pump curve and fee-sharing configuration, in RPC request order. */
