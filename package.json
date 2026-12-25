@@ -9,6 +9,7 @@
     "qavvi": "bin/qavvi.mjs",
     "qavvi-capsule-example": "cli/capsule-example.mjs",
     "qavvi-check-payment": "cli/check-payment.mjs",
+    "qavvi-public-payment": "cli/public-payment.mjs",
     "qavvi-verify-capsule": "cli/verify-solana-capsule.mjs",
     "qavvi-pq": "bin/qavvi-pq.mjs",
     "qavvi-sealed": "bin/qavvi-sealed.mjs",
@@ -214,6 +215,10 @@
     "./solana/payment/server": {
       "types": "./src/capsules/payment-server.d.ts",
       "node": "./src/capsules/payment-server.js"
+    },
+    "./solana/public-payment": {
+      "types": "./src/capsules/public-payment.d.ts",
+      "default": "./src/capsules/public-payment.js"
     },
     "./solana/payment": {
       "types": "./src/capsules/payment.d.ts",

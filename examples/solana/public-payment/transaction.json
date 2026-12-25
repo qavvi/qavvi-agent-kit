@@ -1,0 +1,41 @@
+{
+  "blockTime": 1798213776,
+  "meta": {
+    "computeUnitsConsumed": 150,
+    "costUnits": 1481,
+    "err": null,
+    "fee": 5000,
+    "innerInstructions": [],
+    "loadedAddresses": {
+      "readonly": [],
+      "writable": []
+    },
+    "logMessages": [
+      "Program 11111111111111111111111111111111 invoke [1]",
+      "Program 11111111111111111111111111111111 success"
+    ],
+    "postBalances": [
+      892339094,
+      243207587717,
+      1
+    ],
+    "postTokenBalances": [],
+    "preBalances": [
+      940073895,
+      243159857916,
+      1
+    ],
+    "preTokenBalances": [],
+    "rewards": [],
+    "status": {
+      "Ok": null
+    }
+  },
+  "slot": 485853042,
+  "transaction": [
+    "AcAKfoexe7qxs9yp4PMfOY9Ok3UNx12aUpD362m5j9Fro8UdYWscNeCcWYdb66I5RycVjXODamdiJVhbcEfqPwqAAQABA3JUXyg8WFU3nS4OXf1T8W4Q+uVTcTaQjcbytR8pt1dPnBnZP3qaVxi71rIIUiVaQfFpCf5rRN9CEacJoJyvZPEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGqDSQqDY8D3szzUtD/sFfl8g1/1oga1EHhol1Q954uqAQICAAEMAgAAAIlM2AIAAAAAAA==",
+    "base64"
+  ],
+  "transactionIndex": 7,
+  "version": 0
+}

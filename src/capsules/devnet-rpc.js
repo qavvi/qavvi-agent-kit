@@ -39,6 +39,19 @@ export async function mainnetSettlementRpc(method, params) {
   );
 }
 
+// Only the public block cross-check needs the larger signatures-only response.
+// Keep that limit and these two reads separate from existing payment paths.
+export function mainnetBlockRpc(method, params) {
+  requireValue(method === "getBlock" || method === "getSignatureStatuses");
+  return request(
+    "https://api.mainnet.solana.com",
+    globalThis.fetch,
+    method,
+    params,
+    method === "getBlock" ? 4 * 1024 * 1024 : 32 * 1024,
+  );
+}
+
 // Read only a fresh blockhash for the unsigned payment check.
 export function mainnetBlockhash() {
   return request(

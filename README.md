@@ -6,6 +6,10 @@ Add encrypted payment reviews to your Solana app. Sealed hardware checks your re
 
 [Get started](#try-a-capsule) · [Compute toolkit](docs/quantum.md) · [React guide](docs/react.md) · [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) · [All docs](docs/README.md) · [$QAVVI token](#qavvi-token)
 
+## Verify a completed mainnet transfer
+
+[Replay the public audit](examples/solana/public-payment/README.md) of a **0.047729801 SOL** payment. Check the wallet signature, balance changes and position in the finalized block. Then verify the Intel TDX report and ML-DSA-65 signature on the audit Qavvi created after settlement. Solana RPC supplies finality. This verifier is available from source.
+
 ## Try a Capsule
 
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in a new project with Node.js 24.22.1 or later on macOS or Linux.
@@ -23,6 +27,7 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 
 ## Protocol research in this repository
 
+- [Bind the wallet signature to a signed receipt](examples/solana/payment-anchor/README.md). In LiteSVM, a re-signed memo edit passes simulation but fails Qavvi’s receipt check. This local experiment uses live Intel TDX hardware.
 - [Project history](docs/project-history.md) lets you save a token's signed record and see what changed. [Compare two exports](docs/project-history.md#compare-two-signed-exports) to locate the first conflicting record, or [require review in CI](docs/project-history.md#require-review-in-ci) when a project changes its links, rotates a key or signs a treasury approval. Replay [Qavvi’s registration](tests/fixtures/project-qavvi.json), [check a launch transaction](docs/project-history.md#reproduce-a-mainnet-comparison) and [compare the creator and fee split](docs/project-history.md#compare-the-creator-and-fee-split) with mainnet observations.
 - [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) and [check the lock at the sale slot](docs/launch-guard.md#check-the-lock-at-the-sale-slot) against a separately pinned snapshot of the guard, mint and vault.
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
