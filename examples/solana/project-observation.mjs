@@ -1,14 +1,11 @@
 // Opt in by supplying the public mainnet HTTPS origin. That node sees the
 // caller's IP and the verified launch signature or the two public authority
 // addresses. Its answer is one observation.
-import { isDeepStrictEqual } from "node:util";
 import { fields } from "../../src/capsules/wire.js";
 import { mainnetGenesis } from "../../src/capsules/devnet-rpc.js";
 import {
-  compareProjectAuthorityObservation,
+  prepareProjectAuthorityObservation,
   prepareProjectLaunchObservation,
-  projectAuthorityAccounts,
-  verifyProjectHistory,
 } from "../../src/project-history.mjs";
 
 const origin = "https://api.mainnet-beta.solana.com";
@@ -133,12 +130,6 @@ async function queryMainnet(transport, method, params, limit) {
   }
 }
 
-// Reject a changed history or changed pins across the asynchronous reads.
-function checked(history, result) {
-  if (!isDeepStrictEqual(result.history, history)) throw Error();
-  return result;
-}
-
 export async function observeProjectLaunch(bundle, options, transport) {
   try {
     const launch = prepareProjectLaunchObservation(bundle, options);
@@ -169,9 +160,6 @@ export async function observeProjectLaunch(bundle, options, transport) {
 
 export async function observeProjectAuthority(bundle, options, transport) {
   try {
-    const history = verifyProjectHistory(bundle, options);
-    if (!history.checkpoint) throw Error();
-
     // Capture the caller's minimum slot once, before either asynchronous read.
     // Never take an address, endpoint or minimum slot from registry data.
     const settings = fields(transport, [
@@ -179,9 +167,12 @@ export async function observeProjectAuthority(bundle, options, transport) {
       "minimumSlot",
       ...(Object.hasOwn(transport, "fetchImpl") ? ["fetchImpl"] : []),
     ]);
-    const { minimumSlot } = settings;
-    if (!Number.isSafeInteger(minimumSlot) || minimumSlot < 1) throw Error();
-    const addresses = projectAuthorityAccounts(history.mint);
+    const authority = prepareProjectAuthorityObservation(
+      bundle,
+      options,
+      settings.minimumSlot,
+    );
+    const { addresses, minimumSlot } = authority;
     const { genesisHash, value: accounts } = await queryMainnet(
       settings,
       "getMultipleAccounts",
@@ -195,13 +186,7 @@ export async function observeProjectAuthority(bundle, options, transport) {
       ],
       32 * 1024,
     );
-    const result = compareProjectAuthorityObservation(
-      bundle,
-      options,
-      { genesisHash, addresses, accounts },
-      minimumSlot,
-    );
-    return checked(history, result);
+    return authority.compare({ genesisHash, addresses, accounts });
   } catch {
     throw Error("Could not compare project authority with the public RPC.");
   }

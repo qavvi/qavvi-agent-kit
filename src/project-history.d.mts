@@ -250,6 +250,19 @@ export type ProjectAuthorityObservation = Readonly<
   )
 >;
 
+/** Prepare an independent finalized account read with a fixed slot floor.
+ * Keep the export and pins unchanged until compare returns. No network I/O.
+ */
+export function prepareProjectAuthorityObservation(
+  bundle: unknown,
+  options: ProjectHistoryOptions,
+  minimumSlot: number,
+): Readonly<{
+  addresses: readonly [string, string];
+  minimumSlot: number;
+  compare: (evidence: ProjectAuthorityEvidence) => ProjectAuthorityObservation;
+}>;
+
 /** Compare a signed creator and any signed split to a single RPC observation at or after the caller's slot floor. */
 export function compareProjectAuthorityObservation(
   bundle: unknown,

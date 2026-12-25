@@ -4,6 +4,7 @@ import { beforeEach, test } from "node:test";
 import { observeProjectAuthority } from "../examples/solana/project-observation.mjs";
 import {
   compareProjectAuthorityObservation,
+  prepareProjectAuthorityObservation,
   verifyProjectHistory,
 } from "../src/project-history.mjs";
 
@@ -263,4 +264,136 @@ test("the account read shares the genesis deadline even if the transport stalls"
   t.mock.timers.tick(501);
   await assert.rejects(pending, failure);
   assert.equal(signal.aborted, true);
+});
+
+for (const [kind, bundle, evidence] of [
+  ["registered", registration, direct],
+  ["launched", launch, shared],
+]) {
+  test(
+    kind + " authority requires the same explicit pins even with a checkpoint",
+    async () => {
+      const expectedMint = bundle.mint;
+      const { checkpoint } = verifyProjectHistory(bundle, { expectedMint });
+      for (const field of ["expectedCreator", "initialFingerprint"]) {
+        const pin =
+          field === "expectedCreator"
+            ? checkpoint.creator
+            : checkpoint.initialFingerprint;
+        for (const remove of [true, false]) {
+          const options = { expectedMint, checkpoint };
+          if (remove) options[field] = pin;
+          const calls = [];
+          const rpc = transport(calls, evidence);
+          const pending = observeProjectAuthority(bundle, options, rpc);
+          if (remove) delete options[field];
+          else options[field] = pin;
+          await assert.rejects(pending, failure);
+          assert.equal(calls.length, 2);
+        }
+      }
+    },
+  );
+
+  test(kind + " authority can be prepared before an independent read", () => {
+    const expectedMint = bundle.mint;
+    const { checkpoint } = verifyProjectHistory(bundle, { expectedMint });
+    const options = {
+      expectedMint,
+      checkpoint,
+      initialFingerprint: checkpoint.initialFingerprint.toUpperCase(),
+    };
+    const copy = structuredClone(bundle);
+    copy.snapshot = {
+      toJSON() {
+        throw Error("unexpected serialization");
+      },
+    };
+    const prepared = prepareProjectAuthorityObservation(
+      copy,
+      options,
+      minimumSlot,
+    );
+    assert.ok(Object.isFrozen(prepared) && Object.isFrozen(prepared.addresses));
+    assert.deepEqual(JSON.parse(JSON.stringify(prepared)), {
+      addresses: evidence.addresses,
+      minimumSlot,
+    });
+    options.initialFingerprint = checkpoint.initialFingerprint;
+    copy.snapshot = null;
+    assert.deepEqual(
+      prepared.compare(evidence),
+      compareProjectAuthorityObservation(
+        bundle,
+        options,
+        evidence,
+        minimumSlot,
+      ),
+    );
+    for (const changed of [
+      { ...evidence, addresses: [...evidence.addresses].reverse() },
+      { ...evidence, genesisHash: "wrong" },
+      {
+        ...evidence,
+        accounts: { ...evidence.accounts, context: { slot: minimumSlot - 1 } },
+      },
+    ])
+      assert.throws(() => prepared.compare(changed), /Could not compare/);
+    if (kind === "launched") {
+      copy.rows[0].proof.execution.meta.fee++;
+      assert.ok(verifyProjectHistory(copy, options).checkpoint);
+      assert.throws(() => prepared.compare(evidence), /Could not compare/);
+      copy.rows[0].proof.execution.meta.fee--;
+    }
+    delete options.initialFingerprint;
+    assert.throws(() => prepared.compare(evidence), /Could not compare/);
+  });
+}
+
+test("authority preparation rejects invalid floors, bad pins and changed projects", () => {
+  for (const floor of [
+    0,
+    -1,
+    1.1,
+    Number.MAX_SAFE_INTEGER + 1,
+    "1",
+    undefined,
+  ]) {
+    assert.throws(
+      () => prepareProjectAuthorityObservation(registration, pins, floor),
+      /Could not prepare/,
+    );
+  }
+  const { checkpoint } = verifyProjectHistory(registration, pins);
+  assert.throws(
+    () =>
+      prepareProjectAuthorityObservation(
+        registration,
+        {
+          ...pins,
+          checkpoint: {
+            ...checkpoint,
+            headHash: "0".repeat(64),
+            firstHash: "0".repeat(64),
+          },
+        },
+        minimumSlot,
+      ),
+    /Could not prepare/,
+  );
+  const original = structuredClone(registration);
+  const options = { ...pins };
+  const prepared = prepareProjectAuthorityObservation(
+    original,
+    options,
+    minimumSlot,
+  );
+  Object.assign(original, launch);
+  options.expectedMint = launch.mint;
+  assert.equal(
+    compareProjectAuthorityObservation(original, options, shared, minimumSlot)
+      .signedSplitStatus,
+    "match",
+  );
+  assert.throws(() => prepared.compare(shared), /Could not compare/);
 });

@@ -4,8 +4,11 @@ import { address, fields } from "./capsules/wire.js";
 import { mainnetGenesis } from "./capsules/devnet-rpc.js";
 import { verifyProjectRecord } from "./project-record.mjs";
 import { checkLaunchBinding, readProjectExecution } from "./project-launch.mjs";
-import { compareCreator } from "./project-authority.mjs";
-export { projectAuthorityAccounts } from "./project-authority.mjs";
+import {
+  compareCreator,
+  projectAuthorityAccounts,
+} from "./project-authority.mjs";
+export { projectAuthorityAccounts };
 
 const maxRows = 4096;
 const format = "qavvi.project-checkpoint.v1";
@@ -359,13 +362,12 @@ export function compareProjectAuthorityObservation(
 // sponsored balances. Capture them in the same pass that checks the packet.
 // Pins and checkpoints have a fixed field order. Only these bounded, validated
 // values are serialized, never the caller's object, metadata or RPC logs.
-function launchSnapshot(bundle, options, observation) {
+function observationSnapshot(bundle, options, observation) {
   const pins = readOptions(options);
   const trace = { captureExecution: true, balances: null };
   const history = replay(bundle, pins, observation, trace);
-  check(history.launch && history.checkpoint);
+  check(history.checkpoint);
   return {
-    signature: history.launch.signature,
     inputs: JSON.stringify([
       pins,
       history.checkpoint,
@@ -377,11 +379,45 @@ function launchSnapshot(bundle, options, observation) {
   };
 }
 
+// Keep the caller's slot floor and account order fixed across the read. A
+// checkpoint can imply the same creator and initial key even when explicit
+// pins were removed. Compare the normalized inputs, not just report flags.
+export function prepareProjectAuthorityObservation(
+  bundle,
+  options,
+  minimumSlot,
+) {
+  try {
+    check(Number.isSafeInteger(minimumSlot) && minimumSlot > 0);
+    const { history, inputs } = observationSnapshot(bundle, options);
+    return Object.freeze({
+      addresses: projectAuthorityAccounts(history.mint),
+      minimumSlot,
+      compare(evidence) {
+        try {
+          const current = observationSnapshot(bundle, options);
+          check(current.inputs === inputs);
+          return compareCreator(current.history, evidence, minimumSlot);
+        } catch {
+          throw Error(
+            "Could not compare the prepared project authority observation.",
+          );
+        }
+      },
+    });
+  } catch {
+    throw Error(
+      "Could not prepare the signed project for authority comparison.",
+    );
+  }
+}
+
 export function prepareProjectLaunchObservation(bundle, options) {
   try {
-    const { signature, inputs } = launchSnapshot(bundle, options);
+    const { history, inputs } = observationSnapshot(bundle, options);
+    check(history.launch);
     return Object.freeze({
-      signature,
+      signature: history.launch.signature,
       compare: (evidence) => matchLaunch(bundle, options, evidence, inputs),
     });
   } catch {
@@ -408,7 +444,7 @@ function matchLaunch(bundle, options, evidence, preparedInputs) {
       history = replay(bundle, readOptions(options), { transaction });
       check(history.launch && history.checkpoint);
     } else {
-      const current = launchSnapshot(bundle, options, { transaction });
+      const current = observationSnapshot(bundle, options, { transaction });
       check(current.inputs === preparedInputs);
       history = current.history;
     }

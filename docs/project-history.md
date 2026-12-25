@@ -311,7 +311,26 @@ const result = await observeProjectAuthority(exportedHistory, { expectedMint, ch
 });
 ```
 
-For another trusted transport, derive `addresses = projectAuthorityAccounts(expectedMint)`. Fetch the mainnet genesis hash and request both addresses in that order in **one** [getMultipleAccounts](https://solana.com/docs/rpc/http/getmultipleaccounts) call with `{ commitment: "finalized", encoding: "base64", minContextSlot: minimumSlot }`. Pass `{ genesisHash, addresses, accounts }` as evidence, with the complete RPC result (context and value) in `accounts`. The node is responsible for address order, finality and truthful account bytes. The caller sets a positive slot floor. Neither check proves consensus or guarantees the latest state.
+For your own RPC, prepare the comparison **before** starting the read. The SDK checks the signed history and captures the explicit pins, the checkpoint and any launch evidence. It also derives the two addresses in request order. Both the SDK and the Node helper reject changed inputs at comparison time, even if a saved checkpoint implies the same creator or key. Fingerprint case, timestamps and unrelated metadata do not affect this check.
+
+Try it offline with the archived registration. Use an independently chosen slot floor for a fresh check.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+import { prepareProjectAuthorityObservation } from "qavvi-agent-kit/solana/project-history";
+
+const read = name => JSON.parse(readFileSync("tests/fixtures/project-" + name + ".json", "utf8"));
+const expectedMint = "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump";
+const pending = prepareProjectAuthorityObservation(read("qavvi"), { expectedMint }, 485596323);
+const result = pending.compare(read("authority-direct"));
+console.log(result.slot, result.status, result.consensusVerified);
+JS
+```
+
+Expect `485596323 match false`. For a live comparison, first call [getGenesisHash](https://solana.com/docs/rpc/http/getgenesishash) and check the network. Then fetch both accounts in the order given by `pending.addresses` in **one** [getMultipleAccounts](https://solana.com/docs/rpc/http/getmultipleaccounts) call with `{ commitment: "finalized", encoding: "base64", minContextSlot: pending.minimumSlot }`. Pass the full result with context and value to `pending.compare({ genesisHash, addresses: pending.addresses, accounts })`. Keep the original export and pins unchanged. Discard the prepared object after use. An edit reverted before comparison cannot be detected.
+
+The provider supplies the address order, finality and account bytes. A match does not establish consensus, prove launch execution or guarantee the latest state. Use `compareProjectAuthorityObservation` for evidence you already have.
 
 - **Creator.** `match` or `mismatch` compares the signed creator to the curve's direct creator or the active, unrevoked version 2 sharing admin. Check `role` to see which field was compared. This is a public address comparison. It cannot establish possession of a private key, mint authority or treasury control.
 - **Unavailable.** Missing accounts, holder rewards, unsupported signer addresses, paused or legacy sharing, and revoked admins yield `unavailable` with a reason. Never substitute a fee recipient. A detached sharing account cannot override the curve creator.
