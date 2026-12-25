@@ -40,6 +40,10 @@ npm install --ignore-scripts --save-exact "${archive:?Build the SDK archive firs
 
 The command verifies an encrypted review of an unsigned 1 USDC transfer. It never connects a wallet or sends a payment. Use `npm ls @qavvi/capsules` to see which version your app resolved. Keep the archive available at the path recorded in the lockfile for repeat installs.
 
+## Check a Launchpad project
+
+[Verify a downloaded project history](project-history.md), save a checkpoint and identify later link changes, signing key rotations and treasury approvals. The guide includes a mainnet transaction comparison and a separate offline replay of Qavvi’s own registration.
+
 ## Check a deployment before release
 
 1. [Read the public accounts](authorities.md) and [pin a baseline](authority-lock.md) for program code, mint permissions and multisig signers.

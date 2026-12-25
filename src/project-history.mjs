@@ -1,0 +1,261 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { address, fields } from "./capsules/wire.js";
+import { mainnetGenesis } from "./capsules/devnet-rpc.js";
+import { verifyProjectRecord } from "./project-record.mjs";
+import { checkLaunchBinding, readProjectExecution } from "./project-launch.mjs";
+
+const maxRows = 4096;
+const format = "qavvi.project-checkpoint.v1";
+const digest = (v) => bytesToHex(sha256(new TextEncoder().encode(v)));
+const isDigest = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+function check(condition) {
+  if (!condition) throw Error("Invalid project history or pins.");
+}
+
+function shape(value, required, optional) {
+  return fields(value, [
+    ...required,
+    ...optional.filter((k) => Object.hasOwn(value, k)),
+  ]);
+}
+
+function readCheckpoint(value, mint) {
+  const c = fields(value, [
+    "format",
+    "mint",
+    "creator",
+    "initialFingerprint",
+    "firstHash",
+    "sequence",
+    "headHash",
+    "activeFingerprint",
+  ]);
+  check(c.format === format && c.mint === mint && address(c.creator));
+  check(
+    [c.initialFingerprint, c.firstHash, c.headHash, c.activeFingerprint].every(
+      isDigest,
+    ),
+  );
+  check(
+    Number.isSafeInteger(c.sequence) &&
+      c.sequence >= 0 &&
+      c.sequence < maxRows &&
+      !Object.is(c.sequence, -0),
+  );
+  check(
+    c.sequence === 0
+      ? c.firstHash === c.headHash &&
+          c.initialFingerprint === c.activeFingerprint
+      : c.firstHash !== c.headHash,
+  );
+  return c;
+}
+
+function readOptions(options) {
+  const o = shape(
+    options,
+    ["expectedMint"],
+    ["expectedCreator", "initialFingerprint", "checkpoint"],
+  );
+  address(o.expectedMint);
+  if (Object.hasOwn(o, "expectedCreator")) address(o.expectedCreator);
+  if (Object.hasOwn(o, "initialFingerprint")) {
+    check(
+      typeof o.initialFingerprint === "string" &&
+        /^[0-9a-fA-F]{64}$/.test(o.initialFingerprint),
+    );
+    o.initialFingerprint = o.initialFingerprint.toLowerCase();
+  }
+  if (Object.hasOwn(o, "checkpoint")) {
+    o.checkpoint = readCheckpoint(o.checkpoint, o.expectedMint);
+    check(!o.expectedCreator || o.checkpoint.creator === o.expectedCreator);
+    check(
+      !o.initialFingerprint ||
+        o.checkpoint.initialFingerprint === o.initialFingerprint,
+    );
+  }
+  return o;
+}
+
+// Compare only authenticated record content. Neither timestamps nor the
+// registry's creator observation can resolve a conflict between histories.
+function compare(pin, current, atPin) {
+  if (!pin) return "baseline";
+  if (
+    pin.firstHash !== current.firstHash ||
+    pin.creator !== current.creator ||
+    pin.initialFingerprint !== current.initialFingerprint
+  )
+    return "diverged";
+  if (current.sequence < pin.sequence) return "shorter";
+  if (
+    pin.headHash !== atPin.hash ||
+    pin.activeFingerprint !== atPin.fingerprint
+  )
+    return "diverged";
+  return current.sequence === pin.sequence ? "unchanged" : "advanced";
+}
+
+// Project updates may point to arbitrary websites. Return digests and indexes
+// so callers can inspect the corresponding verified fields without printing
+// untrusted URLs or treating an update as a new official project homepage.
+function event(seq, hash, p, fingerprint, lastLink) {
+  const common = { sequence: seq, hash, kind: p.kind };
+  if (p.kind === "rotation")
+    return { ...common, from: fingerprint, to: p.nextFingerprint };
+  if (p.kind === "treasury")
+    return {
+      ...common,
+      recipient: p.recipient,
+      lamports: p.lamports,
+      messageHash: p.messageHash,
+      receiptHash: p.receiptHash,
+      expiresAt: p.expiresAt,
+      settled: null,
+    };
+  check(p.kind === "update");
+  return {
+    ...common,
+    textHash: digest(p.text),
+    linkHash: p.website ? digest(p.website) : null,
+    linkChanged: Boolean(p.website && p.website !== lastLink),
+  };
+}
+
+function replay(bundle, options, observation) {
+  const {
+    expectedMint: mint,
+    expectedCreator,
+    initialFingerprint,
+    checkpoint: pin,
+  } = readOptions(options);
+  const data = shape(bundle, ["mint", "rows"], ["more", "snapshot"]);
+  check(
+    data.mint === mint && (!Object.hasOwn(data, "more") || data.more === false),
+  );
+  const { rows } = data;
+  check(Array.isArray(rows) && rows.length > 0 && rows.length <= maxRows);
+  const changes = [];
+  let first,
+    head,
+    activeKey,
+    activeFingerprint,
+    lastLink,
+    atPin,
+    launch = null;
+  for (let i = 0; i < rows.length; i++) {
+    const entry = Object.getOwnPropertyDescriptor(rows, i);
+    check(entry?.enumerable && Object.hasOwn(entry, "value"));
+    const row = shape(
+      entry.value,
+      ["seq", "record", "hash"],
+      ["mint", "proof", "created_at"],
+    );
+    check(Object.is(row.seq, i) && isDigest(row.hash));
+    check(!Object.hasOwn(row, "mint") || row.mint === mint);
+    const {
+      hash,
+      publicKey,
+      fingerprint,
+      payload: p,
+    } = verifyProjectRecord(row.record);
+    check(
+      hash === row.hash &&
+        p.mint === mint &&
+        p.previous === (head?.hash ?? null),
+    );
+    if (i === 0) {
+      check(p.kind === "launch" || p.kind === "register");
+      check(!expectedCreator || p.wallet === expectedCreator);
+      check(!initialFingerprint || fingerprint === initialFingerprint);
+      first = {
+        kind: p.kind,
+        creator: p.wallet,
+        firstHash: hash,
+        initialFingerprint: fingerprint,
+      };
+      lastLink = p.website;
+      if (p.kind === "launch")
+        launch = checkLaunchBinding(p, fingerprint, row.proof, observation);
+    } else {
+      check(p.wallet === first.creator && publicKey === activeKey);
+      if (pin && i > pin.sequence)
+        changes.push(Object.freeze(event(i, hash, p, fingerprint, lastLink)));
+      if (p.kind === "update" && p.website) lastLink = p.website;
+    }
+    activeKey = p.kind === "rotation" ? p.nextKey : publicKey;
+    activeFingerprint = p.kind === "rotation" ? p.nextFingerprint : fingerprint;
+    head = { hash, fingerprint: activeFingerprint };
+    if (i === pin?.sequence) atPin = head;
+  }
+  const current = Object.freeze({
+    format,
+    mint,
+    creator: first.creator,
+    initialFingerprint: first.initialFingerprint,
+    firstHash: first.firstHash,
+    sequence: rows.length - 1,
+    headHash: head.hash,
+    activeFingerprint,
+  });
+  const status = compare(pin, current, atPin);
+  return Object.freeze({
+    status,
+    mint,
+    kind: first.kind,
+    creator: first.creator,
+    records: rows.length,
+    headHash: head.hash,
+    initialFingerprint: first.initialFingerprint,
+    activeFingerprint,
+    creatorPinned: Boolean(expectedCreator || pin?.creator === first.creator),
+    initialKeyPinned: Boolean(
+      initialFingerprint ||
+        pin?.initialFingerprint === first.initialFingerprint,
+    ),
+    signaturesVerified: true,
+    launch,
+    checkpoint: status === "shorter" || status === "diverged" ? null : current,
+    changes: Object.freeze(status === "advanced" ? changes : []),
+    chainStateVerified: false,
+    completenessVerified: false,
+  });
+}
+
+export function verifyProjectHistory(bundle, options) {
+  try {
+    return replay(bundle, options);
+  } catch {
+    // Neither input nor dependency errors are safe to echo to another tool.
+    throw Error("Could not verify project history against the supplied pins.");
+  }
+}
+
+// The caller selects the RPC independently. No URL or RPC result from the
+// project export is treated as an independent observation.
+export function compareProjectLaunchObservation(bundle, options, evidence) {
+  try {
+    const { genesisHash, transaction: raw } = fields(evidence, [
+      "genesisHash",
+      "transaction",
+    ]);
+    check(genesisHash === mainnetGenesis);
+    const transaction = readProjectExecution(raw);
+    const history = replay(bundle, options, { transaction });
+    check(history.launch && history.checkpoint);
+    return Object.freeze({
+      history,
+      signature: history.launch.signature,
+      slot: transaction.slot,
+      feeLamports: transaction.meta.fee,
+      genesisHash,
+      transactionMatched: true,
+      consensusVerified: false,
+    });
+  } catch {
+    throw Error(
+      "Could not match the signed project launch with the supplied mainnet observation.",
+    );
+  }
+}

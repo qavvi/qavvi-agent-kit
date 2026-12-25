@@ -1,0 +1,105 @@
+# Check a project's signed history
+
+A project changes its links or rotates its signing key. How can a holder tell whether its earlier records still match the ones they saw? Save a small checkpoint locally. On the next visit, verify a fresh export against that checkpoint. You need no wallet or access to a private key.
+
+This is a source preview in Agent Kit. The package build includes the new command and types. Use this checkout until a release includes them.
+
+## Check Qavvi's registration
+
+From a trusted checkout with dependencies installed, replay the [public Qavvi registration](../tests/fixtures/project-qavvi.json). This archived record came from the public Launchpad project endpoint on December 24, 2026. The fixture keeps the two signatures and their signed content. It omits the service's separate observations about the creator.
+
+```sh
+mint=F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
+node cli/project-history.mjs tests/fixtures/project-qavvi.json \
+  --mint "$mint" \
+  --creator 9FxqcJj9iZJsXjH7AEXK9Awkz6GJBEgfxjqtqcTevSZP \
+  --key e9bd56f3a8f641be20660b3a5723c7901df7f0809014f93d7337f4141ffa74fd \
+  --save-checkpoint qavvi-first.json
+```
+
+Expect `baseline`, one registration and head hash `3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f`. The example pins reproduce this archive. For a real decision, obtain the mint, creator and initial ML-DSA-65 key fingerprint from sources you trust independently. A project can sign false claims. Keeping a checkpoint helps you recognize subsequent changes.
+
+Open the project in [Qavvi Launchpad](https://launchpad.qavvi.xyz), choose **Download history**, and save the public export as `latest.json`. Compare it without a network connection.
+
+```sh
+node cli/project-history.mjs latest.json --mint "$mint" --checkpoint qavvi-first.json
+```
+
+| Result | What to do |
+| --- | --- |
+| `baseline` | Check the identity before trusting this first observation. |
+| `unchanged` | The export ends at the saved record. A newer record could still exist elsewhere. |
+| `advanced` | The old history is intact. Inspect every new update, signing key change or treasury approval before saving a new checkpoint. |
+| `shorter` | The export stops before your checkpoint. Retain your copy and obtain the missing records. |
+| `diverged` | A signed identity or pinned record conflicts with your copy. Keep both exports and investigate. |
+
+The last two statuses exit with code 1 and return no replacement checkpoint. Missing links, invalid signatures, partial pages, unsupported evidence and mismatched explicit pins also exit with code 1. Bad arguments exit with code 2. All other statuses exit with code 0, including `advanced`. An application that requires review of every change should allow only `unchanged` against a trusted checkpoint.
+
+Use `--save-checkpoint new-file.json` only after review. The command creates a new file and refuses to overwrite an existing file. Store the checkpoint somewhere the project cannot write. Anyone able to replace your checkpoint can replace your baseline. Keep the original export if you need to inspect previous content.
+
+## Integrate the verifier
+
+```js
+import { verifyProjectHistory } from "qavvi-agent-kit/solana/project-history";
+
+const report = verifyProjectHistory(exportedHistory, {
+  expectedMint,
+  expectedCreator,
+  initialFingerprint,
+  checkpoint,
+});
+if (report.status === "advanced") {
+  for (const change of report.changes) {
+    console.log(change.sequence, change.kind, change.hash);
+  }
+}
+```
+
+Only `expectedMint` is required. Omit optional properties when absent. Pass plain data parsed from JSON. Store a trusted copy of `report.checkpoint` separately from the export. The verifier never writes files, contacts the registry or follows project links. The local Capsules build exports the same API at `@qavvi/capsules/project-history`.
+
+- **Updates** include the SHA-256 of the full signed text and, when present, the exact HTTPS link. `linkChanged` compares a nonempty link with the last nonempty one, starting with the registration or launch. An omitted link on an update leaves the previous comparison point intact. Inspect the signed row at `change.sequence` in the same immutable export. Treat content as untrusted text.
+- **Rotations** identify the outgoing and incoming project keys by SHA-256. The current project key and creator sign the rotation. The next record must use the new key.
+- **Treasury approvals** identify a recipient, amount in lamports, expiry and receipt and transaction message hashes. `settled` remains `null`. Check the actual transfer separately.
+
+The CLI accepts regular UTF-8 JSON files up to 32 MiB for histories and 4 KiB for checkpoints. Use JSON as serialized by the browser, optionally pretty printed. Duplicate fields, alternate escape spellings and lossy numbers are rejected. The verifier accepts 1 to 4,096 contiguous rows starting at sequence zero. Supply a complete export with `mint` and `rows`. An API page marked `more: true` is incomplete.
+
+## Reproduce a mainnet comparison
+
+The [archived launch and RPC observation](../tests/fixtures/project-mainnet-observation.json) contain the public signed record and the fields needed from a separate [getTransaction result](https://solana.com/docs/rpc/http/gettransaction). The read used base64, finalized commitment and maximum transaction version 0 on December 24, 2026 UTC. The export's fee and slot are unsigned. Compare them with a separately selected RPC.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+import { compareProjectLaunchObservation } from "qavvi-agent-kit/solana/project-history";
+
+const sample = JSON.parse(readFileSync("tests/fixtures/project-mainnet-observation.json", "utf8"));
+const result = compareProjectLaunchObservation(sample.export, {
+  expectedMint: "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi",
+}, sample.evidence);
+console.log(result.signature, result.slot, result.feeLamports);
+JS
+```
+
+This [transaction on Solana Explorer](https://explorer.solana.com/tx/mVGrFzsiUoUuAX1Vwx8AbLMVGWzp5YgV5izudtvrod6R4yt16cVbCcZ9DmrEGTeSfWuDKTPW9KaV1YD5UmViGxJ) was reported at slot 485011906 with a fee of 10,000 lamports. The archived response is reproducible evidence of a point-in-time comparison. A public export can be incomplete or stale.
+
+For a fresh read, the [optional Node example](../examples/solana/project-observation.mjs) takes a previously downloaded launch export. Only use a public record you intend to disclose. The RPC receives your IP address and the launch signature.
+
+```js
+import { observeProjectLaunch } from "./examples/solana/project-observation.mjs";
+
+const result = await observeProjectLaunch(exportedHistory, { expectedMint }, {
+  endpoint: "https://api.mainnet-beta.solana.com",
+});
+```
+
+For a different RPC, obtain [getGenesisHash](https://solana.com/docs/rpc/http/getgenesishash) and the finalized base64 transaction through your own trusted transport. Pass their result values as `{ genesisHash, transaction }`. A missing or failed transaction, different wire bytes, wrong cluster, different slot, fee, version or resolved lookup accounts fails the comparison. Sponsored records also require matching pre- and post-balances. Reusing the registry's own response for both sides provides no independent evidence.
+
+## What the evidence covers
+
+Each record commits to the canonical v1 payload. The verifier checks the creator's Ed25519 and the project's ML-DSA-65 signatures, signers, previous hashes and sequence. Record positions establish order. The check cannot establish trusted wall-clock times, the absence of later records or which branch of two signed histories is authoritative.
+
+A launch also binds the initial project fingerprint to a metadata URI in a signed Solana transaction. The decoder checks the transaction ID, message hash, signatures, account order and privileges, instruction arguments and supported fee split, creator purchase or sponsor terms. Legacy and version 0 layouts each support plain, creator purchase and sponsored launches. The offline decoder uses pinned lookup entries. The optional RPC comparison checks the resolved entries from the supplied transaction.
+
+An existing token registration has no launch transaction to bind. Check the creator's current on-chain authority separately. The post-quantum signature covers project records. The Solana transaction signatures checked here use Ed25519. A matching RPC observation still relies on the selected node. None of these checks establish consensus, ongoing ownership, treasury settlement, link safety or token quality.
+
+Run `node --test tests/project-*.test.mjs` in the repository to exercise the public archives and synthetic signed histories. The synthetic branches, rotations, approvals and six launch profiles were created offline. No keys or transactions need to be submitted.

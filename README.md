@@ -23,6 +23,7 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 
 ## Protocol research in this repository
 
+- [Project history](docs/project-history.md) lets you save a token's signed record and see what changed. Replay [Qavvi’s registration](tests/fixtures/project-qavvi.json) or [compare a signed launch with a mainnet RPC observation](docs/project-history.md#reproduce-a-mainnet-comparison).
 - [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) and [check the lock at the sale slot](docs/launch-guard.md#check-the-lock-at-the-sale-slot) against a separately pinned snapshot of the guard, mint and vault.
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
 
