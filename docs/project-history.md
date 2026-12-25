@@ -58,8 +58,6 @@ Counts describe **only** a verified extension. An update with a new nonempty lin
 
 For your own CI job, keep the verifier, job definition, expected mint and checkpoint under separate review. Supply only the candidate export as a regular file in a runner-controlled directory. Never run code from the candidate, install its dependencies or let it replace a parent directory with a symlink. Run the command directly and propagate its exit status.
 
-The [GitHub Action](../actions/project-history/action.yml) applies this policy using a protected mint and checkpoint JSON. Pin the action to an independently reviewed full commit SHA. Its only candidate input is a root filename such as `project-history.json`. The action installs locked dependencies with install scripts disabled in a temporary directory. Verification runs locally. No wallet, RPC, signing key or write permission is needed.
-
 For an application, call the same policy through the SDK. Treat an exception as a failed check.
 
 ```js
@@ -72,6 +70,39 @@ if (!decision.allowed) throw new Error("Project history requires review.");
 **After a block**, preserve the previous checkpoint. Inspect the same immutable export with the ordinary comparison command and review each new signed record. For an approved extension, save to a new file in a trusted directory, verify the reviewed tip hash and promote that file through a separate approval. For a shorter or conflicting history, investigate the source before accepting any replacement.
 
 The policy compares signed content. A source can replay the accepted export and hide a later update. Unsigned registry metadata can also change independently. Check freshness, launch execution, current authority and settlement separately.
+
+### GitHub Actions
+
+Put the candidate export in `project-history.json` at your repository root. Set two repository variables under trusted maintainer control. `QAVVI_PROJECT_MINT` holds the expected public mint. `QAVVI_PROJECT_CHECKPOINT` holds the reviewed checkpoint JSON itself, up to 4 KiB. Both are public data. Missing values fail the check.
+
+Review the [pinned action](https://github.com/qavvi/qavvi-agent-kit/tree/38e4cb54bf15aa849b40d7055edecb1bc8f7ac24/actions/project-history) before adding this job. Protect the workflow independently from the proposed change. For example, require maintainer review of workflow edits before merge. A proposed change that can replace its own check could also skip verification. Follow GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
+
+```yaml
+name: Signed project history
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: /project-history.json
+          sparse-checkout-cone-mode: false
+      - uses: qavvi/qavvi-agent-kit/actions/project-history@38e4cb54bf15aa849b40d7055edecb1bc8f7ac24
+        with:
+          mint: ${{ vars.QAVVI_PROJECT_MINT }}
+          checkpoint: ${{ vars.QAVVI_PROJECT_CHECKPOINT }}
+```
+
+Use a clean Linux runner with Bash, Node 22 or 24 and npm. The action accepts a single regular file at the workspace root. To change its name, update both `sparse-checkout` and the action's `history` input. Do not load an action from the candidate checkout. The pinned action installs its locked dependencies in a temporary directory with install scripts disabled. Verification uses local data and needs no RPC, wallet, secrets or write permission. For a fully offline job, preinstall the trusted kit and use the CLI above.
 
 ## Integrate the verifier
 
