@@ -6,10 +6,10 @@ The wallet authorized the instructions with Falcon-512. The Solana v1 fee payer 
 
 ## Replay the record
 
-Install Capsules 0.32.0 from npm. Run the following check offline after installation. It uses [public prior state](../tests/fixtures/vector/06-swap-prior.json) and [a swap policy](../tests/fixtures/vector/06-swap-policy.json) stored separately from the RPC record.
+Install Capsules 0.33.0 from npm. Run the following check offline after installation. It uses [public prior state](../tests/fixtures/vector/06-swap-prior.json) and [a swap policy](../tests/fixtures/vector/06-swap-policy.json) stored separately from the RPC record.
 
 ```sh
-npm install @qavvi/capsules@0.32.0
+npm install @qavvi/capsules@0.33.0
 sdk=node_modules/@qavvi/capsules
 d="$sdk/tests/fixtures/vector"
 record="$sdk/examples/quantum-readiness/evidence/rpc/06-swap.json"

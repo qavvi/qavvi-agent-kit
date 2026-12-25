@@ -1,13 +1,13 @@
 # Budget post-quantum transactions on Solana
 
-Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify signed transactions, measure program compute units (CU) and choose a limit before release. Capsules 0.32.0 supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
+Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify signed transactions, measure program compute units (CU) and choose a limit before release. Capsules 0.33.0 supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
 
 ## Run the included records
 
 Install [Capsules from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project with Node.js 24. The package includes the public transaction records used below. These checks run without a wallet, credentials or network access after installation.
 
 ```sh
-npm install @qavvi/capsules@0.32.0
+npm install @qavvi/capsules@0.33.0
 sdk=node_modules/@qavvi/capsules
 q=node_modules/.bin/qavvi-quantum
 data="$sdk/examples/quantum-readiness"

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.0
+
+- [Verify a completed SOL transfer](examples/solana/public-payment/README.md) with `qavvi-public-payment`. Check the wallet signature, amount, fee and block position against Solana RPC, then verify the hardware audit made after settlement. The package includes the public transaction and signed audit. Finality still relies on RPC.
+- [Compare signed project histories](docs/project-history.md) against a saved checkpoint. Identify conflicting records and key rotations. Keep unsigned launch observations separate from signed claims and bind them to the input captured before RPC reads.
+- [Rehearse a token lock check](docs/launch-guard.md) with Launch Guard. The Solana program is a local prototype.
+- [Check SIMD-0772 vote registrations and peer votes](docs/simd-0772.md) with offline demos. These tools do not establish mainnet consensus finality.
+
 ## 0.32.0
 
 - [Measure post-quantum transactions](docs/quantum.md) with `qavvi-quantum` or `@qavvi/capsules/quantum`. Estimate a CU limit, compare instruction costs and fail CI when the median, p95 or budget exceeds your policy.

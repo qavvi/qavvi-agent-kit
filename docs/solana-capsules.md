@@ -9,7 +9,7 @@ Check a Solana payment before your app asks a wallet to sign. The SDK encrypts t
 Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules@0.32.0
+npm install @qavvi/capsules@0.33.0
 ```
 
 Check your installed version and run a live SOL review.
@@ -23,9 +23,26 @@ The command checks an unsigned SOL transfer in Intel TDX with example accounts a
 
 [Run a local swap example](#try-a-swap-offline) · [Verify an SDK archive](#verify-an-sdk-archive) · [View the source](https://github.com/qavvi/qavvi-agent-kit/tree/main/src/capsules)
 
+## Verify a completed mainnet payment
+
+Replay the audit of [this 0.047729801 SOL transfer](https://explorer.solana.com/tx/4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF). You need a network connection and no wallet.
+
+```sh
+sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
+npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules/examples/solana/public-payment/audit.json
+```
+
+Check the wallet signature, balances and transaction position against fresh Solana RPC data. The CLI verifies the Intel TDX report and ML-DSA-65 signature on the [audit created after settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md). The wallet signed with Ed25519. Finality comes from the RPC.
+
+## More tools in 0.33.0
+
+- [Check a project's signed history](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/project-history.md) with `qavvi-project-history`. Save a checkpoint to detect changed or missing records.
+- [Rehearse a guarded purchase](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/launch-guard.md) with `npx --no-install qavvi-launch-guard --demo`. The program is a local prototype.
+- [Replay SIMD-0772 voting checks](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/simd-0772.md) with `qavvi-vote-registration --demo` and `qavvi-vote-peer --demo`. These use synthetic records.
+
 ## Measure post-quantum transactions
 
-Version 0.32.0 adds `qavvi-quantum` and `@qavvi/capsules/quantum`. Verify the signed Edgenet transfer included in your installation and test a compute unit (CU) budget offline.
+Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify the signed Edgenet transfer included in your installation and test a compute unit (CU) budget offline.
 
 ```sh
 npx --no-install qavvi-quantum verify node_modules/@qavvi/capsules/benchmarks/readiness-transfer.json --max-cu 165
@@ -109,7 +126,7 @@ npx --no-install qavvi-verify-settlement --demo
 
 ## Verify post-quantum block votes offline
 
-For the 44-byte peer header in the merged proposal, [replay peer votes across epochs](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/simd-0772.md#replay-peer-votes-across-epochs) with the source build of `@qavvi/capsules/vote-peer`. Supply each epoch's trusted stake and peer mapping separately. The older tools below use the archived 76-byte format.
+For the 44-byte peer header in the merged proposal, [replay peer votes across epochs](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/simd-0772.md#replay-peer-votes-across-epochs) with `@qavvi/capsules/vote-peer`. Supply each epoch's trusted stake and peer mapping separately. The older tools below use the archived 76-byte format.
 
 Run `npx --no-install qavvi-verify-finality --demo` to check synthetic ML-DSA-44 votes, dual stake thresholds and a missing epoch. The [SIMD-0772 guide](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality.md) covers streaming votes and replaying exported proofs with `@qavvi/capsules/finality`. This draft verifier requires independently authenticated epoch records. It does not change payment settlement or verify transaction inclusion.
 
@@ -188,11 +205,11 @@ One instruction, one signer who pays fees, legacy or v0, static keys only. A new
 
 ## Verify an SDK archive
 
-For a direct download, copy [`solana-capsules.sha256`](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) from an independently trusted Agent Kit revision into your project. The commands below use the last release listed in that file. To select an earlier release, keep only its line in your copy.
+For a direct download, copy [`solana-capsules.sha256`](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.sha256) from an independently trusted Agent Kit revision into your project. The commands below use the last release listed in that file. For an earlier npm release, keep only its line in your copy. Archives from before the first npm release are available from `https://qavvi.xyz/sdk/` instead.
 
 ```sh
 archive=$(awk 'END {print $2}' solana-capsules.sha256) &&
-  curl -fsSL "https://qavvi.xyz/sdk/$archive" -o "$archive" &&
+  curl -fsSL "https://registry.npmjs.org/@qavvi/capsules/-/${archive#qavvi-}" -o "$archive" &&
   tail -n 1 solana-capsules.sha256 | shasum -a 256 -c - &&
   npm install --ignore-scripts "./$archive"
 ```

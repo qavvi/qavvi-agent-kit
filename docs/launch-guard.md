@@ -14,7 +14,7 @@ node cli/launch-guard.mjs --demo
 npm run test:launch-guard
 ```
 
-The first command after installation measures actual signed packets. The second builds the [Solana program](../programs/launch-guard/src/lib.rs), runs host tests, loads the compiled program in Mollusk and checks the SDK output independently in Rust. The SDK modules are available in a local source build under `@qavvi/capsules/launch-guard`. The registry release 0.32.0 predates them.
+The first command after installation measures actual signed packets. The second builds the [Solana program](../programs/launch-guard/src/lib.rs), runs host tests, loads the compiled program in Mollusk and checks the SDK output independently in Rust. Capsules 0.33.0 includes `@qavvi/capsules/launch-guard` and the packet demo. Run `npx --no-install qavvi-launch-guard --demo` after installing the SDK. The Rust tests require the repository checkout.
 
 ## Replay a guarded purchase
 

@@ -361,6 +361,7 @@ try {
     "src/capsules/public-transfer.js",
     "src/capsules/public-block.js",
     "cli/public-payment.mjs",
+    "examples/solana/public-payment/README.md",
     "examples/solana/public-payment/audit.json",
     "examples/solana/public-payment/transaction.json",
     "examples/solana/public-payment/corroborate.mjs",

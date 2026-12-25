@@ -8,14 +8,14 @@ Add encrypted payment reviews to your Solana app. Sealed hardware checks your re
 
 ## Verify a completed mainnet transfer
 
-[Replay the public audit](examples/solana/public-payment/README.md) of a **0.047729801 SOL** payment. Check the wallet signature, balance changes and position in the finalized block. Then verify the Intel TDX report and ML-DSA-65 signature on the audit Qavvi created after settlement. Solana RPC supplies finality. This verifier is available from source.
+[Replay the public audit](examples/solana/public-payment/README.md) of a **0.047729801 SOL** payment. Check the wallet signature, balance changes and position in the finalized block. Then verify the Intel TDX report and ML-DSA-65 signature on the audit Qavvi created after settlement. Solana RPC supplies finality. After installing the SDK below, run the [two verification commands](examples/solana/public-payment/README.md#replay-the-checks) without connecting a wallet.
 
 ## Try a Capsule
 
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in a new project with Node.js 24.22.1 or later on macOS or Linux.
 
 ```sh
-npm install @qavvi/capsules@0.32.0
+npm install @qavvi/capsules@0.33.0
 npx --no-install qavvi-check-payment
 ```
 
@@ -32,11 +32,11 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 - [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) and [check the lock at the sale slot](docs/launch-guard.md#check-the-lock-at-the-sale-slot) against a separately pinned snapshot of the guard, mint and vault.
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
 
-These are source previews with local tests. They do not change the deployed Launchpad, the published 0.32.0 package or mainnet payment finality.
+Capsules 0.33.0 includes the project history, Launch Guard and vote verification tools. The receipt memo and Launch Guard program run in local VMs. These experiments leave the deployed Launchpad and Solana mainnet consensus unchanged.
 
 ## Measure post-quantum transactions
 
-**New in 0.32.0**. Check a signed transaction, see how many compute units (CU) it consumed and set a budget for your next build. Run this offline against the Edgenet transfer included with the SDK.
+Check a signed transaction, see how many compute units (CU) it consumed and set a budget for your next build. Run this offline against the Edgenet transfer included with the SDK.
 
 ```sh
 npx --no-install qavvi-quantum verify node_modules/@qavvi/capsules/benchmarks/readiness-transfer.json --max-cu 165

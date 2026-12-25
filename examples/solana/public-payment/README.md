@@ -14,13 +14,13 @@ A wallet sent **0.047729801 SOL** in a public transfer selected from a finalized
 
 ## Replay the checks
 
-Run this from the root of a clean [Agent Kit checkout](https://github.com/qavvi/qavvi-agent-kit) with Node.js 24.22.1 on macOS or Linux. This command is in GitHub source. The published 0.32.0 package predates it.
+Use Node.js 24.22.1 on macOS or Linux in a clean directory.
 
 ```sh
-npm ci --ignore-scripts
+npm install --ignore-scripts @qavvi/capsules@0.33.0
 sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
-node cli/public-payment.mjs inspect "$sig"
-node cli/public-payment.mjs verify "$sig" examples/solana/public-payment/audit.json
+npx --no-install qavvi-public-payment inspect "$sig"
+npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules/examples/solana/public-payment/audit.json
 ```
 
 Obtain the expected signature separately from any file you receive. Both commands read the network and print the public addresses, amount and signature. They cannot sign, submit, retry, or credit a payment. Verification uses current Intel collateral and can fail if it or transaction history is unavailable. The [archived RPC record](transaction.json) is for reproducibility. The live commands never substitute it for a fresh lookup.
@@ -31,13 +31,13 @@ Obtain the expected signature separately from any file you receive. Both command
 
 ## Compare a separate provider
 
-Run `node examples/solana/public-payment/corroborate.mjs` to compare the archived transaction with [PublicNode](https://solana.publicnode.com/). This sends the fixed public signature and slot to PublicNode. It compares the exact signed bytes, absolute balances, fee, blockhash and transaction position. It accepts no other transaction. Both providers matched during the original replay. A matching response corroborates the RPC observation and cannot establish consensus on its own.
+Run `node node_modules/@qavvi/capsules/examples/solana/public-payment/corroborate.mjs` to compare the archived transaction with [PublicNode](https://solana.publicnode.com/). This sends the fixed public signature and slot to PublicNode. It compares the exact signed bytes, absolute balances, fee, blockhash and transaction position. It accepts no other transaction. Both providers matched during the original replay. A matching response corroborates the RPC observation and cannot establish consensus on its own.
 
 ## Audit a different transfer
 
 ```sh
-node cli/public-payment.mjs audit "$sig" new-audit.json
-node cli/public-payment.mjs verify "$sig" new-audit.json
+npx --no-install qavvi-public-payment audit "$sig" new-audit.json
+npx --no-install qavvi-public-payment verify "$sig" new-audit.json
 ```
 
 Use a fresh file path. The audit creates a new review on sealed hardware after the network checks, with a fresh salt intended for disclosure. Only request it for a transaction you want to associate publicly with an audit. Never upload or publish private payment reviews, openings, passphrases or recovery archives. For an order that needs the original review, use the [private payment verification flow](../../../docs/mainnet-payments.md).
