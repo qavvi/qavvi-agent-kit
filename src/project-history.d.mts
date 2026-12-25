@@ -90,6 +90,38 @@ export function verifyProjectHistory(
   options: ProjectHistoryOptions,
 ): ProjectHistoryReport;
 
+export type ProjectHistoryComparison = Readonly<
+  {
+    referenceRecords: number;
+    candidateRecords: number;
+    /** Number of consecutive identical signed records from the start. */
+    sharedRecords: number;
+    chainStateVerified: false;
+    completenessVerified: false;
+  } & (
+    | {
+        status: "diverged";
+        firstDifference: Readonly<{
+          /** Zero-based index of the first conflicting pair of signed records. */
+          sequence: number;
+          referenceHash: string;
+          candidateHash: string;
+        }>;
+      }
+    | {
+        status: "unchanged" | "advanced" | "shorter";
+        firstDifference: null;
+      }
+  )
+>;
+
+/** Compare two fully verified exports. The reference must exactly match the trusted checkpoint. */
+export function compareProjectHistories(
+  reference: unknown,
+  candidate: unknown,
+  options: ProjectHistoryOptions & { checkpoint: ProjectCheckpoint },
+): ProjectHistoryComparison;
+
 export type ProjectHistoryPinCheck = Readonly<
   {
     records: number;

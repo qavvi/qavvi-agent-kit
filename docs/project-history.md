@@ -37,6 +37,41 @@ The last two statuses exit with code 1 and return no replacement checkpoint. Mis
 
 Use `--save-checkpoint new-file.json` only after review. The command creates a new file and refuses to overwrite an existing file. Store the checkpoint somewhere the project cannot write. Anyone able to replace your checkpoint can replace your baseline. Keep the original export if you need to inspect previous content.
 
+## Compare two signed exports
+
+You saved five records. A new export contains only two. The checkpoint alone can tell you the file stops early. Keep the original export alongside your checkpoint to find out whether those two records actually match.
+
+```sh
+node cli/project-history.mjs latest.json --mint "$mint" \
+  --checkpoint qavvi-first.json --reference tests/fixtures/project-qavvi.json
+```
+
+Here the archived registration is the original. For your own project, substitute the export you saved at the exact checkpoint, the checkpoint itself and the independently known mint. Each history file can be up to 32 MiB. The verifier checks the original against the checkpoint and verifies both signed histories through their last records. An invalid signature anywhere, a wrong mint, or a reference that ends even one record before or after the checkpoint fails the check without a partial report.
+
+| Result | Meaning |
+| --- | --- |
+| `unchanged` | All signed records match and both exports end together. |
+| `advanced` | The new export contains the entire original plus additional signed records. |
+| `shorter` | Every supplied record matches the beginning of the original. Later records are missing. |
+| `diverged` | The two exports have different signed records at the same position, even if one export is shorter. |
+
+`sharedRecords` counts matching records from the start. For a fork at the second record, it is `1` and `firstDifference.sequence` is `1` because numbering starts at zero. Compare `referenceHash` and `candidateHash` at that position in the respective exports. With no conflicting pair, `firstDifference` is `null`. Unsigned registry metadata does not affect the comparison.
+
+```js
+import { compareProjectHistories } from "qavvi-agent-kit/solana/project-history";
+
+const result = compareProjectHistories(originalExport, latestExport, {
+  expectedMint,
+  checkpoint,
+});
+if (result.status === "diverged") {
+  const { sequence, referenceHash, candidateHash } = result.firstDifference;
+  console.log(sequence, referenceHash, candidateHash);
+}
+```
+
+This mode returns no replacement checkpoint and never selects a winning history. Preserve both exports if they conflict. It cannot establish freshness, launch execution, current authority or treasury settlement. With `--reference`, only `unchanged` exits 0. Differences and verification failures exit 1. Argument errors exit 2. Use this mode separately from `--save-checkpoint` and `--require-unchanged`.
+
 ## Require review in CI
 
 Suppose an app displays a project's website. Even a correctly signed change to that link should get a human review before the app ships it. Give the job a previously approved checkpoint and mint from outside the candidate's control. From a trusted checkout, try the archived registration against the checkpoint saved above.

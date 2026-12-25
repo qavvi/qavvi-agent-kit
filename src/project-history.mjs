@@ -125,7 +125,7 @@ function event(seq, hash, p, fingerprint, lastLink) {
   };
 }
 
-function replay(bundle, pins, observation) {
+function replay(bundle, pins, observation, recordHashes) {
   const {
     expectedMint: mint,
     expectedCreator,
@@ -137,7 +137,9 @@ function replay(bundle, pins, observation) {
     data.mint === mint && (!Object.hasOwn(data, "more") || data.more === false),
   );
   const { rows } = data;
-  check(Array.isArray(rows) && rows.length > 0 && rows.length <= maxRows);
+  check(Array.isArray(rows));
+  const count = rows.length;
+  check(Number.isSafeInteger(count) && count > 0 && count <= maxRows);
   const changes = [];
   let first,
     head,
@@ -146,7 +148,7 @@ function replay(bundle, pins, observation) {
     lastLink,
     atPin,
     launch = null;
-  for (let i = 0; i < rows.length; i++) {
+  for (let i = 0; i < count; i++) {
     const entry = Object.getOwnPropertyDescriptor(rows, i);
     check(entry?.enumerable && Object.hasOwn(entry, "value"));
     const row = shape(
@@ -189,6 +191,9 @@ function replay(bundle, pins, observation) {
     activeKey = p.kind === "rotation" ? p.nextKey : publicKey;
     activeFingerprint = p.kind === "rotation" ? p.nextFingerprint : fingerprint;
     head = { hash, fingerprint: activeFingerprint };
+    // Capture the verified digest here. Never reread the supplied rows after
+    // verification or treat unsigned registry fields as part of the history.
+    recordHashes?.push(hash);
     if (i === pin?.sequence) atPin = head;
   }
   const current = Object.freeze({
@@ -197,7 +202,7 @@ function replay(bundle, pins, observation) {
     creator: first.creator,
     initialFingerprint: first.initialFingerprint,
     firstHash: first.firstHash,
-    sequence: rows.length - 1,
+    sequence: count - 1,
     headHash: head.hash,
     activeFingerprint,
   });
@@ -207,7 +212,7 @@ function replay(bundle, pins, observation) {
     mint,
     kind: first.kind,
     creator: first.creator,
-    records: rows.length,
+    records: count,
     headHash: head.hash,
     initialFingerprint: first.initialFingerprint,
     activeFingerprint,
@@ -231,6 +236,50 @@ export function verifyProjectHistory(bundle, options) {
   } catch {
     // Neither input nor dependency errors are safe to echo to another tool.
     throw Error("Could not verify project history against the supplied pins.");
+  }
+}
+
+// A pin alone cannot distinguish a shorter prefix from a shorter branch.
+// Authenticate the original first, then verify the entire candidate before
+// disclosing any difference. Neither export supplies its own trust anchor.
+export function compareProjectHistories(reference, candidate, options) {
+  try {
+    const pins = readOptions(options);
+    check(Object.hasOwn(pins, "checkpoint"));
+    const original = [];
+    const incoming = [];
+    const saved = replay(reference, pins, undefined, original);
+    check(saved.status === "unchanged");
+    const next = replay(candidate, pins, undefined, incoming);
+
+    const overlap = Math.min(original.length, incoming.length);
+    let sharedRecords = 0;
+    while (
+      sharedRecords < overlap &&
+      original[sharedRecords] === incoming[sharedRecords]
+    )
+      sharedRecords++;
+    const firstDifference =
+      sharedRecords < overlap
+        ? Object.freeze({
+            sequence: sharedRecords,
+            referenceHash: original[sharedRecords],
+            candidateHash: incoming[sharedRecords],
+          })
+        : null;
+    return Object.freeze({
+      status: firstDifference ? "diverged" : next.status,
+      referenceRecords: saved.records,
+      candidateRecords: next.records,
+      sharedRecords,
+      firstDifference,
+      chainStateVerified: false,
+      completenessVerified: false,
+    });
+  } catch {
+    throw Error(
+      "Could not compare signed project histories against the supplied pins.",
+    );
   }
 }
 
