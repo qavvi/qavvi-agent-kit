@@ -498,10 +498,8 @@ export function checkLaunchBinding(p, fingerprint, proof, observation, trace) {
   // The public two-export comparison never includes packets or balances.
   if (trace) {
     trace.launch = Object.freeze({ slot: e.slot, feeLamports: e.meta.fee });
-    if (trace.captureExecution) {
-      trace.packet = encoded;
-      if (p.sponsor) trace.balances = [e.meta.preBalances, e.meta.postBalances];
-    }
+    if (trace.captureExecution) trace.packet = encoded;
+    if (p.sponsor) trace.balances = [e.meta.preBalances, e.meta.postBalances];
   }
   return Object.freeze({
     signature,

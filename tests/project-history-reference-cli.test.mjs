@@ -308,3 +308,53 @@ test("reference prints only bounded launch claims and leaves the signed-only CI 
     "Could not verify the project history against the supplied pins.",
   );
 });
+
+test("reference shows sponsored balance differences without amounts or pin changes", (t) => {
+  const { run, write } = setup(t);
+  const original = fixture("launch-profiles").find(
+    ({ rows }) =>
+      rows[0].record.payload.sponsor && rows[0].proof.execution.version === 0,
+  );
+  const argv = args.with(2, original.mint);
+  const key =
+    "91bff14c880a01efa556b5a1f3d89b53cf51a39cad14b0960fa967e3496efc8c";
+  const hash =
+    "5af1e581f6702c7f0a09c41090161ae3891b0b0dc02d1476fc9fc5bcb91c478d";
+  write(pin, {
+    format: tip.format,
+    mint: original.mint,
+    creator: "7Y4xSqUZ1cwjABxU31xs55AYBiMZcb5uATEmBf57gpv7",
+    initialFingerprint: key,
+    activeFingerprint: key,
+    firstHash: hash,
+    headHash: hash,
+    sequence: 0,
+  });
+  write(reference, original);
+  const next = structuredClone(original);
+  const { slot, meta } = next.rows[0].proof.execution;
+  meta.postBalances[2]++;
+  meta.postBalances[3]--;
+  write(candidate, next);
+  const claim = { slot, feeLamports: meta.fee };
+  assert.deepEqual(run(argv, 0), {
+    status: "unchanged",
+    referenceRecords: 1,
+    candidateRecords: 1,
+    sharedRecords: 1,
+    firstDifference: null,
+    launchClaims: {
+      reference: claim,
+      candidate: claim,
+      slotChanged: false,
+      feeChanged: false,
+      sponsoredBalances: { preChanged: false, postChanged: true },
+      executionVerified: false,
+    },
+    chainStateVerified: false,
+    completenessVerified: false,
+  });
+  const gate = run([...argv.slice(0, -2), "--require-unchanged"], 0);
+  assert.equal(gate.allowed, true);
+  assert.equal(Object.hasOwn(gate, "launchClaims"), false);
+});

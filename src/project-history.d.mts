@@ -117,6 +117,11 @@ export type ProjectHistoryComparison = Readonly<
       candidate: ProjectLaunchClaims;
       slotChanged: boolean;
       feeChanged: boolean;
+      /** Only for a shared sponsored launch. Compares unsigned account balances in transaction order. */
+      sponsoredBalances?: Readonly<{
+        preChanged: boolean;
+        postChanged: boolean;
+      }>;
       executionVerified: false;
     }>;
     chainStateVerified: false;

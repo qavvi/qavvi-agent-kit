@@ -59,6 +59,8 @@ Here the archived registration is the original. For your own project, substitute
 
 When both exports start with the same signed launch, `launchClaims` shows the slot and transaction fee in lamports reported by each file. The signed records can be `unchanged` while the reported fee differs. A later fork still permits comparison of the shared launch. Registrations and histories with different first records omit `launchClaims`.
 
+The review branch adds `launchClaims.sponsoredBalances` for a shared sponsored launch. Capsules 0.33.0 omits this field. Each flag compares the same accounts across the two files. `preChanged` checks starting balances and `postChanged` checks ending balances. Neither flag reports amounts or addresses. If both files show the same starting balances and sponsor debit but distribute the deposits differently, only `postChanged` is true. An inconsistent sponsor debit still fails verification.
+
 For example, one file might report a fee of 10,000 lamports and the other 10,001.
 
 ```json
@@ -85,8 +87,14 @@ if (result.status === "diverged") {
   console.log(sequence, referenceHash, candidateHash);
 }
 const claims = result.launchClaims;
-if (claims && (claims.slotChanged || claims.feeChanged)) {
-  console.log("Check launch claims against Solana", claims.reference, claims.candidate);
+const balances = claims?.sponsoredBalances;
+if (
+  claims?.slotChanged ||
+  claims?.feeChanged ||
+  balances?.preChanged ||
+  balances?.postChanged
+) {
+  console.log("Check the original and latest exports against Solana");
 }
 ```
 

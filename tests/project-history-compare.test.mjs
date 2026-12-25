@@ -287,3 +287,69 @@ test("reporting unsigned claims never relaxes number or sponsored funding checks
     reject(changed, original, pins);
   }
 });
+
+test("shared sponsored launches report only which unsigned balances differ", () => {
+  const versions = [];
+  for (const original of fixture("launch-profiles")) {
+    const expectedMint = original.mint;
+    const { checkpoint } = verifyProjectHistory(original, { expectedMint });
+    const pins = { expectedMint, checkpoint };
+    const { record, proof } = original.rows[0];
+    const baseline = compareProjectHistories(original, original, pins);
+    if (!record.payload.sponsor) {
+      assert.equal(
+        Object.hasOwn(baseline.launchClaims, "sponsoredBalances"),
+        false,
+      );
+      continue;
+    }
+    versions.push(proof.execution.version);
+    const reading = {
+      slot: proof.execution.slot,
+      feeLamports: proof.execution.meta.fee,
+    };
+    const gate = checkProjectHistoryPin(original, pins);
+    for (const edit of ["none", "payer", "last", "deposits"]) {
+      const changed = structuredClone(original);
+      const { preBalances, postBalances } =
+        changed.rows[0].proof.execution.meta;
+      if (edit === "payer" || edit === "last") {
+        const i = edit === "payer" ? 0 : preBalances.length - 1;
+        preBalances[i]++;
+        postBalances[i]++;
+      } else if (edit === "deposits") {
+        postBalances[2]++;
+        postBalances[3]--;
+      }
+      for (const [a, b] of [
+        [original, changed],
+        [changed, original],
+      ]) {
+        const comparison = compareProjectHistories(a, b, pins);
+        assert.equal(comparison.status, "unchanged");
+        assert.deepEqual(comparison.launchClaims, {
+          reference: reading,
+          candidate: reading,
+          slotChanged: false,
+          feeChanged: false,
+          sponsoredBalances: {
+            preChanged: edit === "payer" || edit === "last",
+            postChanged: edit !== "none",
+          },
+          executionVerified: false,
+        });
+        assert.ok(Object.isFrozen(comparison.launchClaims.sponsoredBalances));
+      }
+      assert.deepEqual(checkProjectHistoryPin(changed, pins), gate);
+      assert.deepEqual(
+        verifyProjectHistory(changed, pins).checkpoint,
+        checkpoint,
+      );
+    }
+    const invalid = structuredClone(original);
+    invalid.rows[0].proof.execution.meta.preBalances[0]++;
+    reject(original, invalid, pins);
+    reject(invalid, original, pins);
+  }
+  assert.deepEqual(versions, ["legacy", 0]);
+});

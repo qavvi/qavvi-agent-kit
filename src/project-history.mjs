@@ -276,6 +276,21 @@ export function verifyProjectHistory(bundle, options) {
   }
 }
 
+// Both vectors have already passed funding checks in transaction account
+// order. Compare the snapshots without exposing the amounts in the report.
+function compareSponsoredBalances(reference, candidate) {
+  check(Boolean(reference) === Boolean(candidate));
+  if (!reference) return {};
+  const differs = (a, b) =>
+    a.length !== b.length || a.some((value, i) => value !== b[i]);
+  return {
+    sponsoredBalances: Object.freeze({
+      preChanged: differs(reference[0], candidate[0]),
+      postChanged: differs(reference[1], candidate[1]),
+    }),
+  };
+}
+
 // A pin alone cannot distinguish a shorter prefix from a shorter branch.
 // Authenticate the original first, then verify the entire candidate before
 // disclosing any difference. Neither export supplies its own trust anchor.
@@ -314,6 +329,7 @@ export function compareProjectHistories(reference, candidate, options) {
             slotChanged: original.launch.slot !== incoming.launch.slot,
             feeChanged:
               original.launch.feeLamports !== incoming.launch.feeLamports,
+            ...compareSponsoredBalances(original.balances, incoming.balances),
             executionVerified: false,
           })
         : null;
