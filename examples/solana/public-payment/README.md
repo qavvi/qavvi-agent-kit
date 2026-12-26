@@ -17,7 +17,7 @@ A wallet sent **0.047729801 SOL** in a public transfer selected from a finalized
 Use Node.js 24.22.1 on macOS or Linux in a clean directory.
 
 ```sh
-npm install --ignore-scripts @qavvi/capsules@0.33.0
+npm install --ignore-scripts @qavvi/capsules@0.34.0
 sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
 npx --no-install qavvi-public-payment inspect "$sig"
 npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules/examples/solana/public-payment/audit.json

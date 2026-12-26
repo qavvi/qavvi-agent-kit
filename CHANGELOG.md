@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.0
+
+- [Import a signed project history and checkpoint](docs/project-history.md#import-history-and-checkpoint-files) from bounded UTF-8 files with `parseProjectHistory` and `parseProjectCheckpoint`. Call `verifyProjectHistory` to check the signatures and record order.
+- Prepare a creator and fee split comparison before reading from RPC. The comparison stays tied to the project you approved. The example RPC readers reject ambiguous JSON.
+- See which checkpoint fields conflict and how much network fee the treasury approved. Shared sponsored launches report starting and ending balance differences separately from signed records.
+- If you validate exact report schemas, account for `conflictFields` on diverged histories, `feeLamports` on treasury approvals and optional `launchClaims.sponsoredBalances`. Strict CI decisions are unchanged.
+
 ## 0.33.0
 
 - [Verify a completed SOL transfer](examples/solana/public-payment/README.md) with `qavvi-public-payment`. Check the wallet signature, amount, fee and block position against Solana RPC, then verify the hardware audit made after settlement. The package includes the public transaction and signed audit. Finality still relies on RPC.

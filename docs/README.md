@@ -9,7 +9,7 @@
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your app. For a live hardware review, use Node.js 24.22.1 or later on macOS or Linux.
 
 ```sh
-npm install @qavvi/capsules@0.33.0
+npm install @qavvi/capsules@0.34.0
 npx --no-install qavvi-check-payment
 ```
 
@@ -22,7 +22,7 @@ Use the [compute toolkit](quantum.md) to compare program CU, enforce budget limi
 <a id="build-the-031-sdk"></a>
 ## Build the SDK from source
 
-To build the npm version locally, run these commands from a trusted Agent Kit checkout at tag `v0.33.0` on macOS or Linux.
+To build the npm version locally, run these commands from a trusted Agent Kit checkout at tag `v0.34.0` on macOS or Linux.
 
 ```sh
 npm ci --ignore-scripts &&

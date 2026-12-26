@@ -10,10 +10,10 @@ Use the [One-Time Vault and Q-Day Audit records](https://github.com/qavvi/qavvi-
 
 ## Run the checks
 
-Capsules 0.33.0 includes the experimental Vector devnet verifier. Install the SDK with Node.js 24 and replay the included swap offline. The commands require no signing keys and submit nothing.
+Capsules 0.34.0 includes the experimental Vector devnet verifier. Install the SDK with Node.js 24 and replay the included swap offline. The commands require no signing keys and submit nothing.
 
 ```sh
-npm install @qavvi/capsules@0.33.0
+npm install @qavvi/capsules@0.34.0
 sdk=node_modules/@qavvi/capsules
 record="$sdk/examples/quantum-readiness/evidence/rpc/06-swap.json"
 pins="$sdk/tests/fixtures/vector"

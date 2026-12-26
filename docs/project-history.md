@@ -2,7 +2,7 @@
 
 A project changes its links or rotates its signing key. How can a holder tell whether its earlier records still match the ones they saw? Save a small checkpoint locally. On the next visit, verify a fresh export against that checkpoint. You need no wallet or access to a private key.
 
-Capsules 0.33.0 includes `@qavvi/capsules/project-history` and `qavvi-project-history`. The examples below use the Agent Kit checkout. With npm, replace `node cli/project-history.mjs` with `npx --no-install qavvi-project-history` and use `node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json` for the registration.
+Capsules 0.34.0 includes `@qavvi/capsules/project-history` and `qavvi-project-history`. The examples below use the Agent Kit checkout. With npm, import from `@qavvi/capsules/project-history` in place of `qavvi-agent-kit/solana/project-history`, replace `node cli/project-history.mjs` with `npx --no-install qavvi-project-history` and use `node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json` for the registration.
 
 ## Check Qavvi's registration
 
@@ -39,7 +39,7 @@ Use `--save-checkpoint new-file.json` only after review. The command creates a n
 
 ### Which checkpoint fields disagree?
 
-In this source branch, `verifyProjectHistory` and the default CLI report include `conflictFields` only when the status is `diverged`. This field is absent from Capsules 0.33.0. The list contains names in the order below and never includes the saved values.
+`verifyProjectHistory` and the default CLI report include `conflictFields` only when the status is `diverged`. The list contains names in the order below and never includes the saved values.
 
 | Field | What disagrees |
 | --- | --- |
@@ -75,7 +75,7 @@ Here the archived registration is the original. For your own project, substitute
 
 When both exports start with the same signed launch, `launchClaims` shows the slot and transaction fee in lamports reported by each file. The signed records can be `unchanged` while the reported fee differs. A later fork still permits comparison of the shared launch. Registrations and histories with different first records omit `launchClaims`.
 
-The review branch adds `launchClaims.sponsoredBalances` for a shared sponsored launch. Capsules 0.33.0 omits this field. Each flag compares the same accounts across the two files. `preChanged` checks starting balances and `postChanged` checks ending balances. Neither flag reports amounts or addresses. If both files show the same starting balances and sponsor debit but distribute the deposits differently, only `postChanged` is true. An inconsistent sponsor debit still fails verification.
+For a shared sponsored launch, check `launchClaims.sponsoredBalances`. Each flag compares the same accounts across the two files. `preChanged` checks starting balances and `postChanged` checks ending balances. Neither flag reports amounts or addresses. If both files show the same starting balances and sponsor debit but distribute the deposits differently, only `postChanged` is true. An inconsistent sponsor debit still fails verification.
 
 For example, one file might report a fee of 10,000 lamports and the other 10,001.
 
@@ -185,7 +185,7 @@ Use a clean Linux runner with Bash, Node 22 or 24 and npm. The action accepts a 
 
 ## Import history and checkpoint files
 
-Use the review branch for these two import functions and the prepared creator check below. The published 0.33.0 SDK accepts parsed objects. Its CLI already checks raw files.
+Import `parseProjectHistory` and `parseProjectCheckpoint` from `@qavvi/capsules/project-history`. The CLI also checks raw files.
 
 Pass the original UTF-8 bytes as a `Uint8Array` or Node `Buffer`. Ordinary `JSON.parse` and `Response.json()` may discard duplicate keys or round numbers before the verifier sees them. When handling uploads, cap the stream before buffering it. The history limit is 32 MiB and the checkpoint limit is 4 KiB.
 
@@ -234,7 +234,7 @@ Only `expectedMint` is required. Omit optional properties when absent. Pass plai
 
 - **Updates** include the SHA-256 of the full signed text and, when present, the exact HTTPS link. `linkChanged` compares a nonempty link with the last nonempty one, starting with the registration or launch. An omitted link on an update leaves the previous comparison point intact. Inspect the signed row at `change.sequence` in the same immutable export. Treat content as untrusted text.
 - **Rotations** identify the outgoing and incoming project keys by SHA-256. The current project key and creator sign the rotation. The next record must use the new key.
-- **Treasury approvals** identify the recipient, transfer amount, network fee, expiry, receipt hash and transaction message hash. The normal SDK and CLI reports on this review branch include the signed fee separately from the transfer amount. Capsules 0.33.0 omits this fee.
+- **Treasury approvals** identify the recipient, transfer amount, network fee, expiry, receipt hash and transaction message hash. The SDK and default CLI report show the signed network fee in `feeLamports` separately from the transfer amount.
 
 For example, the signed treasury approval in the five-record fixture specifies `lamports: "25000"` and `feeLamports: "5000"`. Both are decimal strings. The project approved a transfer of 25,000 lamports with a 5,000 lamport fee. `settled` remains `null`. Check the finalized transaction separately to determine what actually moved and which fee was charged.
 

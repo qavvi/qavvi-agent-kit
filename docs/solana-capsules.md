@@ -9,7 +9,7 @@ Check a Solana payment before your app asks a wallet to sign. The SDK encrypts t
 Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules@0.33.0
+npm install @qavvi/capsules@0.34.0
 ```
 
 Check your installed version and run a live SOL review.
@@ -34,7 +34,11 @@ npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules
 
 Check the wallet signature, balances and transaction position against fresh Solana RPC data. The CLI verifies the Intel TDX report and ML-DSA-65 signature on the [audit created after settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md). The wallet signed with Ed25519. Finality comes from the RPC.
 
-## More tools in 0.33.0
+## Verify signed project records in 0.34.0
+
+Import a history file and a saved checkpoint with `@qavvi/capsules/project-history`. Verify the signatures, see which fields conflict with your checkpoint and review the signed network fee on treasury approvals. The SDK reports differences in sponsored balances separately from signed records.
+
+## More tools
 
 - [Check a project's signed history](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/project-history.md) with `qavvi-project-history`. Save a checkpoint to detect changed or missing records.
 - [Rehearse a guarded purchase](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/launch-guard.md) with `npx --no-install qavvi-launch-guard --demo`. The program is a local prototype.

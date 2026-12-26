@@ -15,7 +15,7 @@ Add encrypted payment reviews to your Solana app. Sealed hardware checks your re
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in a new project with Node.js 24.22.1 or later on macOS or Linux.
 
 ```sh
-npm install @qavvi/capsules@0.33.0
+npm install @qavvi/capsules@0.34.0
 npx --no-install qavvi-check-payment
 ```
 
@@ -32,7 +32,7 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 - [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) and [check the lock at the sale slot](docs/launch-guard.md#check-the-lock-at-the-sale-slot) against a separately pinned snapshot of the guard, mint and vault.
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
 
-Capsules 0.33.0 includes the project history, Launch Guard and vote verification tools. The receipt memo and Launch Guard program run in local VMs. These experiments leave the deployed Launchpad and Solana mainnet consensus unchanged.
+Capsules 0.34.0 can [import a signed project history](docs/project-history.md#import-history-and-checkpoint-files), identify which checkpoint fields changed and show the network fee a treasury approved. The receipt memo and Launch Guard program run in local VMs. These experiments leave the deployed Launchpad and Solana mainnet consensus unchanged.
 
 ## Measure post-quantum transactions
 
