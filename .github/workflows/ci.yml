@@ -22,6 +22,7 @@ jobs:
       - name: Stage the archived registration as untrusted input
         run: cp tests/fixtures/project-qavvi.json project-history.json
       - name: Test the history action against an independent fixed checkpoint
+        id: registration
         uses: ./actions/project-history
         env:
           npm_config_offline: "true"
@@ -38,6 +39,40 @@ jobs:
               "headHash": "3b7b259f5680c6afe2faf5c9bd04132d96a021175c93e046a1d02d29ccfeb46f",
               "activeFingerprint": "e9bd56f3a8f641be20660b3a5723c7901df7f0809014f93d7337f4141ffa74fd"
             }
+      - name: Stage the signed launch and original account bytes
+        run: |
+          node -e 'process.stdout.write(JSON.stringify(require("./tests/fixtures/project-mainnet-observation.json").export))' > project-launch.json
+          cp tests/fixtures/project-authority-shared.json project-accounts.json
+      - name: Require the signed allocation at the archived slot
+        id: allocation
+        uses: ./actions/project-history
+        env:
+          npm_config_offline: "true"
+        with:
+          policy: signed-split
+          history: project-launch.json
+          authority-file: project-accounts.json
+          authority-sha256: acd98bfb873a06af74eee17caaa55537adda5e343b71bb1d251ffc95806eb52d
+          minimum-slot: "485596323"
+          mint: 3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi
+          checkpoint: |
+            {
+              "format": "qavvi.project-checkpoint.v1",
+              "mint": "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi",
+              "creator": "HzCDX3fjoHh2sQjJ5nBUA5Q62TKnJMKGaDKh8eRS8npz",
+              "initialFingerprint": "763d84f40b3af3a02961aaacf5aee6a63acbe2742d9fd83b5a13b3d0c0a9a608",
+              "firstHash": "fd78be75a6e336d669cd51a1b5af550238ce79bda1e07c163ffe16d61532ffa6",
+              "sequence": 0,
+              "headHash": "fd78be75a6e336d669cd51a1b5af550238ce79bda1e07c163ffe16d61532ffa6",
+              "activeFingerprint": "763d84f40b3af3a02961aaacf5aee6a63acbe2742d9fd83b5a13b3d0c0a9a608"
+            }
+      - name: Check both action policy outputs
+        env:
+          REGISTRATION_POLICY: ${{ steps.registration.outputs.policy }}
+          ALLOCATION_POLICY: ${{ steps.allocation.outputs.policy }}
+        run: |
+          test "$REGISTRATION_POLICY" = history
+          test "$ALLOCATION_POLICY" = signed-split
       - name: Check signed Guard and voting packets against the experimental Solana Kit
         if: matrix.node == '24.22.1'
         run: |
