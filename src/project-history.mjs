@@ -153,6 +153,7 @@ function event(seq, hash, p, fingerprint, lastLink) {
       ...common,
       recipient: p.recipient,
       lamports: p.lamports,
+      feeLamports: p.feeLamports,
       messageHash: p.messageHash,
       receiptHash: p.receiptHash,
       expiresAt: p.expiresAt,

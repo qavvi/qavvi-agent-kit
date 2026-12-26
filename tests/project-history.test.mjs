@@ -277,9 +277,47 @@ test("a rotation affects the next record and a treasury approval never implies p
   assert.equal(update.textHash, digest(rows[3].record.payload.text));
   assert.equal(treasury.recipient, rows[4].record.payload.recipient);
   assert.equal(treasury.lamports, "25000");
+  assert.equal(treasury.feeLamports, "5000");
+  for (const other of [link, rotation, update])
+    assert.ok(!Object.hasOwn(other, "feeLamports"));
   assert.equal(treasury.settled, null);
   assert.ok([r, r.checkpoint, r.changes, ...r.changes].every(Object.isFrozen));
   assert.doesNotMatch(JSON.stringify(r), /northstar|Café|https:/i);
+});
+
+test("only the signed approval supplies the treasury fee and the gate exposes only a count", () => {
+  const checkpoint = pin(4);
+  const candidate = structuredClone(history);
+  candidate.snapshot = { feeLamports: "1" };
+  candidate.rows[4].proof = { feeLamports: "2", settled: true };
+  const result = verify(candidate, { checkpoint });
+  assert.equal(result.status, "advanced");
+  assert.equal(result.changes.length, 1);
+  const [approval] = result.changes;
+  assert.equal(approval.kind, "treasury");
+  assert.equal(approval.feeLamports, rows[4].record.payload.feeLamports);
+  assert.equal(approval.settled, null);
+  assert.deepEqual(result.checkpoint, pin(5));
+  assertDecision(candidate, { expectedMint: mint, checkpoint }, "advanced", {
+    treasuryApprovals: 1,
+  });
+  assert.deepEqual(checkpoint, pin(4));
+});
+
+test("a changed or missing treasury fee invalidates the signed extension", () => {
+  const checkpoint = pin(4);
+  for (const fee of ["5001", "05000", 5000, null, undefined]) {
+    const candidate = structuredClone(history);
+    const { payload } = candidate.rows[4].record;
+    if (fee === undefined) delete payload.feeLamports;
+    else payload.feeLamports = fee;
+    assert.throws(() => verify(candidate, { checkpoint }), invalid);
+    assert.throws(
+      () =>
+        checkProjectHistoryPin(candidate, { expectedMint: mint, checkpoint }),
+      invalidPin,
+    );
+  }
 });
 
 test("unsigned registry fields cannot establish a different signer or settlement", () => {

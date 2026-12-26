@@ -234,7 +234,11 @@ Only `expectedMint` is required. Omit optional properties when absent. Pass plai
 
 - **Updates** include the SHA-256 of the full signed text and, when present, the exact HTTPS link. `linkChanged` compares a nonempty link with the last nonempty one, starting with the registration or launch. An omitted link on an update leaves the previous comparison point intact. Inspect the signed row at `change.sequence` in the same immutable export. Treat content as untrusted text.
 - **Rotations** identify the outgoing and incoming project keys by SHA-256. The current project key and creator sign the rotation. The next record must use the new key.
-- **Treasury approvals** identify a recipient, amount in lamports, expiry and receipt and transaction message hashes. `settled` remains `null`. Check the actual transfer separately.
+- **Treasury approvals** identify the recipient, transfer amount, network fee, expiry, receipt hash and transaction message hash. The normal SDK and CLI reports on this review branch include the signed fee separately from the transfer amount. Capsules 0.33.0 omits this fee.
+
+For example, the signed treasury approval in the five-record fixture specifies `lamports: "25000"` and `feeLamports: "5000"`. Both are decimal strings. The project approved a transfer of 25,000 lamports with a 5,000 lamport fee. `settled` remains `null`. Check the finalized transaction separately to determine what actually moved and which fee was charged.
+
+The fee on a treasury change is part of the signed record. The launch fees under `launchClaims` in a two-export comparison come from unsigned execution metadata. The strict CI check reports only the number of new treasury approvals.
 
 The CLI accepts regular UTF-8 JSON files up to 32 MiB for histories and 4 KiB for checkpoints. Use JSON as serialized by the browser, optionally pretty printed. Duplicate fields, alternate escape spellings and lossy numbers are rejected. The verifier accepts 1 to 4,096 contiguous rows starting at sequence zero. Supply a complete export with `mint` and `rows`. An API page marked `more: true` is incomplete.
 

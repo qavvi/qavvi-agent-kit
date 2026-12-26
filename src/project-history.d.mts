@@ -30,6 +30,8 @@ export type ProjectChange = Readonly<
         kind: "treasury";
         recipient: string;
         lamports: string;
+        /** Network fee in the signed approval, in decimal lamports. Actual charges require separate evidence. */
+        feeLamports: string;
         messageHash: string;
         receiptHash: string;
         expiresAt: number;

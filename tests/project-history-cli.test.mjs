@@ -93,6 +93,8 @@ test("project history checkpoints advance only when requested and never replace 
     ["update", "rotation", "update", "treasury"],
   );
   assert.equal(advanced.changes[0].linkChanged, true);
+  assert.equal(advanced.changes.at(-1).lamports, "25000");
+  assert.equal(advanced.changes.at(-1).feeLamports, "5000");
   assert.equal(advanced.changes.at(-1).settled, null);
   assert.deepEqual(readdirSync(dir).sort(), ["first.json", "prefix.json"]);
   assert.deepEqual(json(first), baseline.checkpoint);
@@ -107,6 +109,24 @@ test("project history checkpoints advance only when requested and never replace 
   );
   reject([history, ...compare, "--save-checkpoint", first]);
   assert.deepEqual(json(first), baseline.checkpoint);
+});
+
+test("the CLI rejects a one-lamport fee edit without returning or saving a checkpoint", (t) => {
+  const dir = scratch(t);
+  const file = join(dir, "candidate.json");
+  const saved = join(dir, "saved.json");
+  const next = join(dir, "new.json");
+  writeFileSync(file, JSON.stringify({ mint, rows: rows.slice(0, 4) }));
+  report([file, ...pinned, "--save-checkpoint", saved]);
+  const original = readFileSync(saved);
+  const edited = json(history);
+  edited.rows[4].record.payload.feeLamports = "5001";
+  writeFileSync(file, JSON.stringify(edited));
+  const args = [file, ...pinned, "--checkpoint", saved];
+  reject([...args, "--save-checkpoint", next]);
+  reject([...args, "--require-unchanged"]);
+  assert.deepEqual(readFileSync(saved), original);
+  assert.ok(!existsSync(next));
 });
 
 test("shorter and diverged histories exit nonzero and never yield a replacement checkpoint", (t) => {
