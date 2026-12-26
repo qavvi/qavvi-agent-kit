@@ -109,6 +109,7 @@ test("a single rotation or treasury approval blocks the pin check without replac
 test("the first observation cannot itself establish project identity", () => {
   const r = verify(history);
   assert.equal(r.status, "baseline");
+  assert.ok(!Object.hasOwn(r, "conflictFields"));
   assert.equal(r.creatorPinned, false);
   assert.equal(r.initialKeyPinned, false);
   assert.deepEqual(r.changes, []);
@@ -147,6 +148,7 @@ test("every prefix distinguishes a matching tip, advancement and a shorter signe
         i < n ? "shorter" : i === n ? "unchanged" : "advanced",
       );
       assert.equal(r.changes.length, Math.max(0, i - n));
+      assert.ok(!Object.hasOwn(r, "conflictFields"));
       if (i < n) assert.equal(r.checkpoint, null);
       else assert.equal(r.checkpoint.headHash, rows[i - 1].hash);
     }
@@ -164,6 +166,7 @@ test("a signed fork stays divergent even if the alternate history has more recor
   ]) {
     const r = verify(candidate, { checkpoint });
     assert.equal(r.status, "diverged");
+    assert.deepEqual(r.conflictFields, ["headHash"]);
     assert.equal(r.checkpoint, null);
     assert.deepEqual(r.changes, []);
     assert.equal(r.signaturesVerified, true);
@@ -182,14 +185,74 @@ test("a conflicting identity cannot be reported as pinned", () => {
   };
   const r = verify(history, { checkpoint });
   assert.equal(r.status, "diverged");
+  assert.deepEqual(r.conflictFields, ["creator", "initialFingerprint"]);
   assert.equal(r.creatorPinned, false);
   assert.equal(r.initialKeyPinned, false);
   assert.equal(r.checkpoint, null);
   for (const k of ["activeFingerprint", "firstHash", "headHash"]) {
     const r = verify(history, { checkpoint: { ...pin(3), [k]: zero } });
     assert.equal(r.status, "diverged");
+    assert.deepEqual(r.conflictFields, [k]);
     assert.equal(r.checkpoint, null);
   }
+});
+
+test("conflict labels use the pinned position and omit unavailable or duplicate fields", () => {
+  const creator = qavvi.rows[0].record.payload.wallet;
+  const start = {
+    creator,
+    firstHash: zero,
+    initialFingerprint: zero,
+  };
+  const first = {
+    ...pin(1),
+    ...start,
+    headHash: zero,
+    activeFingerprint: zero,
+  };
+  const rotated = {
+    ...pin(3),
+    ...start,
+    headHash: "a".repeat(64),
+    activeFingerprint: initial,
+  };
+  const identity = ["creator", "firstHash", "initialFingerprint"];
+  const all = [...identity, "headHash", "activeFingerprint"];
+  for (const [candidate, checkpoint, expected] of [
+    [history, first, identity],
+    [prefix(2), rotated, identity],
+    [prefix(3), rotated, all],
+    [history, rotated, all],
+    [history, { ...pin(2), activeFingerprint: active }, ["activeFingerprint"]],
+    [history, { ...pin(3), activeFingerprint: initial }, ["activeFingerprint"]],
+  ]) {
+    const copy = structuredClone(checkpoint);
+    const result = verify(candidate, { checkpoint });
+    assert.equal(result.status, "diverged");
+    assert.deepEqual(result.conflictFields, expected);
+    assert.ok(Object.isFrozen(result.conflictFields));
+    assert.equal(result.checkpoint, null);
+    assert.deepEqual(result.changes, []);
+    assert.ok(!JSON.stringify(result).includes(creator));
+    assert.ok(!JSON.stringify(result).includes(zero));
+    assertDecision(candidate, { expectedMint: mint, checkpoint }, "diverged");
+    assert.deepEqual(checkpoint, copy);
+  }
+});
+
+test("a pin conflict cannot hide an invalid later signature or override an explicit pin", () => {
+  const checkpoint = { ...pin(2), headHash: zero };
+  const damaged = structuredClone(history);
+  damaged.rows[4].record.signature = rows[0].record.signature;
+  assert.throws(() => verify(damaged, { checkpoint }), invalid);
+  assert.throws(
+    () =>
+      verify(history, {
+        initialFingerprint: initial,
+        checkpoint: { ...checkpoint, initialFingerprint: zero },
+      }),
+    invalid,
+  );
 });
 
 test("a rotation affects the next record and a treasury approval never implies payment", () => {

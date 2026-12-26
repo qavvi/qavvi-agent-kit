@@ -48,6 +48,14 @@ export interface ProjectLaunch {
   readonly executionVerified: false;
 }
 
+/** Checkpoint commitments that a verified history can contradict. */
+export type ProjectCheckpointConflictField =
+  | "creator"
+  | "firstHash"
+  | "initialFingerprint"
+  | "headHash"
+  | "activeFingerprint";
+
 export type ProjectHistoryReport = Readonly<
   {
     mint: string;
@@ -77,7 +85,17 @@ export type ProjectHistoryReport = Readonly<
           changes: readonly ProjectChange[];
         }
       | {
-          status: "shorter" | "diverged";
+          status: "shorter";
+          checkpoint: null;
+          changes: readonly [];
+        }
+      | {
+          status: "diverged";
+          /** Field names only. The head and active key refer to the saved sequence. */
+          conflictFields: readonly [
+            ProjectCheckpointConflictField,
+            ...ProjectCheckpointConflictField[],
+          ];
           checkpoint: null;
           changes: readonly [];
         }

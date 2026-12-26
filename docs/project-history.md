@@ -37,6 +37,22 @@ The last two statuses exit with code 1 and return no replacement checkpoint. Mis
 
 Use `--save-checkpoint new-file.json` only after review. The command creates a new file and refuses to overwrite an existing file. Store the checkpoint somewhere the project cannot write. Anyone able to replace your checkpoint can replace your baseline. Keep the original export if you need to inspect previous content.
 
+### Which checkpoint fields disagree?
+
+In this source branch, `verifyProjectHistory` and the default CLI report include `conflictFields` only when the status is `diverged`. This field is absent from Capsules 0.33.0. The list contains names in the order below and never includes the saved values.
+
+| Field | What disagrees |
+| --- | --- |
+| `creator` | The wallet that signed the first record. |
+| `firstHash` | The hash of the launch or registration record. |
+| `initialFingerprint` | The first project key's fingerprint. |
+| `headHash` | The signed record hash at the saved sequence. |
+| `activeFingerprint` | The project key in effect immediately after that record, including any rotation there. |
+
+For example, `["headHash"]` means the record at the saved position differs even though the key still matches. The first difference may be earlier. Keep the checkpoint and compare both full exports with `--reference` to locate it.
+
+At sequence zero, the first hash and initial key cover the last two checks. If the export ends before the saved record, only its starting identity can conflict. A matching start alone gives `shorter`. Invalid signatures and mismatched explicit creator or key pins fail without a report. The strict CI decision and the two-export comparison keep their existing output.
+
 ## Compare two signed exports
 
 You saved five records. A new export contains only two. The checkpoint alone can tell you the file stops early. Keep the original export alongside your checkpoint to find out whether those two records actually match.

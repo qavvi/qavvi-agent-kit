@@ -63,6 +63,7 @@ function reject(args, status = 1) {
 test("project history help describes offline verification and all pins", () => {
   const help = report(["--help"]);
   assert.match(help.scope, /offline/);
+  assert.match(help.checkpoint, /conflictFields/);
   for (const option of [
     "--mint",
     "--creator",
@@ -125,11 +126,45 @@ test("shorter and diverged histories exit nonzero and never yield a replacement 
       1,
     );
     assert.equal(result.status, status);
+    if (status === "diverged")
+      assert.deepEqual(result.conflictFields, ["headHash"]);
+    else assert.ok(!Object.hasOwn(result, "conflictFields"));
     assert.equal(result.checkpoint, null);
     assert.deepEqual(result.changes, []);
     assert.ok(!existsSync(attempted));
     assert.deepEqual(json(pin), baseline.checkpoint);
   }
+});
+
+test("the CLI names conflicting checkpoint fields without disclosing their saved values", (t) => {
+  const dir = scratch(t);
+  const pin = join(dir, "pin.json");
+  const attempted = join(dir, "new.json");
+  const { checkpoint } = report([history, ...pinned]);
+  const edited = {
+    ...checkpoint,
+    initialFingerprint: "b".repeat(64),
+    firstHash: "a".repeat(64),
+    activeFingerprint: "c".repeat(64),
+  };
+  const original = JSON.stringify(edited);
+  writeFileSync(pin, original);
+  const args = [history, "--mint", mint, "--checkpoint", pin];
+  const result = report([...args, "--save-checkpoint", attempted], 1);
+  assert.equal(result.status, "diverged");
+  assert.deepEqual(result.conflictFields, [
+    "firstHash",
+    "initialFingerprint",
+    "activeFingerprint",
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /a{64}|b{64}|c{64}/);
+  assert.equal(result.checkpoint, null);
+  const strict = report([...args, "--require-unchanged"], 1);
+  assert.equal(strict.allowed, false);
+  assert.ok(!Object.hasOwn(strict, "conflictFields"));
+  reject([...args, "--key", key]);
+  assert.equal(readFileSync(pin, "utf8"), original);
+  assert.ok(!existsSync(attempted));
 });
 
 test("project history requires one file and one mint and rejects omitted, duplicate or unknown options", () => {

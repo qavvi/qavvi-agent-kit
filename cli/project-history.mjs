@@ -16,7 +16,7 @@ const help = {
     "Verify a local Qavvi history export offline. Signatures cannot prove completeness, on-chain execution or token safety.",
   pins: "Supply the expected mint independently. Optional pins check the creator wallet and the initial project key's SHA-256 fingerprint. Never pass a private key.",
   checkpoint:
-    "Compare with a trusted checkpoint using --checkpoint. Use --save-checkpoint to create a new file in a trusted local directory. Existing files are never replaced.",
+    "Compare with a trusted checkpoint using --checkpoint. A diverged report lists the conflicting field names in conflictFields. Use --save-checkpoint to create a new file in a trusted local directory. Existing files are never replaced.",
   ci: "With --require-unchanged, --checkpoint is required and --save-checkpoint is forbidden. Only unchanged exits 0. Prints the decision and counts only.",
   reference:
     "Use --reference ORIGINAL.json with --checkpoint to compare file.json with the signed export at that exact checkpoint. Only unchanged signed records exit 0. For a shared launch, launchClaims compares unsigned slots, fees and sponsored balance changes without verifying execution or changing the exit code. Cannot combine with --save-checkpoint or --require-unchanged.",

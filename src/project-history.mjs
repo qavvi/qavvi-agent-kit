@@ -119,20 +119,26 @@ function readOptions(options) {
 // Compare only authenticated record content. Neither timestamps nor the
 // registry's creator observation can resolve a conflict between histories.
 function compare(pin, current, atPin) {
-  if (!pin) return "baseline";
-  if (
-    pin.firstHash !== current.firstHash ||
-    pin.creator !== current.creator ||
-    pin.initialFingerprint !== current.initialFingerprint
-  )
-    return "diverged";
-  if (current.sequence < pin.sequence) return "shorter";
-  if (
-    pin.headHash !== atPin.hash ||
-    pin.activeFingerprint !== atPin.fingerprint
-  )
-    return "diverged";
-  return current.sequence === pin.sequence ? "unchanged" : "advanced";
+  if (!pin) return { status: "baseline" };
+  const conflicts = [];
+  if (pin.creator !== current.creator) conflicts.push("creator");
+  if (pin.firstHash !== current.firstHash) conflicts.push("firstHash");
+  if (pin.initialFingerprint !== current.initialFingerprint)
+    conflicts.push("initialFingerprint");
+
+  // At sequence zero the first record and key already cover both checks.
+  // A shorter export can contradict the identity but has no row at the pin.
+  if (pin.sequence > 0 && pin.sequence <= current.sequence) {
+    if (pin.headHash !== atPin.hash) conflicts.push("headHash");
+    if (pin.activeFingerprint !== atPin.fingerprint)
+      conflicts.push("activeFingerprint");
+  }
+  if (conflicts.length)
+    return { status: "diverged", conflictFields: Object.freeze(conflicts) };
+  if (current.sequence < pin.sequence) return { status: "shorter" };
+  return {
+    status: current.sequence === pin.sequence ? "unchanged" : "advanced",
+  };
 }
 
 // Project updates may point to arbitrary websites. Return digests and indexes
@@ -243,9 +249,10 @@ function replay(bundle, pins, observation, trace) {
     headHash: head.hash,
     activeFingerprint,
   });
-  const status = compare(pin, current, atPin);
+  const comparison = compare(pin, current, atPin);
+  const { status } = comparison;
   return Object.freeze({
-    status,
+    ...comparison,
     mint,
     kind: first.kind,
     creator: first.creator,
