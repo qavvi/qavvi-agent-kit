@@ -154,7 +154,7 @@ The policy compares signed content. A source can replay the accepted export and 
 
 Put the candidate export in `project-history.json` at your repository root. Set two repository variables under trusted maintainer control. `QAVVI_PROJECT_MINT` holds the expected public mint. `QAVVI_PROJECT_CHECKPOINT` holds the reviewed checkpoint JSON itself, up to 4 KiB. Both are public data. Missing values fail the check.
 
-Review the [pinned action](https://github.com/qavvi/qavvi-agent-kit/tree/8b4d4c8e0c5a126e988735428cd5713f9c826d5d/actions/project-history) before adding this job. Protect the workflow independently from the proposed change. For example, require maintainer review of workflow edits before merge. A proposed change that can replace its own check could also skip verification. Follow GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
+Review the [pinned action](https://github.com/qavvi/qavvi-agent-kit/tree/addcd5642e17cff857c896e9c7e430940820fae7/actions/project-history) before adding this job. Protect the workflow independently from the proposed change. For example, require maintainer review of workflow edits before merge. A proposed change that can replace its own check could also skip verification. Follow GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 
 ```yaml
 name: Signed project history
@@ -175,13 +175,57 @@ jobs:
           persist-credentials: false
           sparse-checkout: /project-history.json
           sparse-checkout-cone-mode: false
-      - uses: qavvi/qavvi-agent-kit/actions/project-history@8b4d4c8e0c5a126e988735428cd5713f9c826d5d
+      - uses: qavvi/qavvi-agent-kit/actions/project-history@addcd5642e17cff857c896e9c7e430940820fae7
         with:
           mint: ${{ vars.QAVVI_PROJECT_MINT }}
           checkpoint: ${{ vars.QAVVI_PROJECT_CHECKPOINT }}
 ```
 
-Use a clean Linux runner with Bash, Node 22 or 24 and npm. The action accepts a single regular file at the workspace root. To change its name, update both `sparse-checkout` and the action's `history` input. Do not load an action from the candidate checkout. The pinned action installs its locked dependencies in a temporary directory with install scripts disabled. Verification uses local data and needs no RPC, wallet, secrets or write permission. For a fully offline job, preinstall the trusted kit and use the CLI above.
+Use a clean Linux runner with Bash, Node 22 or 24 and npm. The default `history` policy accepts one regular file at the workspace root. It rejects account inputs. To change its name, update both `sparse-checkout` and the action's `history` input. Do not load an action from the candidate checkout. The pinned action installs its locked dependencies in a temporary directory with install scripts disabled. Verification uses local data and needs no RPC, wallet, secrets or write permission. For a fully offline job, preinstall the trusted kit and use the CLI above.
+
+### Verify a signed fee allocation in GitHub Actions
+
+Use `policy: signed-split` to require both the exact history and the [signed 90/10 allocation](#require-the-signed-fee-allocation-in-ci) at an archived slot. This policy is available in the pinned review commit below. Older revisions can ignore unfamiliar inputs. The last step checks which policy actually passed.
+
+Add the original [account snapshot](#replay-an-archived-account-file-in-the-cli) as `project-accounts.json` beside the candidate export. Keep its exact bytes, including line endings. In addition to the two protected variables above, set `QAVVI_AUTHORITY_SHA256` to the independently approved lowercase SHA-256 digest and `QAVVI_MINIMUM_SLOT` to a positive decimal slot. Keep the workflow, all four variables and the action revision under maintainer control. Never derive the approved digest or checkpoint from the candidate files.
+
+```yaml
+name: Signed project allocation
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /project-history.json
+            /project-accounts.json
+          sparse-checkout-cone-mode: false
+      - id: allocation
+        uses: qavvi/qavvi-agent-kit/actions/project-history@addcd5642e17cff857c896e9c7e430940820fae7
+        with:
+          policy: signed-split
+          mint: ${{ vars.QAVVI_PROJECT_MINT }}
+          checkpoint: ${{ vars.QAVVI_PROJECT_CHECKPOINT }}
+          authority-file: project-accounts.json
+          authority-sha256: ${{ vars.QAVVI_AUTHORITY_SHA256 }}
+          minimum-slot: ${{ vars.QAVVI_MINIMUM_SLOT }}
+      - name: Confirm the allocation policy ran
+        env:
+          VERIFIED_POLICY: ${{ steps.allocation.outputs.policy }}
+        run: test "$VERIFIED_POLICY" = signed-split
+```
+
+The action accepts two distinct regular files at the workspace root. Missing settings, symlinks, stale slots, invalid signatures and incomplete evidence fail the job. A registration without a signed split fails even if its creator matches. A matching allocation can pass with `admin-revoked`. The result describes the reported configuration at that slot. It cannot establish current control, execution, payouts, buybacks or consensus.
 
 ## Import history and checkpoint files
 
@@ -453,7 +497,7 @@ node cli/project-history.mjs "$scratch/history.json" --mint "$mint" \
 
 Expect exit 0, `policy: "signed-split"`, `allowed: true` and `signedSplitStatus: "match"`. The creator fields still read `status: "unavailable"`, `role: null` and `reason: "admin-revoked"`. Omitting the flag on the same files gives exit 1 under the default creator check.
 
-The allocation check requires the exact signed head and a linked, active version 2 SOL configuration with revoked admin and no holder rewards. The two shares must pay 90% to the creator and 10% to the signed recipient, in either order. A missing declaration (including a registration), unavailable accounts or a mismatch returns `allowed: false` and exit 1. Invalid inputs still fail without a decision. In CI, fail on any nonzero exit. The separate history-only action keeps its existing policy.
+The allocation check requires the exact signed head and a linked, active version 2 SOL configuration with revoked admin and no holder rewards. The two shares must pay 90% to the creator and 10% to the signed recipient, in either order. A missing declaration (including a registration), unavailable accounts or a mismatch returns `allowed: false` and exit 1. Invalid inputs still fail without a decision. In CI, fail on any nonzero exit. The [GitHub Action](#verify-a-signed-fee-allocation-in-github-actions) uses this allocation check only when you explicitly select `signed-split`.
 
 This result concerns configuration at one reported slot. It proves neither a payout nor present control, launch execution, settlement or consensus.
 
