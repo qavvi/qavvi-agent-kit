@@ -413,14 +413,49 @@ For your own project, keep the accepted checkpoint, expected mint, lowercase SHA
 
 Use the UTF-8 JSON shape in the [direct archive](../tests/fixtures/project-authority-direct.json). The top-level fields are `genesisHash`, `addresses` and `accounts`. Save one mainnet `getMultipleAccounts` result in `accounts`, including `context.slot` and `value`. Preserve the request order in `addresses`, with the curve immediately followed by its sharing configuration for each mint. Keep missing values as `null`. The CLI accepts up to 50 pairs in a 256 KiB regular file. It checks distinct addresses, lengths and any supplied account labels across the batch, then decodes only the selected mint's pair.
 
-| Exit | Meaning |
+| Exit | Default creator check |
 | --- | --- |
 | 0 | The archived creator matches and any signed split matches. |
 | 1 with JSON | The creator or a declared split differs or is unavailable. Read `status`, `role`, `reason` and `signedSplitStatus` separately. |
 | 1 without JSON | A file, digest, pin, signature, layout, network or slot check failed. An otherwise valid extension of the pin also fails. |
 | 2 | Invalid arguments. Supply all three authority options together with `--mint` and `--checkpoint`. Omit `--reference`, `--require-unchanged` and `--save-checkpoint`. |
 
-The [shared archive](../tests/fixtures/project-authority-shared.json) has digest `acd98bfb873a06af74eee17caaa55537adda5e343b71bb1d251ffc95806eb52d`. With that project's signed export and matching checkpoint, the result is exit 1 with `admin-revoked` even though the 90/10 split matches. The signed split requires revocation, so use this strict creator check only where an active creator role is required. The existing history-only CI action stays independent. Neither check proves present control, payouts, launch execution or consensus.
+### Require the signed fee allocation in CI
+
+Use `--require-signed-split` with the full set of authority inputs when your policy is to check the allocation at the archived slot. This selects a different exit condition. A matching split requires a revoked admin, so a project can pass this check while its creator role is unavailable.
+
+The following offline example pairs the [archived launch](../tests/fixtures/project-mainnet-observation.json) with the [archived accounts](../tests/fixtures/project-authority-shared.json). It writes two temporary inputs using fixed public pins for this example. For a real check, keep the trusted checkpoint, mint, slot floor, digest and verifier outside the proposed change. Never generate a new baseline from the submission.
+
+```sh
+set -eu
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/history.json" "$scratch/pin.json" && rmdir "$scratch"' EXIT
+mint=3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi
+node - "$scratch" "$mint" <<'JS'
+const fs = require('node:fs')
+const [, , dir, mint] = process.argv
+const sample = JSON.parse(fs.readFileSync('tests/fixtures/project-mainnet-observation.json', 'utf8'))
+const key = '763d84f40b3af3a02961aaacf5aee6a63acbe2742d9fd83b5a13b3d0c0a9a608'
+const hash = 'fd78be75a6e336d669cd51a1b5af550238ce79bda1e07c163ffe16d61532ffa6'
+fs.writeFileSync(dir + '/history.json', JSON.stringify(sample.export), {flag: 'wx'})
+fs.writeFileSync(dir + '/pin.json', JSON.stringify({
+  format: 'qavvi.project-checkpoint.v1', mint, sequence: 0,
+  creator: 'HzCDX3fjoHh2sQjJ5nBUA5Q62TKnJMKGaDKh8eRS8npz',
+  firstHash: hash, headHash: hash, initialFingerprint: key, activeFingerprint: key
+}), {flag: 'wx'})
+JS
+node cli/project-history.mjs "$scratch/history.json" --mint "$mint" \
+  --checkpoint "$scratch/pin.json" --require-signed-split \
+  --authority-file tests/fixtures/project-authority-shared.json \
+  --authority-sha256 acd98bfb873a06af74eee17caaa55537adda5e343b71bb1d251ffc95806eb52d \
+  --minimum-slot 485596323
+```
+
+Expect exit 0, `policy: "signed-split"`, `allowed: true` and `signedSplitStatus: "match"`. The creator fields still read `status: "unavailable"`, `role: null` and `reason: "admin-revoked"`. Omitting the flag on the same files gives exit 1 under the default creator check.
+
+The allocation check requires the exact signed head and a linked, active version 2 SOL configuration with revoked admin and no holder rewards. The two shares must pay 90% to the creator and 10% to the signed recipient, in either order. A missing declaration (including a registration), unavailable accounts or a mismatch returns `allowed: false` and exit 1. Invalid inputs still fail without a decision. In CI, fail on any nonzero exit. The separate history-only action keeps its existing policy.
+
+This result concerns configuration at one reported slot. It proves neither a payout nor present control, launch execution, settlement or consensus.
 
 ## What the evidence covers
 

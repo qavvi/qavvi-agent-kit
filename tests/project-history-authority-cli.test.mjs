@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import bs58 from "bs58";
+import { findPda } from "../src/capsules/wire.js";
 import {
   projectAuthorityAccounts,
   verifyProjectHistory,
@@ -290,4 +291,124 @@ test("separate mismatches from invalid observations and never promote fee recipi
   const result = setup(t, shared).replay(b, 1, true);
   assert.equal(result.status, "match");
   assert.equal(result.signedSplitStatus, "mismatch");
+});
+
+const splitFlag = "--require-signed-split";
+
+test("the allocation policy changes only the decision, never the creator finding", (t) => {
+  for (const sample of [shared, direct]) {
+    const { args, run } = setup(t, sample);
+    const allowed = sample === shared;
+    const original = run(args, allowed ? 1 : 0, true);
+    assert.deepEqual(run([...args, splitFlag], allowed ? 0 : 1, true), {
+      ...original,
+      policy: "signed-split",
+      allowed,
+    });
+  }
+});
+
+test("allocation checks cannot fall back to enrollment or bypass the pinned inputs", (t) => {
+  const { args, run, put, checkpoint } = setup(t, shared);
+  args.push(splitFlag);
+  run(["export", "--mint", shared.mint, splitFlag], 2);
+  run(["export", "--mint", shared.mint, "--checkpoint", "pin", splitFlag], 2);
+  for (let i = 1; i < args.length - 1; i += 2)
+    run([...args.slice(0, i), ...args.slice(i + 2)], 2);
+  for (const extra of [
+    [splitFlag],
+    ["--require-unchanged"],
+    ["--reference", "export"],
+    ["--save-checkpoint", "new"],
+  ])
+    run([...args, ...extra], 2);
+  run(replaceOption(args, "--minimum-slot", String(slot + 1)), 1);
+  run(replaceOption(args, "--authority-sha256", direct.sha), 1);
+  run(replaceOption(args, "--mint", direct.mint), 1);
+  put("pin", JSON.stringify({ ...checkpoint, headHash: direct.head }));
+  run(args, 1);
+  put("pin", JSON.stringify(checkpoint));
+  for (const key of ["walletSignature", "signature"]) {
+    const forged = structuredClone(shared.history);
+    forged.rows[0].record[key] = "invalid";
+    put("export", JSON.stringify(forged));
+    run(args, 1);
+  }
+});
+
+test("a plausible 90/10 account cannot supply a missing signed declaration", (t) => {
+  const { args, replay, checkpoint } = setup(t, direct);
+  args.push(splitFlag);
+  // Synthetic linked configuration for the public registration. The
+  // account data and the RPC's extra claim cannot change the signed record.
+  const sample = JSON.parse(shared.bytes);
+  sample.addresses = projectAuthorityAccounts(direct.mint);
+  const [curve, config] = sample.accounts.value;
+  const mint = bs58.decode(direct.mint);
+  const creator = bs58.decode(checkpoint.creator);
+  const linked = Buffer.from(curve.data[0], "base64");
+  linked.set(bs58.decode(sample.addresses[1]), 49);
+  curve.data[0] = linked.toString("base64");
+  const data = Buffer.from(config.data[0], "base64");
+  data[8] = findPda([Buffer.from("sharing-config"), mint], config.owner).bump;
+  data.set(mint, 11);
+  data.set(creator, 43);
+  data.set(creator, 80);
+  config.data[0] = data.toString("base64");
+  sample.accounts.signedSplitStatus = "match";
+  const result = replay(sample, 1, true);
+  assert.equal(result.reason, "admin-revoked");
+  assert.equal(result.signedSplitStatus, "not-declared");
+  assert.equal(result.allowed, false);
+});
+
+test("only the signed addresses and shares in a linked, locked configuration pass", (t) => {
+  const { args, replay, checkpoint } = setup(t, shared);
+  args.push(splitFlag);
+  function edit(index, change) {
+    const sample = JSON.parse(shared.bytes);
+    const data = sample.accounts.value[index].data;
+    const bytes = Buffer.from(data[0], "base64");
+    change(bytes);
+    data[0] = bytes.toString("base64");
+    return sample;
+  }
+  function blocked(sample, expected = "mismatch") {
+    const report = replay(sample, 1, true);
+    assert.equal(report.policy, "signed-split");
+    assert.equal(report.allowed, false);
+    assert.equal(report.signedSplitStatus, expected);
+    return report;
+  }
+  for (const index of [0, 1]) {
+    const missing = JSON.parse(shared.bytes);
+    missing.accounts.value[index] = null;
+    blocked(missing, "unavailable");
+  }
+  // Even a matching creator address cannot compensate for a detached
+  // allocation or a sharing admin who can still edit it.
+  const detached = edit(0, (b) => b.set(bs58.decode(checkpoint.creator), 49));
+  assert.equal(blocked(detached).status, "match");
+  assert.equal(blocked(edit(1, (b) => (b[75] = 0))).status, "match");
+  blocked(edit(1, (b) => (b[10] = 0)));
+  blocked(edit(1, (b) => (b[9] = 1)));
+  blocked(edit(0, (b) => (b[124] = 1)));
+  blocked(edit(0, (b) => b.set(bs58.decode(direct.mint), 83)));
+  blocked(edit(1, (b) => b.set(bs58.decode(direct.mint), 114)));
+  blocked(
+    edit(1, (b) => {
+      b.writeUInt16LE(8999, 112);
+      b.writeUInt16LE(1001, 146);
+    }),
+  );
+  // Malformed totals produce no decision. Reordering whole entries is valid.
+  replay(edit(1, (b) => b.writeUInt16LE(999, 146)));
+  const reordered = edit(1, (b) => {
+    const first = Buffer.from(b.subarray(80, 114));
+    b.copyWithin(80, 114, 148);
+    b.set(first, 114);
+  });
+  const report = replay(reordered, 0, true);
+  assert.equal(report.allowed, true);
+  assert.equal(report.reason, "admin-revoked");
 });
