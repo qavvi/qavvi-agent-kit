@@ -394,6 +394,34 @@ The provider supplies the address order, finality and account bytes. A match doe
 - **Allocation.** `signedSplitStatus` compares both addresses and exact shares against a linked, active version 2 configuration with revoked admin and a SOL quote. An absent required account yields `unavailable`. Registrations and legacy launches have no signed allocation and yield `not-declared`.
 - **Rejected input.** Invalid history, rollback, divergence, stale observations, wrong cluster, malformed shares and unsupported layouts throw. Keep the previous checkpoint on any failure. The supported account fields follow the Pump [curve](https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump.json) and [sharing](https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump_fees.json) definitions. Recheck compatibility before adopting new account versions.
 
+### Replay an archived account file in the CLI
+
+The `--authority-file` option requires this source checkout. The published Capsules 0.34.0 CLI predates it. Run the following from the repository root with the reviewed `qavvi-first.json` checkpoint from [the registration example](#check-qavvis-registration).
+
+```sh
+node cli/project-history.mjs tests/fixtures/project-qavvi.json \
+  --mint F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump \
+  --checkpoint qavvi-first.json \
+  --authority-file tests/fixtures/project-authority-direct.json \
+  --authority-sha256 1b039561290b34199d47903a7c53142568c3d47dae52637a7893097fedc84b0f \
+  --minimum-slot 485596323
+```
+
+Expect exit 0, `status: "match"`, `role: "curve-creator"` and `signedSplitStatus: "not-declared"`. The CLI verifies both signatures on each record and requires the exact signed head. It hashes the original account file once and parses those same bytes. Even adding a newline changes the digest. The check makes no network requests and writes no files.
+
+For your own project, keep the accepted checkpoint, expected mint, lowercase SHA-256 digest and positive slot floor under independent review. A digest supplied alongside an untrusted download cannot authenticate its contents. The slot floor checks the reported slot only. The RPC still supplies the ordering and data, and a curve account has no embedded mint to authenticate an unlabelled substitution.
+
+Use the UTF-8 JSON shape in the [direct archive](../tests/fixtures/project-authority-direct.json). The top-level fields are `genesisHash`, `addresses` and `accounts`. Save one mainnet `getMultipleAccounts` result in `accounts`, including `context.slot` and `value`. Preserve the request order in `addresses`, with the curve immediately followed by its sharing configuration for each mint. Keep missing values as `null`. The CLI accepts up to 50 pairs in a 256 KiB regular file. It checks distinct addresses, lengths and any supplied account labels across the batch, then decodes only the selected mint's pair.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The archived creator matches and any signed split matches. |
+| 1 with JSON | The creator or a declared split differs or is unavailable. Read `status`, `role`, `reason` and `signedSplitStatus` separately. |
+| 1 without JSON | A file, digest, pin, signature, layout, network or slot check failed. An otherwise valid extension of the pin also fails. |
+| 2 | Invalid arguments. Supply all three authority options together with `--mint` and `--checkpoint`. Omit `--reference`, `--require-unchanged` and `--save-checkpoint`. |
+
+The [shared archive](../tests/fixtures/project-authority-shared.json) has digest `acd98bfb873a06af74eee17caaa55537adda5e343b71bb1d251ffc95806eb52d`. With that project's signed export and matching checkpoint, the result is exit 1 with `admin-revoked` even though the 90/10 split matches. The signed split requires revocation, so use this strict creator check only where an active creator role is required. The existing history-only CI action stays independent. Neither check proves present control, payouts, launch execution or consensus.
+
 ## What the evidence covers
 
 Each record commits to the canonical v1 payload. The verifier checks the creator's Ed25519 and the project's ML-DSA-65 signatures, signers, previous hashes and sequence. Record positions establish order. The check cannot establish trusted wall-clock times, the absence of later records or which branch of two signed histories is authoritative.

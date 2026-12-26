@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -9,9 +10,11 @@ import {
 import { readPacket } from "./vote-input.mjs";
 import { saveFinalityCheckpoint } from "../src/capsules/finality-files.js";
 
+const maxObservationBytes = 256 * 1024;
+
 const help = {
   usage:
-    "node cli/project-history.mjs file.json --mint MINT [--creator ADDRESS] [--key SHA256] [--checkpoint pin.json] [--save-checkpoint NEWFILE | --require-unchanged | --reference ORIGINAL.json]",
+    "node cli/project-history.mjs file.json --mint MINT [--creator ADDRESS] [--key SHA256] [--checkpoint pin.json] [--save-checkpoint NEWFILE | --require-unchanged | --reference ORIGINAL.json | --authority-file SNAPSHOT.json --authority-sha256 HEX --minimum-slot SLOT]",
   scope:
     "Verify a local Qavvi history export offline. Signatures cannot prove completeness, on-chain execution or token safety.",
   pins: "Supply the expected mint independently. Optional pins check the creator wallet and the initial project key's SHA-256 fingerprint. Never pass a private key.",
@@ -20,6 +23,8 @@ const help = {
   ci: "With --require-unchanged, --checkpoint is required and --save-checkpoint is forbidden. Only unchanged exits 0. Prints the decision and counts only.",
   reference:
     "Use --reference ORIGINAL.json with --checkpoint to compare file.json with the signed export at that exact checkpoint. Only unchanged signed records exit 0. For a shared launch, launchClaims compares unsigned slots, fees and sponsored balance changes without verifying execution or changing the exit code. Cannot combine with --save-checkpoint or --require-unchanged.",
+  authority:
+    "Use --authority-file with an exact --checkpoint, independently trusted --authority-sha256 of the original bytes and a positive --minimum-slot. Up to 50 ordered account pairs in 256 KiB. Exit 0 requires a creator match at the archived slot and a match for any declared split. No network, saves or proof of present control, consensus, execution or payout.",
   limits:
     "Use the original UTF-8 JSON export or a pretty-printed copy. Regular files only, up to 32 MiB for exports and 4 KiB for checkpoints.",
   exits:
@@ -38,6 +43,9 @@ function options(args) {
       key: string,
       checkpoint: string,
       reference: string,
+      "authority-file": string,
+      "authority-sha256": string,
+      "minimum-slot": string,
       "save-checkpoint": string,
       "require-unchanged": { type: "boolean" },
     },
@@ -53,16 +61,78 @@ function options(args) {
     tokens.length !== Object.keys(values).length + 1
   )
     throw Error();
-  if (values.reference) {
+  const digest = values["authority-sha256"];
+  const floor = values["minimum-slot"];
+  const authority = values["authority-file"] || digest || floor;
+  if (
+    authority &&
+    (!values["authority-file"] ||
+      !values.checkpoint ||
+      values["save-checkpoint"] ||
+      values["require-unchanged"] ||
+      values.reference ||
+      !/^[0-9a-f]{64}$/.test(digest) ||
+      !/^[1-9][0-9]{0,15}$/.test(floor) ||
+      !Number.isSafeInteger(Number(floor)))
+  )
+    throw Error();
+  if (values.reference || authority) {
     for (const value of [...positionals, ...Object.values(values)])
       if (!value.trim()) throw Error();
   }
   return { file: positionals[0], ...values };
 }
 
-function readJson(file, limit) {
+function readBytes(file, limit) {
   if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK) throw Error();
-  return parseProjectJson(readPacket(file, limit), limit);
+  return readPacket(file, limit);
+}
+
+function readJson(file, limit) {
+  return parseProjectJson(readBytes(file, limit), limit);
+}
+
+// Hash and parse the same bounded read. Keep the original slot and select
+// both values by index from one response. Never re-sort or join snapshots.
+async function readObservation(opts, [curve, sharing]) {
+  const { address, fields } = await import("../src/capsules/wire.js");
+  const bytes = readBytes(opts["authority-file"], maxObservationBytes);
+  if (
+    createHash("sha256").update(bytes).digest("hex") !==
+    opts["authority-sha256"]
+  )
+    throw Error();
+  const { genesisHash, addresses, accounts } = fields(
+    parseProjectJson(bytes, maxObservationBytes),
+    ["genesisHash", "addresses", "accounts"],
+  );
+  const { context, value } = accounts;
+  if (
+    !Array.isArray(addresses) ||
+    !Array.isArray(value) ||
+    addresses.length !== value.length ||
+    !addresses.length ||
+    addresses.length > 100 ||
+    addresses.length % 2 ||
+    new Set(addresses.map(address)).size !== addresses.length
+  )
+    throw Error();
+  for (const [i, account] of value.entries()) {
+    if (account === null) continue;
+    if (
+      typeof account !== "object" ||
+      Array.isArray(account) ||
+      (Object.hasOwn(account, "pubkey") && account.pubkey !== addresses[i])
+    )
+      throw Error();
+  }
+  const i = addresses.indexOf(curve);
+  if (i < 0 || i % 2 || addresses[i + 1] !== sharing) throw Error();
+  return {
+    genesisHash,
+    addresses: addresses.slice(i, i + 2),
+    accounts: { context, value: value.slice(i, i + 2) },
+  };
 }
 
 let failure = "Invalid arguments. See node cli/project-history.mjs --help.";
@@ -92,7 +162,51 @@ async function main(args) {
     verifyProjectHistory,
     checkProjectHistoryPin,
     compareProjectHistories,
+    compareProjectAuthorityObservation,
+    projectAuthorityAccounts,
   } = await import("../src/project-history.mjs");
+  if (opts["authority-file"]) {
+    failure =
+      "Could not verify the archived authority observation against the supplied pins.";
+    const evidence = await readObservation(
+      opts,
+      projectAuthorityAccounts(opts.mint),
+    );
+    const minimumSlot = Number(opts["minimum-slot"]);
+    const result = compareProjectAuthorityObservation(
+      bundle,
+      pins,
+      evidence,
+      minimumSlot,
+    );
+    const { history, slot, status, role, reason, signedSplitStatus } = result;
+    if (history.status !== "unchanged") throw Error();
+    console.log(
+      JSON.stringify({
+        source: "archived-rpc",
+        mint: history.mint,
+        headHash: history.checkpoint.headHash,
+        observationSha256: opts["authority-sha256"],
+        minimumSlot,
+        slot,
+        status,
+        role,
+        reason,
+        signedSplitStatus,
+        signaturesVerified: history.signaturesVerified,
+        consensusVerified: result.consensusVerified,
+        currentAuthorityVerified: false,
+        launchExecutionVerified: false,
+        settlementVerified: false,
+      }),
+    );
+    if (
+      status === "match" &&
+      ["match", "not-declared"].includes(signedSplitStatus)
+    )
+      process.exitCode = 0;
+    return;
+  }
   failure = "Could not verify the project history against the supplied pins.";
   if (opts.reference) {
     const comparison = compareProjectHistories(reference, bundle, pins);
