@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
 import {
   assessReadiness,
   benchmarkEdgenet,
   fetchReadinessExecution,
+  parseReadinessRecord,
   signedBytesFromRecord,
   verifyReadinessExecution,
   lookupEdgenetExecution,
@@ -39,10 +41,6 @@ function read(name, limit) {
   valid(bytes.length <= limit);
   return bytes;
 }
-const recordFrom = (file) =>
-  JSON.parse(
-    new TextDecoder("utf-8", { fatal: true }).decode(read(file, 512 * 1024)),
-  );
 const count = (s, max, min = 0) => {
   valid(
     /^(0|[1-9][0-9]{0,3})$/.test(s) && Number(s) >= min && Number(s) <= max,
@@ -105,12 +103,14 @@ async function run() {
     ({ wire, record, report } = await lookupEdgenetExecution(v.id));
   } else if (p[0].toLowerCase().endsWith(".json")) {
     valid(v.record === undefined && !v.rpc);
-    record = recordFrom(p[0]);
-    wire = signedBytesFromRecord(record);
-    if (v["wire-only"]) record = undefined;
+    const bytes = read(p[0], 512 * 1024);
+    if (v["wire-only"])
+      wire = signedBytesFromRecord(decodeRecordJson(bytes, true));
+    else ({ wire, record } = parseReadinessRecord(bytes));
   } else {
     wire = read(p[0], 8192);
-    if (v.record) record = recordFrom(v.record);
+    if (v.record)
+      record = parseReadinessRecord(read(v.record, 512 * 1024)).record;
   }
   phase = "verify signed transaction bytes";
   const {

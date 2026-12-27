@@ -22,6 +22,16 @@ The devnet swap reports a fee of 5,000 lamports and 233,797 compute units at slo
 
 For v1 snapshots, `verifyReadinessExecution` accepts safe integers or canonical unsigned decimal strings for slot, fee, optional compute units and pre/post lamport balances. Leading zeros, fractions, signs and values above `9007199254740991` fail. Other versions still require numbers in this reader. The Edgenet simulation, live lookup, local VM and rehearsal commands do not support v1. With signed bytes, `--rpc` rejects v1 locally. With `--id`, the CLI sends the ID to Edgenet and can only reject v1 after receiving the transaction.
 
+### Read a saved result without losing precision
+
+This source revision adds `parseReadinessRecord` and uses it for JSON files and `--record`. The published 0.34.0 package predates this reader. Pass the original UTF-8 bytes to the reader. Calling `JSON.parse` first can discard a repeated key or round a fraction to an integer. An object passed directly to `verifyReadinessExecution` cannot reveal those changes.
+
+Save the base64 `getTransaction` result without the JSON-RPC envelope. Files may contain up to 512 KiB and 32 levels of objects and arrays. Each object must have unique keys after decoding escapes. Numeric values for `slot`, `version`, `fee`, `computeUnitsConsumed`, `accountIndex`, `decimals` and entries in `preBalances` and `postBalances` must be unsigned safe integers written without fractions or exponents. These names are reserved at every depth. SPL display amounts can be fractional.
+
+The reader returns `{ wire, record }`. Decoding alone verifies no signatures. Compare the record with your own signed bytes using `verifyReadinessExecution`. It checks both `signature` and `transactionId` when present. With `--wire-only`, the CLI still checks file bounds and unique keys, then discards execution fields and checks only the signed transaction. These offline checks cannot establish inclusion or finality.
+
+Use Node 22.13 or later. In a browser, checking numeric fields requires a JSON parser that provides the original number token through the reviver's `context.source`. The reader rejects numeric execution fields if the runtime omits this information.
+
 ## Check a transaction in GitHub Actions
 
 The [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action) verifies signed bytes and checks the projected size with ML-DSA-44 signers. It runs on the job runner. Use a public, expired fixture or generate one with disposable test keys. Do not commit private transactions.
@@ -95,16 +105,18 @@ npx --no-install qavvi-readiness transfer.json --simulate 5
 
 The SDK verifies the original transaction locally and removes transaction signatures from a copy before [simulation](https://solana.com/docs/rpc/http/simulatetransaction). The public Edgenet endpoint sees account keys, instruction data and any signatures embedded in instructions. The RPC replaces the blockhash and skips signature checks. This measures client round trips and reported compute units against current Edgenet state. Programs, accounts and balances from other networks may be absent. Historical transactions can fail on current balances. Failed trials are counted and excluded from latency and compute percentiles. There is no settlement or finality measurement in simulation.
 
+The following example uses the [byte reader in this source revision](#read-a-saved-result-without-losing-precision). Install a local Capsules build from this checkout to run it.
+
 ```js
 import { readFileSync } from "node:fs";
 import {
-  assessReadiness, benchmarkEdgenet, verifyReadinessExecution,
+  assessReadiness, benchmarkEdgenet, parseReadinessRecord, verifyReadinessExecution,
 } from "@qavvi/capsules/readiness";
 
 const wire = readFileSync("signed.bin");
 const policy = assessReadiness(wire, { minFreeBytes: 256 });
 if (!policy.passesPolicy) throw Error(policy.issues.join(", "));
-const record = JSON.parse(readFileSync("result.json", "utf8"));
+const { record } = parseReadinessRecord(readFileSync("result.json"));
 const outcome = verifyReadinessExecution(wire, record);
 if (!outcome.balanceReplayVerified) throw Error("Require local balance checks");
 // Only for test transactions you intend to disclose to Edgenet.

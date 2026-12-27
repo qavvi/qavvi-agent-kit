@@ -6,6 +6,7 @@ import bs58 from "bs58";
 import {
   fetchReadinessExecution,
   lookupEdgenetExecution,
+  parseReadinessRecord,
   signedBytesFromRecord,
   verifyReadinessExecution,
 } from "../src/capsules/readiness-execution.js";
@@ -72,6 +73,121 @@ test("the shared decoder enforces canonical base64 and byte bounds without claim
     [Buffer.alloc(8193).toString("base64"), "base64"],
   ])
     assert.throws(() => signedBytesFromRecord({ transaction }));
+});
+
+test("the byte reader preserves each supported archive and leaves verification separate", () => {
+  const v0 = JSON.parse(
+    readFileSync(
+      new URL(
+        "../examples/solana/public-payment/transaction.json",
+        import.meta.url,
+      ),
+    ),
+  );
+  for (const original of [
+    payment.migration,
+    v0,
+    archived,
+    payment.record,
+    swap.record,
+  ]) {
+    const file = Buffer.from(JSON.stringify(original, null, 2));
+    const { wire, record } = parseReadinessRecord(file);
+    assert.deepEqual(record, original);
+    assert.ok(bytes(original).equals(wire));
+    const report = verifyReadinessExecution(wire, record);
+    assert.equal(report.rpcFinalized, false);
+    const labeled = {
+      ...record,
+      transactionId: report.transactionId,
+      signature: report.transactionId,
+    };
+    assert.deepEqual(offline(labeled), report);
+    for (const key of [
+      "signature",
+      "transactionId",
+      "result",
+      "error",
+      "jsonrpc",
+    ]) {
+      assert.throws(() => offline({ ...labeled, [key]: null }));
+    }
+  }
+  const sample = Buffer.from('{"transaction":["AA==","base64"]}');
+  const { wire, record } = parseReadinessRecord(sample);
+  assert.deepEqual(wire, Uint8Array.of(0));
+  assert.throws(() => verifyReadinessExecution(wire, record));
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("raw JSON limits apply to the view, with static diagnostics and decoded keys", () => {
+  const read = (text) => parseReadinessRecord(Buffer.from(text));
+  const transaction = payment.record.transaction;
+  let value = 'sentinel \\" : [{}] ' + "[".repeat(40);
+  for (let i = 1; i < 32; i++) value = [value];
+  const text = JSON.stringify({ transaction, value });
+  const limit = 512 * 1024;
+  const file = Buffer.from(" " + text.padEnd(limit, " "));
+  assert.deepEqual(parseReadinessRecord(file.subarray(1)).record.value, value);
+  Object.defineProperty(file, "byteLength", { value: 1 });
+  for (const input of [file, new Uint16Array(10), text, null, Buffer.of(0xff)])
+    assert.throws(
+      () => parseReadinessRecord(input),
+      /Invalid transaction record JSON/,
+    );
+  for (const bad of [
+    '{"private sentinel":',
+    JSON.stringify({ transaction, value: [value] }),
+    text.replace("{", '{"transact\\u0069on":null,'),
+    text.replace("{", '{"result":null,'),
+    text.replace("{", '{"jsonrpc":"2.0",'),
+    text.replace("{", '{"error":null,'),
+    text.replace("{", '{"extra":1e400,'),
+  ])
+    assert.throws(() => read(bad), {
+      message: "Invalid transaction record JSON.",
+    });
+});
+
+test("execution numbers must be exact in the file, including swap token fields", () => {
+  const swapRecord = structuredClone(swap.record);
+  const { preTokenBalances, postTokenBalances } = swapRecord.meta;
+  for (const { uiTokenAmount: ui } of [
+    ...preTokenBalances,
+    ...postTokenBalances,
+  ]) {
+    ui.amount = String(BigInt(ui.amount) + 123n);
+    ui.uiAmount = Number(ui.amount) / 10 ** ui.decimals;
+    ui.uiAmountString = String(ui.uiAmount);
+  }
+  const text = JSON.stringify(swapRecord);
+  const parse = (s) => parseReadinessRecord(Buffer.from(s));
+  assert.equal(offline(parse(text).record).verification, "edgenet-swap");
+  for (const field of [
+    "slot",
+    "version",
+    "computeUnitsConsumed",
+    "accountIndex",
+    "decimals",
+  ]) {
+    const match = new RegExp('"' + field + '":[0-9]+');
+    const edited = text.replace(match, "$&.00000000000000001");
+    assert.notEqual(edited, text);
+    assert.deepEqual(JSON.parse(edited), swapRecord);
+    assert.throws(() => parse(edited));
+  }
+  for (const field of ["preBalances", "postBalances"]) {
+    const edited = text.replace('"' + field + '":[', "$&1e-500,");
+    assert.notEqual(edited, text);
+    assert.throws(() => parse(edited));
+  }
+  for (const token of ["-0", "5e3", "5000.0", "9007199254740992"]) {
+    const v1 = JSON.stringify(archived).replace(
+      '"fee":"5000"',
+      '"fee":' + token,
+    );
+    assert.throws(() => parse(v1));
+  }
 });
 
 test("legacy and v2 snapshots recompute SOL transfers without asserting finality", () => {

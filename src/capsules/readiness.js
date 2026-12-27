@@ -6,6 +6,7 @@ export {
   fetchReadinessExecution,
   verifyReadinessExecution,
   lookupEdgenetExecution,
+  parseReadinessRecord,
   signedBytesFromRecord,
 } from "./readiness-execution.js";
 

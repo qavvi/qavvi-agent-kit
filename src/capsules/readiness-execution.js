@@ -7,7 +7,11 @@ import {
   inspectEdgenetSwapMessage,
   inspectEdgenetSwapSettlement,
 } from "./edgenet-swap.js";
-import { normalizeArchive } from "./readiness-archive.js";
+import {
+  checkResult,
+  decodeRecordJson,
+  normalizeArchive,
+} from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 import { fields } from "./wire.js";
 
@@ -41,6 +45,12 @@ export function signedBytesFromRecord(record) {
     "Invalid transaction encoding.",
   );
   return Uint8Array.from(text, (c) => c.charCodeAt(0));
+}
+
+// Decode only. A self-contained record cannot establish what the caller signed.
+export function parseReadinessRecord(bytes) {
+  const record = decodeRecordJson(bytes);
+  return { wire: signedBytesFromRecord(record), record };
 }
 
 function prepare(input) {
@@ -358,6 +368,12 @@ function inspect(signed, record, source) {
 export function verifyReadinessExecution(wire, record) {
   const signed = prepare(wire);
   const snapshot = structuredClone(record);
+  checkResult(snapshot);
+  check(
+    !Object.hasOwn(snapshot, "signature") ||
+      snapshot.signature === signed.tx.transactionId,
+    "Transaction signature label mismatch.",
+  );
   if (signed.tx.version === 1) normalizeArchive(snapshot, signed.tx);
   return inspect(signed, snapshot, "snapshot");
 }

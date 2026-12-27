@@ -1,3 +1,96 @@
+const integerFields = new Set([
+  "version",
+  "slot",
+  "fee",
+  "computeUnitsConsumed",
+  "accountIndex",
+  "decimals",
+]);
+
+// Every unquoted colon in valid JSON introduces one member. Limit depth
+// before running a reviver, then compare this count with the surviving keys.
+function countMembers(text) {
+  let members = 0;
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ":") members++;
+    else if (c === "{" || c === "[") {
+      if (++depth > 32) throw Error();
+    } else if (c === "}" || c === "]") depth--;
+  }
+  return members;
+}
+
+export function checkResult(record) {
+  if (
+    !record ||
+    typeof record !== "object" ||
+    Array.isArray(record) ||
+    ["jsonrpc", "result", "error"].some((key) => Object.hasOwn(record, key))
+  )
+    throw Error("Expected one transaction result without an RPC envelope.");
+}
+
+// Use the view's actual size even for a Buffer slice or an overridden length.
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
+const byteLength = Object.getOwnPropertyDescriptor(
+  typedArray,
+  "byteLength",
+).get;
+const viewType = Object.getOwnPropertyDescriptor(
+  typedArray,
+  Symbol.toStringTag,
+).get;
+
+export function decodeRecordJson(bytes, wireOnly = false) {
+  try {
+    if (viewType.call(bytes) !== "Uint8Array") throw Error();
+    const size = byteLength.call(bytes);
+    if (!size || size > 512 * 1024) throw Error();
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    let members = countMembers(text);
+    const inexactArrays = new WeakSet();
+    const record = JSON.parse(text, function (key, value, context) {
+      if (value && typeof value === "object" && !Array.isArray(value))
+        members -= Object.keys(value).length;
+      // Compare the original token before a fraction can round to an integer.
+      // UI amounts may be fractional. Their raw amounts are decimal strings.
+      if (!wireOnly && typeof value === "number") {
+        if (!Number.isFinite(value)) throw Error();
+        if (
+          !Number.isSafeInteger(value) ||
+          value < 0 ||
+          context?.source !== String(value)
+        ) {
+          if (integerFields.has(key)) throw Error();
+          // Array elements are visited before the array's name is available.
+          if (Array.isArray(this)) inexactArrays.add(this);
+        }
+      }
+      if (
+        (key === "preBalances" || key === "postBalances") &&
+        inexactArrays.has(value)
+      )
+        throw Error();
+      return value;
+    });
+    // Duplicate keys collapse during JSON.parse, including escaped aliases.
+    if (members !== 0) throw Error();
+    if (wireOnly) return { transaction: record?.transaction };
+    checkResult(record);
+    return record;
+  } catch {
+    // A native JSON error may contain private file contents.
+    throw Error("Invalid transaction record JSON.");
+  }
+}
+
 // Solana Kit archives preserve integers as decimal strings. Reject anything
 // that cannot round-trip through the readiness report's safe integer fields.
 function exact(value) {
@@ -12,13 +105,7 @@ function exact(value) {
 // Neither version uses address lookup tables.
 export function normalizeArchive(record, tx) {
   const meta = record?.meta;
-  if (
-    !meta ||
-    Object.hasOwn(record, "error") ||
-    (Object.hasOwn(record, "signature") &&
-      record.signature !== tx.transactionId)
-  )
-    throw Error("Invalid transaction archive.");
+  if (!meta) throw Error("Invalid transaction archive.");
   record.slot = exact(record.slot);
   meta.fee = exact(meta.fee);
   if (meta.computeUnitsConsumed != null)

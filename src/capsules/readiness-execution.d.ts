@@ -11,6 +11,14 @@ export interface ReadinessAccountDelta {
  * Use inspectReadiness or verifyReadinessExecution to check the signatures. */
 export function signedBytesFromRecord(record: unknown): Uint8Array;
 
+/** Decode a UTF-8 getTransaction result (512 KiB maximum) before JSON
+ * parsing can discard duplicate keys or round execution integers.
+ * This only decodes the archive. Check signatures and execution separately. */
+export function parseReadinessRecord(bytes: Uint8Array): {
+  readonly wire: Uint8Array;
+  readonly record: unknown;
+};
+
 export interface ReadinessTransfer {
   readonly sender: string;
   readonly recipient: string;
@@ -44,6 +52,8 @@ export interface ReadinessExecution {
 }
 
 /** Match a base64 getTransaction result to independently supplied signed bytes.
+ * Use parseReadinessRecord on raw files first. An object cannot reveal lost keys
+ * or numeric precision. Optional signature and transactionId must match the wire.
  * Only v1 snapshots also accept canonical unsigned decimal strings for slot,
  * fee, compute units and lamport balances. All must fit safe integers.
  * A snapshot cannot prove the network, slot, execution or finality. */

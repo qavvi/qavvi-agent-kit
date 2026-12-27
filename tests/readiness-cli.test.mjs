@@ -249,6 +249,45 @@ test("CLI matches a v1 swap snapshot with decimal strings without claiming repla
   ]);
 });
 
+test("snapshot files reject ambiguous JSON and conflicting claims before reporting", (t) => {
+  const { put, invoke } = directory(t);
+  const text = JSON.stringify(native.record);
+  for (const [from, to] of [
+    ['"err":null', '"err":"sentinel","err":null'],
+    ['"fee":', '"f\\u0065e":99,"fee":'],
+    ['"Ok":null', '"Ok":1,"Ok":null'],
+    ['"fee":5000', '"fee":5000.00000000000001'],
+    ['"preBalances":[33160000', '"preBalances":[33160000.0000000001'],
+    ["{", '{"signature":"sentinel",'],
+    ["{", '{"result":null,'],
+  ]) {
+    const edited = text.replace(from, to);
+    assert.notEqual(edited, text);
+    put("sentinel.json", Buffer.from(edited));
+    invoke(["sentinel.json", "--require-replay"], 2);
+    invoke(["native.bin", "--record", "sentinel.json"], 2);
+  }
+});
+
+test("wire-only ignores execution values but still requires an unambiguous transaction", (t) => {
+  const { put, invoke } = directory(t);
+  const record = {
+    ...native.record,
+    signature: "sentinel",
+    meta: { fee: 0.25, err: "sentinel" },
+  };
+  put("input.json", record);
+  const report = invoke(["input.json", "--wire-only"], 0);
+  assert.equal(report.transactionId, native.transactionId);
+  assert.equal(report.execution, undefined);
+  for (const key of ["transaction", "transact\\u0069on"]) {
+    const duplicate = '{"' + key + '":null,' + JSON.stringify(record).slice(1);
+    put("input.json", Buffer.from(duplicate));
+    invoke(["input.json", "--wire-only"], 2);
+    invoke(["input.json"], 2);
+  }
+});
+
 test("CLI exits 1 for a policy failure, missing balance check or failed execution", (t) => {
   const { invoke, put } = directory(t);
   assert.deepEqual(invoke(["legacy.bin", "--require-ml"], 1).issues, [
