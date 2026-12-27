@@ -10,6 +10,7 @@ const integerFields = new Set([
   "stackHeight",
 ]);
 const integerArrays = new Set(["preBalances", "postBalances", "accounts"]);
+const vectorIntegers = new Set(["minimumLeaf", "slot", "space"]);
 
 // Every unquoted colon in valid JSON introduces one member. Limit depth
 // before running a reviver, then compare this count with the surviving keys.
@@ -57,39 +58,59 @@ const viewType = Object.getOwnPropertyDescriptor(
   Symbol.toStringTag,
 ).get;
 
+function decodeUniqueJson(bytes, limit, fields, arrays) {
+  if (viewType.call(bytes) !== "Uint8Array") throw Error();
+  const size = byteLength.call(bytes);
+  if (!size || size > limit) throw Error();
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  let members = countMembers(text);
+  const inexactArrays = new WeakSet();
+  const record = JSON.parse(text, function (key, value, context) {
+    if (value && typeof value === "object" && !Array.isArray(value))
+      members -= Object.keys(value).length;
+    // Compare the original token before a fraction can round to an integer.
+    // UI amounts may be fractional. Their raw amounts are decimal strings.
+    if (fields && typeof value === "number") {
+      if (!Number.isFinite(value)) throw Error();
+      if (
+        !Number.isSafeInteger(value) ||
+        value < 0 ||
+        context?.source !== String(value)
+      ) {
+        if (fields.has(key)) throw Error();
+        // Array elements are visited before the array's name is available.
+        if (arrays && Array.isArray(this)) inexactArrays.add(this);
+      }
+    }
+    if (arrays?.has(key) && inexactArrays.has(value)) throw Error();
+    return value;
+  });
+  // Duplicate keys collapse during JSON.parse, including escaped aliases.
+  if (members !== 0) throw Error();
+  return record;
+}
+
+// Keys and prior state can be arrays. A checkpoint can be an RPC response.
+// Only check the numbers used by Vector. An unused rentEpoch can be u64::MAX.
+export function decodeVectorInput(bytes) {
+  try {
+    return decodeUniqueJson(bytes, 64 * 1024, vectorIntegers);
+  } catch {
+    throw Error("Invalid Vector input JSON.");
+  }
+}
+
 export function decodeRecordJson(
   bytes,
   { wireOnly = false, allowMissing = false } = {},
 ) {
   try {
-    if (viewType.call(bytes) !== "Uint8Array") throw Error();
-    const size = byteLength.call(bytes);
-    if (!size || size > 512 * 1024) throw Error();
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    let members = countMembers(text);
-    const inexactArrays = new WeakSet();
-    const record = JSON.parse(text, function (key, value, context) {
-      if (value && typeof value === "object" && !Array.isArray(value))
-        members -= Object.keys(value).length;
-      // Compare the original token before a fraction can round to an integer.
-      // UI amounts may be fractional. Their raw amounts are decimal strings.
-      if (!wireOnly && typeof value === "number") {
-        if (!Number.isFinite(value)) throw Error();
-        if (
-          !Number.isSafeInteger(value) ||
-          value < 0 ||
-          context?.source !== String(value)
-        ) {
-          if (integerFields.has(key)) throw Error();
-          // Array elements are visited before the array's name is available.
-          if (Array.isArray(this)) inexactArrays.add(this);
-        }
-      }
-      if (integerArrays.has(key) && inexactArrays.has(value)) throw Error();
-      return value;
-    });
-    // Duplicate keys collapse during JSON.parse, including escaped aliases.
-    if (members !== 0) throw Error();
+    const record = decodeUniqueJson(
+      bytes,
+      512 * 1024,
+      wireOnly ? undefined : integerFields,
+      integerArrays,
+    );
     if (wireOnly) return { transaction: record?.transaction };
     // A saved null result has a distinct "history unavailable" exit status.
     if (allowMissing && record === null) return null;

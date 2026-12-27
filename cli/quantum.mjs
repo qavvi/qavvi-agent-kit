@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
+import {
+  decodeRecordJson,
+  decodeVectorInput,
+} from "../src/capsules/readiness-archive.js";
 import { signedWireFromJson } from "../src/capsules/readiness-execution.js";
 import {
   compareQuantumTransactions,
@@ -55,9 +58,7 @@ function read(path, max) {
 }
 
 function pin(path) {
-  return JSON.parse(
-    new TextDecoder("utf-8", { fatal: true }).decode(read(path, 65536)),
-  );
+  return decodeVectorInput(read(path, 64 * 1024));
 }
 
 function records(paths) {

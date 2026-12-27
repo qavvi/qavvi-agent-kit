@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 import { constants, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
+import {
+  decodeRecordJson,
+  decodeVectorInput,
+} from "../src/capsules/readiness-archive.js";
 import { signedWireFromJson } from "../src/capsules/readiness-execution.js";
 import {
   inspectVectorSwapSettlement,
@@ -42,9 +45,7 @@ function read(path, limit) {
   }
 }
 function pin(path) {
-  return JSON.parse(
-    new TextDecoder("utf-8", { fatal: true }).decode(read(path, 32 * 1024)),
-  );
+  return decodeVectorInput(read(path, 32 * 1024));
 }
 function transaction(path) {
   if (!path.toLowerCase().endsWith(".json")) return read(path, 4096);

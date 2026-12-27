@@ -25,6 +25,8 @@ The CLI returns a JSON report on success. Exit code 2 means an input, RPC call o
 
 The source CLI checks the [original JSON](readiness.md#read-a-saved-result-without-losing-precision) of both the signed input and the separate `--record` file, each up to 32 KiB. The published 0.34.0 CLI predates these checks. Duplicate keys, fractional instruction indexes and conflicting transaction IDs fail before the CLI reports a match. For an independent comparison, use your own saved signed binary as the first argument. The example above reads both inputs from the same public archive.
 
+The same source CLI checks [prior state and policy](vector.md#supply-your-own-trusted-inputs) separately before any devnet request. Each file has a 32 KiB limit. A repeated field such as `minOutputUnits` fails even if one value matches the signed minimum.
+
 ## Read the amounts
 
 | Report field | Observed value | Meaning |

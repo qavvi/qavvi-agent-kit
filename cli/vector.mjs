@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-import { openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { constants, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
+import {
+  decodeRecordJson,
+  decodeVectorInput,
+} from "../src/capsules/readiness-archive.js";
 import { signedWireFromJson } from "../src/capsules/readiness-execution.js";
 import {
   inspectVectorAuthorization,
@@ -38,7 +41,7 @@ function requireValid(ok) {
   if (!ok) throw Error("Invalid input");
 }
 function read(path, limit) {
-  const fd = openSync(path, "r");
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);
     requireValid(stat.isFile() && stat.size > 0 && stat.size <= limit);
@@ -55,8 +58,25 @@ function read(path, limit) {
     closeSync(fd);
   }
 }
-const json = (path, max = 32 * 1024) =>
-  JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(read(path, max)));
+const pin = (path) => decodeVectorInput(read(path, 32 * 1024));
+function accountResult(path) {
+  const data = decodeVectorInput(read(path, 64 * 1024));
+  // Never let a wrapper silently override a second account observation.
+  const wrapped = Object.hasOwn(data, "result");
+  if (wrapped) {
+    requireValid(
+      !Object.hasOwn(data, "error") &&
+        !Object.hasOwn(data, "context") &&
+        !Object.hasOwn(data, "value") &&
+        (!Object.hasOwn(data, "jsonrpc") || data.jsonrpc === "2.0"),
+    );
+  }
+  const result = wrapped ? data.result : data;
+  requireValid(
+    !["error", "result", "jsonrpc"].some((key) => Object.hasOwn(result, key)),
+  );
+  return result;
+}
 const wire = (path) =>
   path.toLowerCase().endsWith(".json")
     ? signedWireFromJson(read(path, 512 * 1024))
@@ -115,16 +135,11 @@ function run() {
     );
     const check =
       inputs.length === 4 ? verifyVectorHistory : verifyVectorRotation;
-    return check(...inputs.map(wire), json(v.state), json(v.policy));
+    return check(...inputs.map(wire), pin(v.state), pin(v.policy));
   }
   if (mode === "checkpoint") {
     requireValid(inputs.length === 2 && Object.keys(v).length === 0);
-    const data = json(inputs[1], 64 * 1024);
-    requireValid(!Object.hasOwn(data, "error"));
-    return readVectorCheckpoint(
-      Object.hasOwn(data, "result") ? data.result : data,
-      inputs[0],
-    );
+    return readVectorCheckpoint(accountResult(inputs[1]), inputs[0]);
   }
   requireValid(inputs.length === (mode === "rotation" ? 3 : 1));
   requireValid((mode === "swap") === (v.policy !== undefined));
@@ -132,13 +147,13 @@ function run() {
   if (mode === "inspect" && v.keys === undefined && v.state === undefined)
     result = inspectVectorAuthorization(wire(inputs[0]));
   else if (mode === "signatures" && v.keys && v.state === undefined)
-    result = verifyVectorSignatures(wire(inputs[0]), json(v.keys));
+    result = verifyVectorSignatures(wire(inputs[0]), pin(v.keys));
   else if (mode === "verify" && v.state && v.keys === undefined)
-    result = verifyVectorAuthorization(wire(inputs[0]), json(v.state));
+    result = verifyVectorAuthorization(wire(inputs[0]), pin(v.state));
   else if (mode === "swap" && v.state && v.policy && v.keys === undefined)
-    result = verifyVectorSwap(wire(inputs[0]), json(v.state), json(v.policy));
+    result = verifyVectorSwap(wire(inputs[0]), pin(v.state), pin(v.policy));
   else if (mode === "rotation" && v.keys && v.state === undefined)
-    result = compareVectorRotation(...inputs.map(wire), json(v.keys));
+    result = compareVectorRotation(...inputs.map(wire), pin(v.keys));
   else throw Error("Invalid options");
   return result;
 }

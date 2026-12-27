@@ -48,6 +48,8 @@ The workload fingerprint groups similar transaction versions, signer schemes, pr
 
 In this source revision, `measure`, `verify`, both sides of `compare` and the JSON input to `simulate` use the [saved record checks](readiness.md#read-a-saved-result-without-losing-precision). The CLI rejects repeated fields, inexact execution numbers and transaction labels that disagree with the signed bytes. It checks the file before making a simulation request. The published 0.34.0 CLI predates these checks.
 
+For Vector transactions, the source CLI also checks the original [state and policy files](vector.md#supply-your-own-trusted-inputs) supplied to `verify`. Repeated nonce or swap limit fields fail with exit code 2. Keep each file within 64 KiB.
+
 Pass the `result` object from a successful base64 `getTransaction` response, with metadata, explicit signed compute limit and complete Vector runtime logs. Use one file per record. The CLI accepts up to 128 records per group, 512 KiB per record and 32 MiB in total. Pass your original signed binary to `verify --wire signed.bin` to require an exact byte match. Keep keys and recovery phrases out of these files.
 
 * **Measure** checks signed transaction bytes, fee, budget and execution metadata. Vector also reconciles runtime logs against each signed instruction. `passes` refers to the CU policy. Read `authorizationVerified` separately.
