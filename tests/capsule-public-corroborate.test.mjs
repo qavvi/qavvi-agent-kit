@@ -9,7 +9,7 @@ import saved from "../examples/solana/public-payment/transaction.json" with { ty
 const source = "https://solana-rpc.publicnode.com";
 const { slot, signature, transactionIndex, blockhash } = audit;
 
-function setup(t, edit = (s) => s) {
+function setup(t, target, edit) {
   const tx = structuredClone(saved);
   const signatures = Array.from({ length: transactionIndex }, (_, i) =>
     bs58.encode(new Uint8Array(64).fill(i + 1)),
@@ -31,7 +31,7 @@ function setup(t, edit = (s) => s) {
     calls.push([method, params]);
     const result = replies[method];
     if (result instanceof Response) return result;
-    if (method === "getTransaction")
+    if (method === target)
       return new Response(
         edit(JSON.stringify({ jsonrpc: "2.0", id, result })),
         {
@@ -67,14 +67,21 @@ test("only the fixed public signature and slot go to PublicNode", async (t) => {
   ]);
 });
 
-test("rejects a conflicting transaction result before requesting the block", async (t) => {
-  const { calls } = setup(t, (s) => s.replace('"result":', '"result":null,$&'));
-  await assert.rejects(corroborate());
-  assert.deepEqual(
-    calls.map(([method]) => method),
-    ["getGenesisHash", "getTransaction"],
-  );
-});
+const methods = ["getGenesisHash", "getTransaction", "getBlock"];
+for (const [i, target] of methods.entries()) {
+  test("comparison stops at a conflicting " + target + " result", async (t) => {
+    const { calls } = setup(t, target, (s) =>
+      s.replace('"result":', '"result":null,$&'),
+    );
+    await assert.rejects(corroborate(), {
+      message: "Invalid Solana RPC response JSON.",
+    });
+    assert.deepEqual(
+      calls.map(([method]) => method),
+      methods.slice(0, i + 1),
+    );
+  });
+}
 
 test("disagrees on absolute balances even if the deltas and fee agree", async (t) => {
   const { tx, calls } = setup(t);

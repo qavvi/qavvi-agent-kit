@@ -25,16 +25,15 @@ const params = [
 ];
 
 // The HTTP bytes are synthetic. No network reads or new signatures.
-function transport(t) {
+function transport(t, target = "getTransaction") {
   const calls = [];
   const mock = { calls, result: saved, edit: (s) => s };
   mock.fetcher = t.mock.method(globalThis, "fetch", async (_, init) => {
     const { method, id } = JSON.parse(init.body);
     calls.push(method);
-    if (method === "getGenesisHash")
-      return Response.json({ jsonrpc: "2.0", id, result: mainnetGenesis });
-    const text = JSON.stringify({ jsonrpc: "2.0", id, result: mock.result });
-    return new Response(mock.edit(text), {
+    const result = method === "getGenesisHash" ? mainnetGenesis : mock.result;
+    const text = JSON.stringify({ jsonrpc: "2.0", id, result });
+    return new Response(method === target ? mock.edit(text) : text, {
       headers: { "content-type": "application/json" },
     });
   });
@@ -90,6 +89,20 @@ test("a pending payment remains distinct from malformed or oversized evidence", 
     mock.edit = edit;
     await assert.rejects(readPublicTransfer(signature), invalid);
   }
+});
+
+test("a conflicting network identity stops both readers before payment lookup", async (t) => {
+  const mock = transport(t, "getGenesisHash");
+  mock.edit = (s) => s.replace('"result":', '"res\\u0075lt":"other",$&');
+  const { read } = createSettlementReader({
+    endpoint: "https://secondary.example",
+    fetcher: mock.fetcher,
+  });
+  await assert.rejects(readPublicTransfer(signature), invalid);
+  await assert.rejects(read("getGenesisHash", []), {
+    message: "Secondary payment evidence unavailable.",
+  });
+  assert.deepEqual(mock.calls, ["getGenesisHash", "getGenesisHash"]);
 });
 
 test("the secondary provider cannot confirm a transaction with duplicate fields or an inexact fee", async (t) => {

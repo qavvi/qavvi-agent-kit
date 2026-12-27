@@ -33,6 +33,20 @@ Obtain the expected signature separately from any file you receive. Both command
 
 Run `node node_modules/@qavvi/capsules/examples/solana/public-payment/corroborate.mjs` to compare the archived transaction with [PublicNode](https://solana.publicnode.com/). This sends the fixed public signature and slot to PublicNode. It compares the exact signed bytes, absolute balances, fee, blockhash and transaction position. It accepts no other transaction. Both providers matched during the original replay. A matching response corroborates the RPC observation and cannot establish consensus on its own.
 
+## Check the RPC reader offline
+
+The published 0.34.0 package predates these response checks. In an Agent Kit checkout at this revision with dependencies installed, run the following tests without contacting either provider.
+
+```sh
+node --test tests/capsule-transaction-rpc.test.mjs tests/capsule-public-block.test.mjs tests/capsule-public-corroborate.test.mjs
+```
+
+The public audit checks the original UTF-8 responses for network identity, transaction, signature status and block. Duplicate fields anywhere in the JSON fail, including keys that match only after decoding escapes. Status and block `slot` numbers must be unsigned safe integers written without fractions or exponents. A block may omit its slot. The separate provider comparison checks the same response rules for its three requests and skips the status lookup.
+
+Limits include the JSON-RPC envelope. Each response can nest 32 levels and use 32 KiB, except the signatures-only block, which can use 4 MiB. Before parsing a block the reader allows at most 65,536 opening braces, opening brackets and commas combined outside strings. This leaves room for the signature list while bounding the work for dense arrays of small values.
+
+The tests use simulated responses. They check when the reader stops, without establishing fresh mainnet evidence or consensus finality.
+
 ## Audit a different transfer
 
 ```sh

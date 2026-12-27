@@ -11,13 +11,16 @@ const integerFields = new Set([
   "stackHeight",
 ]);
 const integerArrays = new Set(["preBalances", "postBalances", "accounts"]);
+const transactionNumbers = { fields: integerFields, arrays: integerArrays };
 const vectorIntegers = new Set(["minimumLeaf", "slot", "space"]);
+const slotFields = new Set(["slot"]);
 
 // Every unquoted colon in valid JSON introduces one member. Limit depth
 // before running a reviver, then compare this count with the surviving keys.
-function countMembers(text) {
+function countMembers(text, maxStructure = Infinity) {
   let members = 0;
   let depth = 0;
+  let structure = 0;
   let quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -26,10 +29,13 @@ function countMembers(text) {
       else if (c === '"') quoted = false;
     } else if (c === '"') quoted = true;
     else if (c === ":") members++;
+    else if (c === ",") structure++;
     else if (c === "{" || c === "[") {
+      structure++;
       if (++depth > 32) throw Error();
     } else if (c === "}" || c === "]") depth--;
   }
+  if (structure > maxStructure) throw Error();
   return members;
 }
 
@@ -59,12 +65,12 @@ const viewType = Object.getOwnPropertyDescriptor(
   Symbol.toStringTag,
 ).get;
 
-function decodeUniqueJson(bytes, limit, fields, arrays) {
+function decodeUniqueJson(bytes, limit, { fields, arrays, maxStructure } = {}) {
   if (viewType.call(bytes) !== "Uint8Array") throw Error();
   const size = byteLength.call(bytes);
   if (!size || size > limit) throw Error();
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  let members = countMembers(text);
+  let members = countMembers(text, maxStructure);
   const inexactArrays = new WeakSet();
   const record = JSON.parse(text, function (key, value, context) {
     if (value && typeof value === "object" && !Array.isArray(value))
@@ -96,7 +102,19 @@ function decodeUniqueJson(bytes, limit, fields, arrays) {
 export function decodeRpcJson(method, bytes) {
   try {
     if (method === "getTransaction")
-      return decodeUniqueJson(bytes, 32 * 1024, integerFields, integerArrays);
+      return decodeUniqueJson(bytes, 32 * 1024, transactionNumbers);
+    if (method === "getGenesisHash") return decodeUniqueJson(bytes, 32 * 1024);
+    if (method === "getSignatureStatuses")
+      return decodeUniqueJson(bytes, 32 * 1024, { fields: slotFields });
+    if (method === "getBlock") {
+      // At least 64 characters per signature plus quotes and a comma.
+      // Fewer than 63,000 fit. Bound containers and commas before a dense
+      // array of tiny values can force millions of reviver calls instead.
+      return decodeUniqueJson(bytes, 4 * 1024 * 1024, {
+        fields: slotFields,
+        maxStructure: 65536,
+      });
+    }
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw Error("Invalid Solana RPC response JSON.");
@@ -107,7 +125,7 @@ export function decodeRpcJson(method, bytes) {
 // Only check the numbers used by Vector. An unused rentEpoch can be u64::MAX.
 export function decodeVectorInput(bytes) {
   try {
-    return decodeUniqueJson(bytes, 64 * 1024, vectorIntegers);
+    return decodeUniqueJson(bytes, 64 * 1024, { fields: vectorIntegers });
   } catch {
     throw Error("Invalid Vector input JSON.");
   }
@@ -121,8 +139,7 @@ export function decodeRecordJson(
     const record = decodeUniqueJson(
       bytes,
       512 * 1024,
-      wireOnly ? undefined : integerFields,
-      integerArrays,
+      wireOnly ? undefined : transactionNumbers,
     );
     if (wireOnly) return { transaction: record?.transaction };
     // A saved null result has a distinct "history unavailable" exit status.

@@ -12,7 +12,7 @@ const other = bs58.encode(ed25519.sign(Uint8Array.of(5), new Uint8Array(32)));
 const slot = 45123123;
 const blockhash = bs58.encode(new Uint8Array(32).fill(3));
 
-function fixture(t) {
+function fixture(t, edit = (_, text) => text) {
   const status = {
     slot,
     confirmations: null,
@@ -33,7 +33,10 @@ function fixture(t) {
     calls.push([method, params]);
     const result = results[method];
     if (result instanceof Response) return result;
-    return Response.json({ jsonrpc: "2.0", id, result });
+    const text = JSON.stringify({ jsonrpc: "2.0", id, result });
+    return new Response(edit(method, text), {
+      headers: { "content-type": "application/json" },
+    });
   });
   return { status, statuses, block, results, calls };
 }
@@ -150,6 +153,70 @@ test("rejects missing, ambiguous and malformed block records", async (t) => {
   }
   results.getBlock = block;
   await assert.rejects(readPublicBlock(signature, slot, 0), /position/);
+});
+
+const conflicts = {
+  getSignatureStatuses: [
+    ['"id":', '"\\u0069d":"wrong",$&'],
+    ['"confirmationStatus":', '"confirmationStatus":"processed",$&'],
+    ['"err":', '"\\u0065rr":"AccountNotFound",$&'],
+    ['"Ok":', '"Ok":"failed",$&'],
+    [/"context":\{"slot":\d+/, "$&.000000000001"],
+    [/"value":\[\{"slot":\d+/, "$&.000000000001"],
+    [/"context":\{"slot":\d+/, "$&e0"],
+  ],
+  getBlock: [
+    ['"result":', '"result":null,$&'],
+    ['"blockhash":', '"blockhash":"wrong",$&'],
+    ['"signatures":', '"signatur\\u0065s":[],$&'],
+    [/"slot":\d+/, "$&.000000000001"],
+    [/"slot":\d+/, "$&.0"],
+  ],
+};
+
+for (const [target, changes] of Object.entries(conflicts)) {
+  test(target + " rejects ambiguity lost in a normal parse", async (t) => {
+    let edit;
+    const { block, calls } = fixture(t, (method, text) => {
+      if (method !== target) return text;
+      const changed = text.replace(...edit);
+      assert.notEqual(changed, text);
+      assert.deepEqual(JSON.parse(changed), JSON.parse(text));
+      return changed;
+    });
+    block.slot = slot;
+    for (edit of changes) {
+      await assert.rejects(readPublicBlock(signature, slot, 1), {
+        message: "Could not verify the Solana RPC record.",
+      });
+      assert.deepEqual(
+        calls.splice(0).map(([method]) => method),
+        target === "getBlock" ? ["getSignatureStatuses", "getBlock"] : [target],
+      );
+    }
+  });
+}
+
+test("accepts both byte limits with quoted punctuation and optional metadata", async (t) => {
+  const { block, status } = fixture(t, (method, text) =>
+    text.padEnd(method === "getBlock" ? 4 * 1024 * 1024 : 32 * 1024),
+  );
+  block.slot = slot;
+  block.blockTime = null;
+  block.note = '":\\[{},]'.repeat(40000);
+  status.extra = { amount: 0.125 };
+  assert.deepEqual(await readPublicBlock(signature, slot, 1), {
+    blockhash,
+    transactionIndex: 1,
+  });
+});
+
+test("bounds the work of parsing a compact block even below the byte limit", async (t) => {
+  const { block } = fixture(t);
+  for (const extra of [Array(65537).fill(0), Array(32769).fill({})]) {
+    block.extra = extra;
+    await assert.rejects(readPublicBlock(signature, slot), /RPC record/);
+  }
 });
 
 test("enforces separate response limits, rejecting streamed excess without retries", async (t) => {
