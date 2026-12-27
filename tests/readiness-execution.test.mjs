@@ -22,8 +22,30 @@ const sample = (name) =>
   );
 const payment = sample("transfer");
 const swap = sample("swap");
+const archived = JSON.parse(
+  readFileSync(
+    new URL(
+      "../examples/quantum-readiness/evidence/rpc/02-transfer.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const archivedId =
+  "2AWdikqo21yLzR3EKKtgoXH97jMTEsqAdqh8JQiENkTodjPkUDpegc5Jbxr2bzorTGdZy5Ux6WfvqvYSzhxp4uVP";
 const bytes = (record) => Buffer.from(record.transaction[0], "base64");
 const offline = (record) => verifyReadinessExecution(bytes(record), record);
+
+function numericArchive() {
+  const record = structuredClone(archived);
+  record.slot = Number(record.slot);
+  const { meta } = record;
+  meta.fee = Number(meta.fee);
+  meta.computeUnitsConsumed = Number(meta.computeUnitsConsumed);
+  meta.preBalances = meta.preBalances.map(Number);
+  meta.postBalances = meta.postBalances.map(Number);
+  return record;
+}
 
 beforeEach((t) => {
   t.mock.method(globalThis, "fetch", () =>
@@ -78,6 +100,94 @@ test("legacy and v2 snapshots recompute SOL transfers without asserting finality
   );
   assert.equal(JSON.parse(JSON.stringify(result)).slot, payment.record.slot);
   assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("archived v1 decimals match numeric snapshots without asserting Vector execution", () => {
+  const record = structuredClone(archived);
+  const report = offline(record);
+  assert.deepEqual(record, archived);
+  assert.deepEqual(report, offline(numericArchive()));
+  assert.equal(report.transactionId, archivedId);
+  assert.equal(report.slot, 535_977_526);
+  assert.equal(report.feeLamports, 5000);
+  assert.equal(report.computeUnitsConsumed, 167_950);
+  assert.equal(report.accountDeltas[1].deltaLamports, "1000000");
+  assert.equal(report.verification, "reported-only");
+  assert.equal(report.balanceReplayVerified, false);
+  assert.equal(report.rpcFinalized, false);
+  assert.deepEqual(report.transfers, []);
+  record.signature = archivedId;
+  record.slot = String(Number.MAX_SAFE_INTEGER);
+  record.meta.fee = 5000;
+  delete record.meta.computeUnitsConsumed;
+  assert.equal(offline(record).slot, Number.MAX_SAFE_INTEGER);
+  assert.equal(offline(record).computeUnitsConsumed, null);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("v1 archive support rejects coercion, contradictory identifiers and altered balances", () => {
+  for (const value of [
+    "",
+    " 1",
+    "1\n",
+    "01",
+    "+1",
+    "-0",
+    "1.0",
+    "1e3",
+    "0x10",
+    "9007199254740992",
+    "18446744073709551615",
+    -0,
+    true,
+    [1],
+    1n,
+  ]) {
+    const record = structuredClone(archived);
+    record.meta.computeUnitsConsumed = value;
+    assert.throws(() => offline(record));
+  }
+  for (const change of [
+    (r) => (r.slot = "0"),
+    (r) => (r.version = "1"),
+    (r) => (r.error = {}),
+    (r) => (r.signature = payment.transactionId),
+    (r) => (r.transactionId = payment.transactionId),
+    (r) => (r.meta.fee = "05000"),
+    (r) => (r.meta.preBalances[1] = "00"),
+    (r) => (r.meta.postBalances[1] = "1e6"),
+    (r) => (r.meta.postBalances[1] = "999999"),
+    (r) => r.meta.preBalances.pop(),
+    (r) => r.meta.postBalances.push("0"),
+  ]) {
+    const record = structuredClone(archived);
+    change(record);
+    assert.throws(() => offline(record), undefined, change.toString());
+  }
+  for (const original of [payment.migration, payment.record]) {
+    const record = structuredClone(original);
+    record.slot = String(record.slot);
+    assert.throws(() => offline(record));
+  }
+});
+
+test("Edgenet rejects v1 before a wire lookup and after discovery by ID", async () => {
+  await assert.rejects(
+    fetchReadinessExecution(bytes(archived)),
+    /local record for v1/,
+  );
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+  globalThis.fetch.mock.mockImplementation(async (_, init) => {
+    const { jsonrpc, id, method } = JSON.parse(init.body);
+    const result =
+      method === "getGenesisHash" ? payment.genesisHash : numericArchive();
+    return Response.json({ jsonrpc, id, result });
+  });
+  await assert.rejects(
+    lookupEdgenetExecution(archivedId),
+    /local record for v1/,
+  );
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
 });
 
 test("two-signer swap checks SOL and raw SPL amounts, but general program execution stays reported", () => {
@@ -173,13 +283,15 @@ function twoTransfers({ reverse = false, lookup = false, version = 0 } = {}) {
 
 test("multiple transfers replay in signed order, including fee deduction and intermediate balances", () => {
   for (const version of [0, "legacy"]) {
-    const result = offline(twoTransfers({ version }));
+    const record = twoTransfers({ version });
+    const result = offline(record);
     assert.equal(result.verification, "system-transfers");
     assert.deepEqual(
       result.transfers.map((t) => t.lamports),
       ["100", "90"],
     );
     assert.equal(result.computeUnitsConsumed, null);
+    assert.throws(() => offline({ ...record, slot: String(record.slot) }));
     assert.throws(
       () => offline(twoTransfers({ version, reverse: true })),
       /Insufficient/,

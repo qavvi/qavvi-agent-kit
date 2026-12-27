@@ -43,22 +43,26 @@ export interface ReadinessExecution {
   readonly limits: readonly string[];
 }
 
-/** Check a raw getTransaction result with base64 encoding against independently supplied
- * signed bytes. The snapshot cannot prove the network, slot, execution or finality. */
+/** Match a base64 getTransaction result to independently supplied signed bytes.
+ * Only v1 snapshots also accept canonical unsigned decimal strings for slot,
+ * fee, compute units and lamport balances. All must fit safe integers.
+ * A snapshot cannot prove the network, slot, execution or finality. */
 export function verifyReadinessExecution(
   wire: Uint8Array,
   record: unknown,
 ): ReadinessExecution;
 
 /** Sends the transaction ID to the pinned Edgenet RPC for a finalized read.
- * Nothing is submitted. Unsafe JSON numeric balances are rejected. */
+ * Rejects v1 before making a request and rejects unsafe numeric balances.
+ * Nothing is submitted. */
 export function fetchReadinessExecution(
   wire: Uint8Array,
   options?: { readonly signal?: AbortSignal },
 ): Promise<{ readonly report: ReadinessExecution; readonly record: unknown }>;
 
 /** Read a finalized transaction by public ID, verify signatures and recompute
- * the ID from the returned wire. This cannot establish prior wallet consent. */
+ * the ID from the returned wire. Rejects v1 after retrieval because an ID
+ * alone does not identify the version. This cannot establish wallet consent. */
 export function lookupEdgenetExecution(
   transactionId: string,
   options?: { readonly signal?: AbortSignal },

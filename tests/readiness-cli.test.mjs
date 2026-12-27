@@ -220,6 +220,35 @@ test("CLI accepts a binary wire, a raw result or a separately matched pair offli
   assert.equal(exchange.execution.tokenTransfer.amount, swap.terms.tokenAmount);
 });
 
+test("CLI matches a v1 swap snapshot with decimal strings without claiming replay", (t) => {
+  const { invoke, put } = directory(t);
+  const signed = load("tests/fixtures/vector/06-swap.json");
+  const archive = fileURLToPath(
+    fromRepo("examples/quantum-readiness/evidence/rpc/06-swap.json"),
+  );
+  put("v1.bin", bytes(signed));
+  const report = invoke(["v1.bin", "--record", archive], 0);
+  assert.equal(report.format, "v1");
+  assert.equal(report.transactionId, signed.signature);
+  assert.equal(report.signaturesVerified, true);
+  assert.equal(report.signatureScope, "transaction-envelope");
+  assert.equal(report.embeddedAuthorizationsChecked, false);
+  const { execution } = report;
+  assert.equal(execution.source, "snapshot");
+  assert.equal(execution.rpcFinalized, false);
+  assert.equal(execution.slot, 535_977_736);
+  assert.equal(execution.feeLamports, 5_000);
+  assert.equal(execution.computeUnitsConsumed, 233_797);
+  assert.equal(execution.accountDeltas[0].deltaLamports, "-1513950");
+  assert.equal(execution.verification, "reported-only");
+  assert.equal(execution.balanceReplayVerified, false);
+  const required = invoke([archive, "--require-replay"], 1);
+  assert.deepEqual(required.execution, execution);
+  assert.deepEqual(invoke([archive, "--require-ml"], 1).issues, [
+    "ed25519-present",
+  ]);
+});
+
 test("CLI exits 1 for a policy failure, missing balance check or failed execution", (t) => {
   const { invoke, put } = directory(t);
   assert.deepEqual(invoke(["legacy.bin", "--require-ml"], 1).issues, [

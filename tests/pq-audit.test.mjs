@@ -63,6 +63,23 @@ test("All 32 archived native transfers have distinct IDs and one workload", () =
   assert.ok(batch.every((a) => a.workload === expected && a.units === 150));
 });
 
+test("the audit still reads decimal v2 archives and requires compute usage for both versions", () => {
+  const record = structuredClone(native);
+  record.slot = String(record.slot);
+  const { meta } = record;
+  meta.fee = String(meta.fee);
+  meta.computeUnitsConsumed = String(meta.computeUnitsConsumed);
+  meta.preBalances = meta.preBalances.map(String);
+  meta.postBalances = meta.postBalances.map(String);
+  const original = structuredClone(record);
+  assert.deepEqual(audit(record), audit(native));
+  assert.deepEqual(record, original);
+  for (const archive of [record, vector("02-transfer")]) {
+    delete archive.meta.computeUnitsConsumed;
+    assert.throws(() => audit(archive));
+  }
+});
+
 test("Vector transfer compares identical layouts across distinct signed transactions", () => {
   const first = vector("02-transfer");
   const a = audit(first);

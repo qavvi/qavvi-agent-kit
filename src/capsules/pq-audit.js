@@ -3,6 +3,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { edgenetFee } from "./edgenet.js";
 import { fields } from "./wire.js";
+import { normalizeArchive } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 import {
   signedBytesFromRecord,
@@ -19,41 +20,21 @@ function check(ok, message = "Invalid post-quantum execution record.") {
   if (!ok) throw Error(message);
 }
 
-// Archived RPC responses preserve u64 fields as decimal strings. Never round
-// a value to fit the execution checker's safe integer representation.
-function exact(n) {
-  if (typeof n === "string" && /^(0|[1-9][0-9]{0,15})$/.test(n)) n = Number(n);
-  check(Number.isSafeInteger(n) && n >= 0 && !Object.is(n, -0));
-  return n;
-}
-
-function normalize(record, tx) {
-  const { meta } = record;
-  check(!Object.hasOwn(record, "error") && meta?.err === null);
-  if (Object.hasOwn(record, "signature"))
-    check(record.signature === tx.transactionId);
-  record.slot = exact(record.slot);
-  meta.computeUnitsConsumed = exact(meta.computeUnitsConsumed);
-  meta.fee = exact(meta.fee);
-  for (const key of ["preBalances", "postBalances"]) {
-    check(
-      Array.isArray(meta[key]) && meta[key].length === tx.accountKeys.length,
-    );
-    meta[key] = meta[key].map(exact);
-  }
+function checkBudget(tx, execution) {
   const { mask, computeUnitLimit, priorityFeeLamports } = tx.config;
   check(
     mask & 4 &&
       computeUnitLimit <= 1_400_000 &&
-      meta.computeUnitsConsumed > 0 &&
-      meta.computeUnitsConsumed <= computeUnitLimit,
+      execution.computeUnitsConsumed > 0 &&
+      execution.computeUnitsConsumed <= computeUnitLimit,
     "Missing or inconsistent signed compute budget.",
   );
   // The challenge Vector deployment uses one Ed25519 payer. Native v2
   // charges per signer. Both encode the priority fee in total lamports.
   const base = tx.version === 1 ? 5000 : tx.signers.length * edgenetFee;
   check(
-    BigInt(meta.fee) === BigInt(base) + BigInt(priorityFeeLamports),
+    BigInt(execution.feeLamports) ===
+      BigInt(base) + BigInt(priorityFeeLamports),
     "Unexpected fee for the signed transaction.",
   );
 }
@@ -150,9 +131,12 @@ export function auditQuantumTransaction(input, options = {}) {
     "Vector policy supplied for a native transaction.",
   );
 
-  normalize(record, tx);
+  // Readiness accepts archived v1 integers directly. Only the audit also
+  // accepts decimal strings for native v2 records.
+  if (!vector) normalizeArchive(record, tx);
   const execution = verifyReadinessExecution(wire, record);
   check(execution.execution === "success");
+  checkBudget(tx, execution);
   const profile = vector ? inspectVectorCompute(record) : null;
   let authorization;
   if (vector) {

@@ -8,7 +8,19 @@ Use a serialized **signed** Solana transaction or a base64 `getTransaction` resu
 
 ## Verify a v1 transaction
 
-Capsules 0.34.0 supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, install `@qavvi/capsules@0.34.0` and run `npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. Use the [compute toolkit](quantum.md) to measure CU and compare builds offline. The Edgenet simulation, lookup by signed bytes, local VM and rehearsal commands do not support v1.
+Capsules 0.34.0 supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, install `@qavvi/capsules@0.34.0` and run `npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. Use the [compute toolkit](quantum.md) to measure CU and compare builds offline.
+
+### Check an archived v1 result
+
+The source version can also read the original decimal strings in saved v1 results. Run this offline from the Agent Kit checkout after installing dependencies. The published 0.34.0 readiness CLI needs `--wire-only` for this archive.
+
+```sh
+node cli/readiness.mjs examples/quantum-readiness/evidence/rpc/06-swap.json
+```
+
+The devnet swap reports a fee of 5,000 lamports and 233,797 compute units at slot 535,977,736. The CLI verifies the envelope signature and checks that the reported lamport changes reconcile with the fee. It leaves `embeddedAuthorizationsChecked` and `rpcFinalized` false. The Vector program result stays `reported-only`, so adding `--require-replay` exits 1.
+
+For v1 snapshots, `verifyReadinessExecution` accepts safe integers or canonical unsigned decimal strings for slot, fee, optional compute units and pre/post lamport balances. Leading zeros, fractions, signs and values above `9007199254740991` fail. Other versions still require numbers in this reader. The Edgenet simulation, live lookup, local VM and rehearsal commands do not support v1. With signed bytes, `--rpc` rejects v1 locally. With `--id`, the CLI sends the ID to Edgenet and can only reject v1 after receiving the transaction.
 
 ## Check a transaction in GitHub Actions
 

@@ -253,6 +253,7 @@ try {
     "src/capsules/readiness.d.ts",
     "src/capsules/readiness-inspect.js",
     "src/capsules/readiness-inspect.d.ts",
+    "src/capsules/readiness-archive.js",
     "src/capsules/readiness-execution.js",
     "src/capsules/readiness-execution.d.ts",
     "src/capsules/readiness-simulate.js",

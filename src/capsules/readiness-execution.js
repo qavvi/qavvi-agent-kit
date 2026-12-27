@@ -7,6 +7,7 @@ import {
   inspectEdgenetSwapMessage,
   inspectEdgenetSwapSettlement,
 } from "./edgenet-swap.js";
+import { normalizeArchive } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 import { fields } from "./wire.js";
 
@@ -355,7 +356,10 @@ function inspect(signed, record, source) {
 }
 
 export function verifyReadinessExecution(wire, record) {
-  return inspect(prepare(wire), structuredClone(record), "snapshot");
+  const signed = prepare(wire);
+  const snapshot = structuredClone(record);
+  if (signed.tx.version === 1) normalizeArchive(snapshot, signed.tx);
+  return inspect(signed, snapshot, "snapshot");
 }
 
 function active(signal) {
@@ -413,13 +417,18 @@ async function finalized(transactionId, signal) {
   return record;
 }
 
-export async function fetchReadinessExecution(wire, options = {}) {
-  const signal = abortSignal(options);
+function prepareEdgenet(wire) {
   const signed = prepare(wire);
   check(
     signed.tx.version !== 1,
     "Use a local record for v1. Edgenet lookup is unavailable.",
   );
+  return signed;
+}
+
+export async function fetchReadinessExecution(wire, options = {}) {
+  const signal = abortSignal(options);
+  const signed = prepareEdgenet(wire);
   const record = await finalized(signed.tx.transactionId, signal);
   return { report: inspect(signed, record, "edgenet"), record };
 }
@@ -436,7 +445,7 @@ export async function lookupEdgenetExecution(transactionId, options = {}) {
     "Expected a canonical Edgenet transaction ID.",
   );
   const record = await finalized(transactionId, signal);
-  const signed = prepare(signedBytesFromRecord(record));
+  const signed = prepareEdgenet(signedBytesFromRecord(record));
   check(
     signed.tx.transactionId === transactionId,
     "Edgenet transaction ID mismatch.",

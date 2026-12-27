@@ -135,6 +135,15 @@ jobs:
           node_modules/.bin/qavvi-quantum measure "$settlement" --max-cu 260000
           node_modules/.bin/qavvi-vector compute "$settlement"
           data="node_modules/@qavvi/capsules/examples/quantum-readiness"
+          node_modules/.bin/qavvi-readiness "$data/evidence/rpc/06-swap.json" > v1-snapshot.json
+          node <<'SNAPSHOT'
+          const assert = require("node:assert/strict");
+          const { execution, embeddedAuthorizationsChecked } = require("./v1-snapshot.json");
+          assert.equal(embeddedAuthorizationsChecked, false);
+          assert.equal(execution.verification, "reported-only");
+          assert.equal(execution.rpcFinalized, false);
+          assert.equal(execution.computeUnitsConsumed, 233797);
+          SNAPSHOT
           node -e 'console.log(JSON.stringify(require("./" + process.argv[1]).raw))' "$data/benchmarks/first-vector-536145689.json" > latest.json
           node_modules/.bin/qavvi-quantum compare --baseline "$data/evidence/rpc/02-transfer.json" latest.json > comparison.json
           node -e 'const diff = require("./comparison.json"); require("node:assert/strict").deepEqual(diff.stageDeltas.map(s => s.medianDelta), [-891, 0, 0])'
