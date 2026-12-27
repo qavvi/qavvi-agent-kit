@@ -23,6 +23,8 @@ Replace `--record FILE` with `--live-devnet` for a fresh read. The verifier chec
 
 The CLI returns a JSON report on success. Exit code 2 means an input, RPC call or reconciliation check failed. Exit code 3 means the transaction result was null. Devnet can prune history.
 
+The source CLI checks the [original JSON](readiness.md#read-a-saved-result-without-losing-precision) of both the signed input and the separate `--record` file, each up to 32 KiB. The published 0.34.0 CLI predates these checks. Duplicate keys, fractional instruction indexes and conflicting transaction IDs fail before the CLI reports a match. For an independent comparison, use your own saved signed binary as the first argument. The example above reads both inputs from the same public archive.
+
 ## Read the amounts
 
 | Report field | Observed value | Meaning |

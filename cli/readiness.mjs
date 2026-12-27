@@ -105,7 +105,7 @@ async function run() {
     valid(v.record === undefined && !v.rpc);
     const bytes = read(p[0], 512 * 1024);
     if (v["wire-only"])
-      wire = signedBytesFromRecord(decodeRecordJson(bytes, true));
+      wire = signedBytesFromRecord(decodeRecordJson(bytes, { wireOnly: true }));
     else ({ wire, record } = parseReadinessRecord(bytes));
   } else {
     wire = read(p[0], 8192);

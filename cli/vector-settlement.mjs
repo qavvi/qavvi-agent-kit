@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { constants, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { signedBytesFromRecord } from "../src/capsules/readiness-execution.js";
-import { inspectReadiness } from "../src/capsules/readiness-inspect.js";
+import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
+import { signedWireFromJson } from "../src/capsules/readiness-execution.js";
 import {
   inspectVectorSwapSettlement,
   verifyVectorSwapSettlement,
@@ -41,18 +41,14 @@ function read(path, limit) {
     closeSync(fd);
   }
 }
-function json(path, limit = 32 * 1024) {
+function pin(path) {
   return JSON.parse(
-    new TextDecoder("utf-8", { fatal: true }).decode(read(path, limit)),
+    new TextDecoder("utf-8", { fatal: true }).decode(read(path, 32 * 1024)),
   );
 }
 function transaction(path) {
   if (!path.toLowerCase().endsWith(".json")) return read(path, 4096);
-  const input = json(path);
-  const wire = signedBytesFromRecord(input);
-  if (Object.hasOwn(input, "signature"))
-    check(input.signature === inspectReadiness(wire).transactionId);
-  return wire;
+  return signedWireFromJson(read(path, 32 * 1024));
 }
 
 async function run() {
@@ -88,15 +84,18 @@ async function run() {
   check(/^(0|[1-9][0-9]{0,2})$/.test(v["output-decimals"]));
   const expected = {
     wire: transaction(positionals[0]),
-    priorState: json(v.state),
-    policy: json(v.policy),
+    priorState: pin(v.state),
+    policy: pin(v.policy),
     outputDecimals: Number(v["output-decimals"]),
     maxFeeLamports: v["max-fee"],
     maxPayerDebitLamports: v["max-payer-debit"],
   };
   const result = v["live-devnet"]
     ? await verifyVectorSwapSettlement(expected)
-    : inspectVectorSwapSettlement(json(v.record), expected);
+    : inspectVectorSwapSettlement(
+        decodeRecordJson(read(v.record, 32 * 1024), { allowMissing: true }),
+        expected,
+      );
   console.log(JSON.stringify(result, null, 2));
 }
 

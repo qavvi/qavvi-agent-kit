@@ -53,6 +53,17 @@ export function parseReadinessRecord(bytes) {
   return { wire: signedBytesFromRecord(record), record };
 }
 
+// CLI modes that keep only the wire must check labels before discarding them.
+export function signedWireFromJson(bytes) {
+  const { wire, record } = parseReadinessRecord(bytes);
+  if (
+    Object.hasOwn(record, "signature") ||
+    Object.hasOwn(record, "transactionId")
+  )
+    checkResult(record, inspectReadiness(wire).transactionId);
+  return wire;
+}
+
 function prepare(input) {
   check(
     input instanceof Uint8Array &&
@@ -313,6 +324,7 @@ function replay({ tx, wire }, record, state, execution) {
 
 function inspect(signed, record, source) {
   const { tx, encoded } = signed;
+  checkResult(record, tx.transactionId);
   check(
     record?.version === tx.version &&
       count(record.slot) &&
@@ -320,10 +332,8 @@ function inspect(signed, record, source) {
       Array.isArray(record.transaction) &&
       record.transaction.length === 2 &&
       record.transaction[1] === "base64" &&
-      record.transaction[0] === encoded &&
-      (!Object.hasOwn(record, "transactionId") ||
-        record.transactionId === tx.transactionId),
-    "Slot, version, transaction ID or signed bytes mismatch.",
+      record.transaction[0] === encoded,
+    "Slot, version or signed bytes mismatch.",
   );
   const { meta } = record;
   check(
@@ -368,12 +378,6 @@ function inspect(signed, record, source) {
 export function verifyReadinessExecution(wire, record) {
   const signed = prepare(wire);
   const snapshot = structuredClone(record);
-  checkResult(snapshot);
-  check(
-    !Object.hasOwn(snapshot, "signature") ||
-      snapshot.signature === signed.tx.transactionId,
-    "Transaction signature label mismatch.",
-  );
   if (signed.tx.version === 1) normalizeArchive(snapshot, signed.tx);
   return inspect(signed, snapshot, "snapshot");
 }

@@ -5,7 +5,11 @@ const integerFields = new Set([
   "computeUnitsConsumed",
   "accountIndex",
   "decimals",
+  "index",
+  "programIdIndex",
+  "stackHeight",
 ]);
+const integerArrays = new Set(["preBalances", "postBalances", "accounts"]);
 
 // Every unquoted colon in valid JSON introduces one member. Limit depth
 // before running a reviver, then compare this count with the surviving keys.
@@ -27,7 +31,7 @@ function countMembers(text) {
   return members;
 }
 
-export function checkResult(record) {
+export function checkResult(record, transactionId) {
   if (
     !record ||
     typeof record !== "object" ||
@@ -35,6 +39,11 @@ export function checkResult(record) {
     ["jsonrpc", "result", "error"].some((key) => Object.hasOwn(record, key))
   )
     throw Error("Expected one transaction result without an RPC envelope.");
+  if (transactionId !== undefined) {
+    for (const key of ["signature", "transactionId"])
+      if (Object.hasOwn(record, key) && record[key] !== transactionId)
+        throw Error("Transaction ID label mismatch.");
+  }
 }
 
 // Use the view's actual size even for a Buffer slice or an overridden length.
@@ -48,7 +57,10 @@ const viewType = Object.getOwnPropertyDescriptor(
   Symbol.toStringTag,
 ).get;
 
-export function decodeRecordJson(bytes, wireOnly = false) {
+export function decodeRecordJson(
+  bytes,
+  { wireOnly = false, allowMissing = false } = {},
+) {
   try {
     if (viewType.call(bytes) !== "Uint8Array") throw Error();
     const size = byteLength.call(bytes);
@@ -73,16 +85,14 @@ export function decodeRecordJson(bytes, wireOnly = false) {
           if (Array.isArray(this)) inexactArrays.add(this);
         }
       }
-      if (
-        (key === "preBalances" || key === "postBalances") &&
-        inexactArrays.has(value)
-      )
-        throw Error();
+      if (integerArrays.has(key) && inexactArrays.has(value)) throw Error();
       return value;
     });
     // Duplicate keys collapse during JSON.parse, including escaped aliases.
     if (members !== 0) throw Error();
     if (wireOnly) return { transaction: record?.transaction };
+    // A saved null result has a distinct "history unavailable" exit status.
+    if (allowMissing && record === null) return null;
     checkResult(record);
     return record;
   } catch {

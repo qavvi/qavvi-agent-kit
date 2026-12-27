@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { signedBytesFromRecord } from "../src/capsules/readiness-execution.js";
+import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
+import { signedWireFromJson } from "../src/capsules/readiness-execution.js";
 import {
   inspectVectorAuthorization,
   inspectVectorCompute,
@@ -58,7 +59,7 @@ const json = (path, max = 32 * 1024) =>
   JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(read(path, max)));
 const wire = (path) =>
   path.toLowerCase().endsWith(".json")
-    ? signedBytesFromRecord(json(path, 512 * 1024))
+    ? signedWireFromJson(read(path, 512 * 1024))
     : read(path, 4096);
 function run() {
   const str = { type: "string" };
@@ -90,7 +91,9 @@ function run() {
       inputs.length === 1 && Object.keys(v).every((k) => k === "max-cu"),
     );
     const cap = v["max-cu"];
-    const report = inspectVectorCompute(json(inputs[0], 512 * 1024));
+    const report = inspectVectorCompute(
+      decodeRecordJson(read(inputs[0], 512 * 1024)),
+    );
     if (cap !== undefined) {
       requireValid(/^[1-9]\d{0,6}$/.test(cap) && Number(cap) <= 1_400_000);
       if (report.units > Number(cap)) {

@@ -1,3 +1,5 @@
+import { checkResult } from "./readiness-archive.js";
+
 // Solana reports inclusive CU at each call depth. Only top-level calls
 // correspond to signed instructions. Children are already in their parent.
 const invocation =
@@ -71,10 +73,9 @@ function costs(logs, instructions, limit, units) {
 }
 
 export function computeReport(record, { tx, report, first, index }) {
+  checkResult(record, tx.transactionId);
   const { meta, version } = record;
-  check(version === 1 && !Object.hasOwn(record, "error") && meta?.err === null);
-  if (Object.hasOwn(record, "signature"))
-    check(record.signature === tx.transactionId);
+  check(version === 1 && meta?.err === null);
   if (Object.hasOwn(meta, "status"))
     check(meta.status?.Ok === null && Object.keys(meta.status).length === 1);
   const slot = positive(record.slot);

@@ -26,7 +26,13 @@ For v1 snapshots, `verifyReadinessExecution` accepts safe integers or canonical 
 
 This source revision adds `parseReadinessRecord` and uses it for JSON files and `--record`. The published 0.34.0 package predates this reader. Pass the original UTF-8 bytes to the reader. Calling `JSON.parse` first can discard a repeated key or round a fraction to an integer. An object passed directly to `verifyReadinessExecution` cannot reveal those changes.
 
-Save the base64 `getTransaction` result without the JSON-RPC envelope. Files may contain up to 512 KiB and 32 levels of objects and arrays. Each object must have unique keys after decoding escapes. Numeric values for `slot`, `version`, `fee`, `computeUnitsConsumed`, `accountIndex`, `decimals` and entries in `preBalances` and `postBalances` must be unsigned safe integers written without fractions or exponents. These names are reserved at every depth. SPL display amounts can be fractional.
+Save the base64 `getTransaction` result without the JSON-RPC envelope. Files may contain up to 512 KiB and 32 levels of objects and arrays. Each object must have unique keys after decoding escapes.
+
+The reader checks the original spelling of numbers in these fields at every depth. Use unsigned safe integers without fractions or exponents.
+
+* Transaction fields include `slot`, `version`, `fee` and `computeUnitsConsumed`.
+* Balance fields include `accountIndex`, `decimals` and entries in `preBalances` and `postBalances`. SPL display amounts can be fractional.
+* Inner instruction fields include `index`, `programIdIndex`, `stackHeight` and numeric entries in `accounts`. A fractional account index can otherwise round to a valid account number during parsing.
 
 The reader returns `{ wire, record }`. Decoding alone verifies no signatures. Compare the record with your own signed bytes using `verifyReadinessExecution`. It checks both `signature` and `transactionId` when present. With `--wire-only`, the CLI still checks file bounds and unique keys, then discards execution fields and checks only the signed transaction. These offline checks cannot establish inclusion or finality.
 

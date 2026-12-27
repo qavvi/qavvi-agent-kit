@@ -68,6 +68,51 @@ test("the settlement command runs offline with independent signed JSON and binar
   assert.equal(run([bytes, ...offline.slice(1)]).status, 2);
 });
 
+test("check the signed input and independent swap result before losing any JSON fields", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qavvi-vector-record-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "private.json");
+  for (const source of [wire, record]) {
+    const text = JSON.stringify(JSON.parse(readFileSync(source)));
+    for (const edited of [
+      text.replace('"transaction":', '"transact\\u0069on":null,"transaction":'),
+      text.replace("{", '{"transactionId":"private",'),
+      text.replace("{", '{"result":null,'),
+    ]) {
+      assert.notEqual(edited, text);
+      writeFileSync(file, edited);
+      const result = run(offline.map((arg) => (arg === source ? file : arg)));
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, "");
+      assert.doesNotMatch(result.stderr, /private/);
+    }
+  }
+  writeFileSync(file, "null");
+  assert.equal(run([...args, "--record", file]).status, 3);
+});
+
+test("rounded inner instruction fields cannot stand in for exact indexes or depth", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qavvi-vector-cpi-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "cpi.json");
+  const original = JSON.parse(readFileSync(record));
+  const text = JSON.stringify(original);
+  for (const field of [
+    /"index":1\b/,
+    /"programIdIndex":\d+/,
+    /"stackHeight":\d+/,
+    /"accounts":\[\d+/,
+  ]) {
+    const edited = text.replace(field, "$&.00000000000000001");
+    assert.notEqual(edited, text);
+    assert.deepEqual(JSON.parse(edited), original);
+    writeFileSync(file, edited);
+    const result = run([...args, "--record", file]);
+    assert.equal(result.status, 2, String(field));
+    assert.equal(result.stdout, "");
+  }
+});
+
 test("the CLI rejects ambiguous, incomplete, unsafe and unsupported options without leaking paths or calling the network", () => {
   const privatePath = "/not-a-real-file/should-stay-private";
   for (const parameters of [

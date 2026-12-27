@@ -157,8 +157,16 @@ test("check both signature layers, exact policy, prior state, decimals and spend
 });
 
 test("only the exact signed v1 transaction and a successful observation within its validity window match", () => {
+  const signature = signed.signature;
+  assert.deepEqual(
+    inspect({ ...archive, signature, transactionId: signature }, expected),
+    inspect(archive, expected),
+  );
   for (const patch of [
     { error: { code: 100 } },
+    { result: null },
+    { jsonrpc: "2.0" },
+    { signature, transactionId: policy.wallet },
     { version: 0 },
     { version: "1" },
     { meta: null },
@@ -389,6 +397,8 @@ test("wrong network, missing history, mismatched or oversized live records fail 
   for (const [responses, message] of [
     [["unknown"], /network/],
     [[genesis, null], { code: "QAVVI_NOT_FINALIZED" }],
+    [[genesis, { ...archive, transactionId: policy.wallet }], /mismatch/],
+    [[genesis, { ...archive, jsonrpc: "2.0" }], /envelope/],
     [[genesis, { ...archive, slot: 535977892 }], /expiry/],
     [[genesis, { ...archive, padding: " ".repeat(33000) }], /RPC/],
   ]) {

@@ -46,6 +46,8 @@ The workload fingerprint groups similar transaction versions, signer schemes, pr
 
 ## Check your own transaction
 
+In this source revision, `measure`, `verify`, both sides of `compare` and the JSON input to `simulate` use the [saved record checks](readiness.md#read-a-saved-result-without-losing-precision). The CLI rejects repeated fields, inexact execution numbers and transaction labels that disagree with the signed bytes. It checks the file before making a simulation request. The published 0.34.0 CLI predates these checks.
+
 Pass the `result` object from a successful base64 `getTransaction` response, with metadata, explicit signed compute limit and complete Vector runtime logs. Use one file per record. The CLI accepts up to 128 records per group, 512 KiB per record and 32 MiB in total. Pass your original signed binary to `verify --wire signed.bin` to require an exact byte match. Keep keys and recovery phrases out of these files.
 
 * **Measure** checks signed transaction bytes, fee, budget and execution metadata. Vector also reconciles runtime logs against each signed instruction. `passes` refers to the CU policy. Read `authorizationVerified` separately.
@@ -64,6 +66,8 @@ The planner adds headroom to the **maximum** observed CU, rounding up. Its defau
 This command accepts a signed v2 binary or a base64 RPC record with a `.json` extension. The SDK checks signatures locally and removes transaction signatures from an in-memory copy. The public Edgenet RPC still receives account addresses, instruction data and signatures embedded in instructions. Only use public test inputs. Each attempt checks the genesis hash before [simulation](https://solana.com/docs/rpc/http/simulatetransaction), replaces the blockhash and skips RPC signature verification. A failed or unmetered attempt suppresses the recommendation. A simulation uses current network state and may differ from an archived record.
 
 ## Use the SDK
+
+When reading a file with the source SDK, pass the original bytes to `parseReadinessRecord` from `@qavvi/capsules/readiness`. Pass the returned `record` to the measurement functions. Supply your own signed bytes as `expectedWire` to check that the record matches the transaction you intended to measure.
 
 ```js
 import {

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { signedBytesFromRecord } from "../src/capsules/readiness-execution.js";
+import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
+import { signedWireFromJson } from "../src/capsules/readiness-execution.js";
 import {
   compareQuantumTransactions,
   measureQuantumTransactions,
@@ -53,15 +54,15 @@ function read(path, max) {
   }
 }
 
-function json(path, limit = 512 * 1024) {
+function pin(path) {
   return JSON.parse(
-    new TextDecoder("utf-8", { fatal: true }).decode(read(path, limit)),
+    new TextDecoder("utf-8", { fatal: true }).decode(read(path, 65536)),
   );
 }
 
 function records(paths) {
   check(paths.length >= 1 && paths.length <= 128);
-  return paths.map((path) => json(path));
+  return paths.map((path) => decodeRecordJson(read(path, 512 * 1024)));
 }
 
 function integer(value) {
@@ -131,10 +132,10 @@ async function run(mode, ...args) {
   const [path] = paths;
   if (mode === "verify") {
     const pins = {};
-    if (seen.has("state")) pins.priorState = json(values.state, 65536);
-    if (seen.has("policy")) pins.swapPolicy = json(values.policy, 65536);
+    if (seen.has("state")) pins.priorState = pin(values.state);
+    if (seen.has("policy")) pins.swapPolicy = pin(values.policy);
     if (seen.has("wire")) pins.expectedWire = read(values.wire, 8192);
-    return measureQuantumTransactions([json(path)], {
+    return measureQuantumTransactions(records(paths), {
       ...settings,
       requireAuthorization: true,
       checks: [pins],
@@ -142,7 +143,7 @@ async function run(mode, ...args) {
   }
   check(mode === "simulate" && values.edgenet === true);
   const wire = /\.json$/i.test(path)
-    ? signedBytesFromRecord(json(path))
+    ? signedWireFromJson(read(path, 512 * 1024))
     : read(path, 8192);
   return simulateQuantumBudget(wire, settings);
 }

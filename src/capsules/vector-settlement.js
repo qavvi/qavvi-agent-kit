@@ -2,6 +2,7 @@
 // instructions. The RPC supplies all claims about execution and commitment.
 import bs58 from "bs58";
 import { devnetRpc, genesis } from "./devnet-rpc.js";
+import { checkResult } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 import { createSwapMessage } from "./swap.js";
 import { TOKEN_PROGRAM_ID as token } from "./token.js";
@@ -149,16 +150,14 @@ function inspectRecord(record, path) {
       code: "QAVVI_NOT_FINALIZED",
     });
   const { report, encoded, fee } = path;
+  checkResult(record, report.transactionId);
   const slot = unsigned(record?.slot);
   check(
     slot > 0n &&
       slot <= BigInt(Number.MAX_SAFE_INTEGER) &&
       slot <= BigInt(report.validUntilSlot) &&
       record.version === 1 &&
-      !Object.hasOwn(record, "error") &&
-      same(record.transaction, [encoded, "base64"]) &&
-      (!Object.hasOwn(record, "signature") ||
-        record.signature === report.transactionId),
+      same(record.transaction, [encoded, "base64"]),
     "Swap record differs from the signed transaction or exceeded its expiry.",
   );
   const { meta } = record;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { inspectVectorCompute as inspect } from "qavvi-agent-kit/solana/vector";
@@ -112,6 +114,11 @@ test("both verification instructions count in each payment across the XMSS rotat
 });
 
 test("requires a successful, unexpired v1 Vector transaction with an intact payer signature", () => {
+  const signature = inspect(initial).transactionId;
+  assert.deepEqual(
+    inspect({ ...initial, signature, transactionId: signature }),
+    inspect(initial),
+  );
   const wire = Buffer.from(initial.transaction[0], "base64");
   wire[wire.length - 1] ^= 1;
   for (const record of [
@@ -121,6 +128,9 @@ test("requires a successful, unexpired v1 Vector transaction with an intact paye
     { ...initial, transaction: [wire.toString("base64"), "base64"] },
     { ...initial, version: 0 },
     { ...initial, signature: benchmark.signature },
+    { ...initial, signature, transactionId: benchmark.signature },
+    { ...initial, result: null },
+    { ...initial, jsonrpc: "2.0" },
     { ...initial, error: { code: -1 } },
     { ...initial, slot: 535_977_681 },
     { ...initial, slot: 1.5 },
@@ -206,23 +216,45 @@ test("program output cannot impersonate runtime charges or inflate parent cost",
   assert.throws(() => inspect(airlock));
 });
 
+function runVector(...args) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "data:text/javascript,globalThis.fetch=()=>process.exit(99)",
+      path("../cli/vector.mjs"),
+      ...args,
+    ],
+    { encoding: "utf8", timeout: 15_000 },
+  );
+  assert.ifError(result.error);
+  return result;
+}
+
+test("Vector CLI checks the original transaction JSON before using the wire or compute logs", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qavvi-vector-input-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "test.json");
+  const text = JSON.stringify(initial);
+  for (const edited of [
+    text.replace('"transaction":', '"transact\\u0069on":null,"transaction":'),
+    text.replace("{", '{"transactionId":"private",'),
+    text.replace('"version":1', '"version":1.00000000000000001'),
+  ]) {
+    assert.notEqual(edited, text);
+    writeFileSync(file, edited);
+    for (const mode of ["inspect", "compute"]) {
+      const result = runVector(mode, file);
+      assert.equal(result.status, 2, mode);
+      assert.equal(result.stdout, "");
+      assert.ok(!result.stderr.includes(file));
+      assert.doesNotMatch(result.stderr, /private/);
+    }
+  }
+});
+
 test("compute CLI works offline and refuses incomplete input or extra arguments", () => {
-  const cli = path("../cli/vector.mjs");
-  const run = (...args) => {
-    const result = spawnSync(
-      process.execPath,
-      [
-        "--import",
-        "data:text/javascript,globalThis.fetch=()=>process.exit(99)",
-        cli,
-        "compute",
-        ...args,
-      ],
-      { encoding: "utf8", timeout: 15_000 },
-    );
-    assert.ifError(result.error);
-    return result;
-  };
+  const run = (...args) => runVector("compute", ...args);
   const file = path(archive("06-swap"));
   const result = run(file);
   assert.equal(result.status, 0, result.stderr);

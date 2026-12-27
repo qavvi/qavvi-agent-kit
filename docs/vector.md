@@ -109,6 +109,8 @@ Pass a binary transaction or a `.json` base64 Solana transaction record to the C
 
 ## Supply your own trusted inputs
 
+The source CLI applies the [saved record checks](readiness.md#read-a-saved-result-without-losing-precision) to each transaction JSON file, including `compute` and each input to `history`. If present, `signature` and `transactionId` must each match the signed transaction. These checks postdate 0.34.0. Account checkpoints, key lists, prior state and policy use separate formats.
+
 Use an independent record of the wallet’s public keys and state. Never let an untrusted transaction supply its own expected keys, account addresses or spending limits. Keep private keys and seed phrases out of these files.
 
 1. **Keys**. Supply a JSON array in signing order. Each entry has a base58 `vector` account, a `scheme` and a standard padded `publicKeyBase64`. The wire public keys are 897 bytes for Falcon-512, 41 bytes for XMSS and 1,312 bytes for ML-DSA-44.

@@ -578,6 +578,10 @@ test("live lookup only sends the locally verified ID after pinning and matches t
   });
   response = swap.record;
   await assert.rejects(fetchReadinessExecution(valid), /mismatch/);
+  response = { ...payment.record, signature: swap.transactionId };
+  await assert.rejects(fetchReadinessExecution(valid), /mismatch/);
+  response = { ...payment.record, result: null };
+  await assert.rejects(fetchReadinessExecution(valid), /envelope/);
 });
 
 test("unsigned wires, endpoint overrides and cancellation fail closed", async () => {

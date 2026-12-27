@@ -16,6 +16,13 @@ const swap = file("../examples/quantum-readiness/evidence/rpc/06-swap.json");
 const state = file("./fixtures/vector/06-swap-prior.json");
 const policy = file("./fixtures/vector/06-swap-policy.json");
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
+const benchmark = JSON.stringify(
+  json(
+    file(
+      "../examples/quantum-readiness/benchmarks/first-vector-536145689.json",
+    ),
+  ).raw,
+);
 function temporary(t) {
   const dir = mkdtempSync(join(tmpdir(), "qavvi-quantum-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -82,21 +89,42 @@ test("CLI checks native records and pins Vector state, swap policy and wire", (t
 });
 
 test("CLI measure and compare use independent records and enforce regression gates", (t) => {
-  const best = temporary(t)(
-    "best.json",
-    JSON.stringify(
-      json(
-        file(
-          "../examples/quantum-readiness/benchmarks/first-vector-536145689.json",
-        ),
-      ).raw,
-    ),
-  );
+  const best = temporary(t)("best.json", benchmark);
   assert.equal(run(["measure", first, best]).budget.count, 2);
   assert.equal(run(["compare", "--baseline", first, best]).current.p95, 167059);
   run(["compare", "--baseline", best, first], 1);
   run(["compare", "--baseline", best, first, "--max-regression-bps", "100"]);
   run(["compare", "--baseline", best, "--baseline", best, first], 2);
+});
+
+test("CLI checks original records on both sides of a comparison", (t) => {
+  const save = temporary(t);
+  const earlier = JSON.stringify(json(first));
+  const ambiguous = (text) =>
+    text.replace('"err":null', '"err":"private","err":null');
+  const badBefore = save("bad-before.json", ambiguous(earlier));
+  const badAfter = save("bad-after.json", ambiguous(benchmark));
+  run(["compare", "--baseline", badBefore, save("best.json", benchmark)], 2);
+  run(["compare", "--baseline", first, badAfter], 2);
+});
+
+test("CLI rejects ambiguous JSON before measuring, verifying or sending to Edgenet", (t) => {
+  const save = temporary(t);
+  const text = JSON.stringify(json(native));
+  for (const edited of [
+    text.replace(
+      '"transaction":',
+      '"transact\\u0069on":"private","transaction":',
+    ),
+    text.replace('"fee":5000', '"fee":5000.00000000000000001'),
+    text.replace("{", '{"transactionId":"private",'),
+  ]) {
+    assert.notEqual(edited, text);
+    const path = save("edited.json", edited);
+    run(["measure", path], 2);
+    run(["verify", path], 2);
+    run(["simulate", "--edgenet", path], 2);
+  }
 });
 
 test("CLI rejects invalid input without echoing contents or accessing the network", (t) => {
