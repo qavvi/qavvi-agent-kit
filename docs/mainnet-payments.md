@@ -8,6 +8,8 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 
 [Replay a mainnet transfer and its public hardware audit](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md) from the Agent Kit source. The audit was created after settlement. It has no payment authority and cannot replace a private pre-signing review or an order record.
 
+This source revision checks the [original transaction response](readiness.md) from the primary RPC and the optional [second provider](settlement-witness.md) before comparing payment details. Duplicate fields and fractional fees or balances that would round to whole lamports stop verification. These checks still rely on the providers for finality. The published 0.34.0 package predates these checks.
+
 ## Check the integration
 
 Use Node.js 24.22.1 or later on macOS or Linux. Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile. For direct downloads, [verify the SDK archive](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/solana-capsules.md#verify-an-sdk-archive) first.

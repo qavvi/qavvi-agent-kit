@@ -11,6 +11,7 @@ import {
 } from "../src/capsules/migration.js";
 import { deriveMlDsa44Address } from "../src/capsules/typed-signers.js";
 import { reviewTransfer } from "../src/capsules/transfer.js";
+import sample from "../examples/solana/edgenet-ml-dsa-transfer.json" with { type: "json" };
 
 const edge = "wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk";
 const main = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -223,6 +224,51 @@ test("untrusted RPC responses and insufficient balances fail closed", async () =
       fetch: async () => Response.json({ result: edge, id: "bad" }),
     }),
   );
+});
+
+test("migration rejects ambiguous getTransaction JSON before checking finality", async () => {
+  // Replay the archived funding transfer. Its recipient signs the next
+  // transfer, which carries the public key after the v2 message, tag and bump.
+  const { migration, migrationId: signature } = sample;
+  const message = Buffer.from(migration.transaction[0], "base64").subarray(65);
+  const wire = Buffer.from(sample.record.transaction[0], "base64");
+  const plan = {
+    network: "edgenet",
+    genesisHash: edge,
+    source: sample.source,
+    destination: sample.sender,
+    publicKey: wire.subarray(166, 166 + 1312),
+    message,
+    recentBlockhash: bs58.encode(message.subarray(100, 132)),
+    lamports: "2000000",
+    feeLamports: "5000",
+    maxFeeLamports: "5000",
+    slot: migration.slot,
+  };
+  const verify = (fields) =>
+    verifySolMigrationSettlement({
+      plan,
+      signature,
+      fetch: async (_, init) => {
+        const { method, id } = JSON.parse(init.body);
+        if (method === "getGenesisHash")
+          return Response.json({ jsonrpc: "2.0", id, result: edge });
+        assert.equal(method, "getTransaction");
+        return new Response(`{"jsonrpc":"2.0","id":"${id}",${fields}}`);
+      },
+    });
+  const good = `"result":${JSON.stringify(migration)}`;
+  assert.equal((await verify(good)).finalized, true);
+  for (const fields of [
+    `"result":null,${good}`,
+    good.replace('"fee":5000', '"fee":5000.0000000000001'),
+  ]) {
+    assert.notEqual(fields, good);
+    assert.deepEqual(JSON.parse(`{${fields}}`).result, migration);
+    await assert.rejects(verify(fields), {
+      message: "Could not verify the Solana migration response.",
+    });
+  }
 });
 
 test("finality matches payer signature, exact transaction, fees and both balance changes", async () => {

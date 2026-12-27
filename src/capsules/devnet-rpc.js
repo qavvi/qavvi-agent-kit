@@ -1,3 +1,5 @@
+import { decodeRpcJson } from "./readiness-archive.js";
+
 const endpoint = "https://api.devnet.solana.com";
 export const genesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 export const mainnetGenesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -118,11 +120,7 @@ async function request(endpoint, fetcher, method, params, limit = 32 * 1024) {
   }
   let data;
   try {
-    data = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        bytes.subarray(0, length),
-      ),
-    );
+    data = decodeRpcJson(method, bytes.subarray(0, length));
   } catch {
     throw Error(rpcError);
   }

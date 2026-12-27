@@ -9,7 +9,7 @@ import saved from "../examples/solana/public-payment/transaction.json" with { ty
 const source = "https://solana-rpc.publicnode.com";
 const { slot, signature, transactionIndex, blockhash } = audit;
 
-function setup(t) {
+function setup(t, edit = (s) => s) {
   const tx = structuredClone(saved);
   const signatures = Array.from({ length: transactionIndex }, (_, i) =>
     bs58.encode(new Uint8Array(64).fill(i + 1)),
@@ -31,6 +31,13 @@ function setup(t) {
     calls.push([method, params]);
     const result = replies[method];
     if (result instanceof Response) return result;
+    if (method === "getTransaction")
+      return new Response(
+        edit(JSON.stringify({ jsonrpc: "2.0", id, result })),
+        {
+          headers: { "content-type": "application/json" },
+        },
+      );
     return Response.json({ jsonrpc: "2.0", id, result });
   });
   return { calls, replies, tx, block };
@@ -58,6 +65,15 @@ test("only the fixed public signature and slot go to PublicNode", async (t) => {
       [slot, { ...options, transactionDetails: "signatures", rewards: false }],
     ],
   ]);
+});
+
+test("rejects a conflicting transaction result before requesting the block", async (t) => {
+  const { calls } = setup(t, (s) => s.replace('"result":', '"result":null,$&'));
+  await assert.rejects(corroborate());
+  assert.deepEqual(
+    calls.map(([method]) => method),
+    ["getGenesisHash", "getTransaction"],
+  );
 });
 
 test("disagrees on absolute balances even if the deltas and fee agree", async (t) => {

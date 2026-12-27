@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 import bs58 from "bs58";
 import { mainnetGenesis } from "../../../src/capsules/devnet-rpc.js";
+import { decodeRpcJson } from "../../../src/capsules/readiness-archive.js";
 import { checkPublicTransfer } from "../../../src/capsules/public-transfer.js";
 import audit from "./audit.json" with { type: "json" };
 import saved from "./transaction.json" with { type: "json" };
@@ -51,9 +52,7 @@ async function rpc(method, params, limit = 32768) {
     size += chunk.length;
   }
   signal.throwIfAborted();
-  const data = JSON.parse(
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)),
-  );
+  const data = decodeRpcJson(method, bytes.subarray(0, size));
   check(
     data?.jsonrpc === "2.0" &&
       data.id === id &&

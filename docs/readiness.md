@@ -30,13 +30,15 @@ Save the base64 `getTransaction` result without the JSON-RPC envelope. Files may
 
 The reader checks the original spelling of numbers in these fields at every depth. Use unsigned safe integers without fractions or exponents.
 
-* Transaction fields include `slot`, `version`, `fee` and `computeUnitsConsumed`.
+* Transaction fields include `slot`, `transactionIndex`, `version`, `fee` and `computeUnitsConsumed`.
 * Balance fields include `accountIndex`, `decimals` and entries in `preBalances` and `postBalances`. SPL display amounts can be fractional.
 * Inner instruction fields include `index`, `programIdIndex`, `stackHeight` and numeric entries in `accounts`. A fractional account index can otherwise round to a valid account number during parsing.
 
 The reader returns `{ wire, record }`. Decoding alone verifies no signatures. Compare the record with your own signed bytes using `verifyReadinessExecution`. It checks both `signature` and `transactionId` when present. With `--wire-only`, the CLI still checks file bounds and unique keys, then discards execution fields and checks only the signed transaction. These offline checks cannot establish inclusion or finality.
 
 Use Node 22.13 or later. In a browser, checking numeric fields requires a JSON parser that provides the original number token through the reviver's `context.source`. The reader rejects numeric execution fields if the runtime omits this information.
+
+In this source revision, the SDK's built-in `getTransaction` readers apply the same key and number checks to the full JSON-RPC response. The 32 KiB limit and 32 nesting levels include the envelope. A repeated `id` or `result` fails even when the last value matches the request. A single `result: null` still means the provider returned no record. Custom readers that return parsed objects must check the original response bytes themselves.
 
 ## Check a transaction in GitHub Actions
 

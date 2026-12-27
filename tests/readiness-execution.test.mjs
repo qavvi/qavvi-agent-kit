@@ -165,13 +165,18 @@ test("execution numbers must be exact in the file, including swap token fields",
   assert.equal(offline(parse(text).record).verification, "edgenet-swap");
   for (const field of [
     "slot",
+    "transactionIndex",
     "version",
     "computeUnitsConsumed",
     "accountIndex",
     "decimals",
   ]) {
     const match = new RegExp('"' + field + '":[0-9]+');
-    const edited = text.replace(match, "$&.00000000000000001");
+    const edited = text.replace(match, (token) =>
+      token.endsWith(":0")
+        ? token.slice(0, -1) + "1e-500"
+        : token + ".00000000000000001",
+    );
     assert.notEqual(edited, text);
     assert.deepEqual(JSON.parse(edited), swapRecord);
     assert.throws(() => parse(edited));

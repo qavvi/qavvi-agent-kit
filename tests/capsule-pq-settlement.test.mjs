@@ -480,12 +480,17 @@ test("rejects incomplete, substituted and extra inner calls, even with matching 
 
 test("validates trader, vault, mint, SOL reserve, token units and all lamport deltas", async () => {
   const { record, options, meta } = fixture();
+  // Unsafe numeric tokens stop at the RPC boundary before swap validation.
+  record.meta = structuredClone(meta);
+  record.meta.postBalances[11] = 2 ** 53;
+  await assert.rejects(verify(options), {
+    message: "Could not verify the Solana RPC record.",
+  });
   for (const mutate of [
     (m) => m.preBalances[0]++,
     (m) => m.postBalances[6]++,
     (m) => m.postBalances[14]++,
     (m) => (m.preBalances[3] = 1000000),
-    (m) => (m.postBalances[11] = 2 ** 53),
     (m) => m.postTokenBalances.pop(),
     (m) =>
       (m.preTokenBalances[1].accountIndex = m.preTokenBalances[0].accountIndex),

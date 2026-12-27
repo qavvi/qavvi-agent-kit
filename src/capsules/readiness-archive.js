@@ -1,6 +1,7 @@
 const integerFields = new Set([
   "version",
   "slot",
+  "transactionIndex",
   "fee",
   "computeUnitsConsumed",
   "accountIndex",
@@ -88,6 +89,18 @@ function decodeUniqueJson(bytes, limit, fields, arrays) {
   // Duplicate keys collapse during JSON.parse, including escaped aliases.
   if (members !== 0) throw Error();
   return record;
+}
+
+// Check the entire response before an ordinary parse can discard a repeated
+// id or result. Each transport still checks its own request ID and errors.
+export function decodeRpcJson(method, bytes) {
+  try {
+    if (method === "getTransaction")
+      return decodeUniqueJson(bytes, 32 * 1024, integerFields, integerArrays);
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    throw Error("Invalid Solana RPC response JSON.");
+  }
 }
 
 // Keys and prior state can be arrays. A checkpoint can be an RPC response.

@@ -4,6 +4,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { mainnetGenesis } from "./devnet-rpc.js";
+import { decodeRpcJson } from "./readiness-archive.js";
 import { deriveMlDsa44Address } from "./typed-signers.js";
 import { createTransferMessage, reviewTransfer } from "./transfer.js";
 import { address, amount, fields } from "./wire.js";
@@ -182,11 +183,7 @@ function reader(network, fetcher = globalThis.fetch) {
         bytes.set(chunk, size);
         size += chunk.length;
       }
-      const body = JSON.parse(
-        new TextDecoder("utf8", { fatal: true }).decode(
-          bytes.subarray(0, size),
-        ),
-      );
+      const body = decodeRpcJson(method, bytes.subarray(0, size));
       check(
         body?.jsonrpc === "2.0" &&
           body.id === id &&

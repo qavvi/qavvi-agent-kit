@@ -2,6 +2,7 @@
 // never an RPC URL, a method, arbitrary options or a payment review.
 import { isDeepStrictEqual } from "node:util";
 import bs58 from "bs58";
+import { decodeRpcJson } from "./readiness-archive.js";
 
 const options = Object.freeze({
   commitment: "finalized", encoding: "base64", maxSupportedTransactionVersion: 0,
@@ -18,7 +19,7 @@ function parameters(method, params) {
   return [signature, options];
 }
 
-async function decode(response, id, signal) {
+async function decode(response, method, id, signal) {
   const limit = 32 * 1024;
   if (response.status !== 200 || response.redirected || !response.body ||
       !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type")) ||
@@ -35,7 +36,7 @@ async function decode(response, id, signal) {
     chunks.push(chunk);
   }
   signal.throwIfAborted();
-  const reply = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  const reply = decodeRpcJson(method, Buffer.concat(chunks));
   if (reply?.jsonrpc !== "2.0" || reply.id !== id || !Object.hasOwn(reply, "result") ||
       Object.hasOwn(reply, "error")) throw Error();
   return reply.result;
@@ -66,7 +67,7 @@ export function createSettlementReader({ endpoint, fetcher }) {
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id, method, params: safe }),
       });
-      return await decode(response, id, stop);
+      return await decode(response, method, id, stop);
     } catch {
       throw Error("Secondary payment evidence unavailable.");
     }
