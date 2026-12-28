@@ -6,12 +6,26 @@ import { fixture, selectFixture } from "../order-contention/fixtures.mjs";
 
 const genesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 const fullRead = ["primary", "getGenesisHash", "getTransaction"];
+const labels = ["signature", "transactionId"];
 
-export async function witnessChecks({ asset, admin, pools, open, simulate, expectState }) {
+// The coordinator calls this on each side of the real database restart.
+// Do not reuse pools or readers across that boundary.
+export async function witnessChecks(
+  { asset, admin, pools, open, simulate, expectState, otherSignature },
+  reservation,
+) {
   const sol = asset === "SOL";
   const calls = [];
   let mode = "setup";
   let credited = false;
+  function observation(reader) {
+    const result = structuredClone(record);
+    if (mode === "unlabeled") return result;
+    for (const field of labels) {
+      result[field] = mode === reader + "_" + field ? otherSignature : input.signature;
+    }
+    return result;
+  }
   const settlementWitness = createMerchantReader({
     endpoint: "https://witness.example/mainnet",
     async fetcher(url, init) {
@@ -42,7 +56,7 @@ export async function witnessChecks({ asset, admin, pools, open, simulate, expec
         if (mode === "wrong_network") result = "other";
       } else {
         if (mode === "unavailable") throw Error("Offline fixture outage");
-        result = structuredClone(record);
+        result = observation("secondary");
         // The next slot is within policy. A second valid but different slot
         // still cannot corroborate the primary observation.
         if (mode === "slot_mismatch") result.slot++;
@@ -56,21 +70,47 @@ export async function witnessChecks({ asset, admin, pools, open, simulate, expec
   });
   const store = open({ pool: pools[0], settlementWitness });
   simulate();
+  const example = reservation ? reservation.example : await fixture(store, sol ? 30 : 31, true);
   const {
     id,
     approval,
     proof: { input, pin, record },
-  } = await fixture(store, sol ? 30 : 31, true);
+  } = example;
   selectFixture(pin);
-  assert.equal(await store.consume(approval), true);
+  assert.equal(typeof otherSignature, "string");
+  assert.notEqual(input.signature, otherSignature);
+  if (reservation) assert.deepEqual(await expectState(id, "pending"), reservation.pending);
+  assert.equal(await store.consume(approval), !reservation);
   const pending = await expectState(id, "pending");
+  if (reservation) assert.deepEqual(pending, reservation.pending);
   assert(pending.lastSlot >= record.slot + 1);
   assert.deepEqual(calls, []);
   simulate((signature) => {
     assert.equal(signature, input.signature);
     calls.push("primary");
-    return mode === "primary_missing" ? null : record;
+    return mode === "primary_missing" ? null : observation("primary");
   });
+
+  // Change only one label to another fixture's valid transaction ID.
+  // An invalid primary must stop before revealing the ID to the witness.
+  async function rejectLabels(check, snapshot) {
+    for (const field of labels) {
+      mode = "primary_" + field;
+      await assert.rejects(check(input), /Transaction ID label mismatch/);
+      assert.deepEqual(calls.splice(0), ["primary"]);
+      assert.deepEqual(await expectState(id, snapshot.state), snapshot);
+
+      mode = "secondary_" + field;
+      await assert.rejects(check(input), { code: "QAVVI_SETTLEMENT_DISAGREEMENT" });
+      assert.deepEqual(calls.splice(0), fullRead);
+      assert.deepEqual(await expectState(id, snapshot.state), snapshot);
+    }
+  }
+
+  for (const check of [store.reconcile, store.verifyAndClaim]) {
+    await rejectLabels(check, pending);
+  }
+  if (!reservation) return { example, pending };
 
   for (const check of [store.reconcile, store.verifyAndClaim]) {
     // Neither reader gets a payment identifier for an invalid private review.
@@ -91,9 +131,15 @@ export async function witnessChecks({ asset, admin, pools, open, simulate, expec
     }
   }
 
+  // Optional labels can be absent. Adding the correct labels must leave
+  // the verified settlement unchanged and still require an explicit claim.
+  mode = "unlabeled";
+  const unlabeled = await store.reconcile(input);
+  assert.deepEqual(calls.splice(0), fullRead);
   mode = "match";
   const audit = await store.reconcile(input);
   assert.deepEqual(calls.splice(0), fullRead);
+  assert.deepEqual(audit, unlabeled);
   assert.equal(audit.authorizesCredit, false);
   assert.deepEqual(audit.order, pending);
   assert.deepEqual(await expectState(id, "pending"), pending);
@@ -109,6 +155,7 @@ export async function witnessChecks({ asset, admin, pools, open, simulate, expec
   assert.equal(paid.fee, record.meta.fee);
 
   // A historical credit cannot excuse a failed fresh reconciliation.
+  await rejectLabels(store.reconcile, paid);
   mode = "unavailable";
   await assert.rejects(store.reconcile(input));
   assert.deepEqual(calls.splice(0), fullRead);

@@ -532,6 +532,19 @@ async function run() {
   await expectState(usdc.id, "pending");
   report.checks.push(stage);
 
+  stage = "settlement witness setup";
+  const { witnessChecks } = await import("./witness.mjs");
+  const witnesses = new Map();
+  for (const asset of ["SOL", "USDC"]) {
+    stage = asset + " conflicting transaction IDs before restart";
+    const otherSignature = (asset === "SOL" ? usdc : sol).proof.input.signature;
+    const reservation = await witnessChecks({
+      asset, admin, pools, open, simulate, expectState, otherSignature,
+    });
+    witnesses.set(asset, { reservation, otherSignature });
+    report.checks.push(stage);
+  }
+
   stage = "PostgreSQL restart";
   const paid = await expectState(sol.id, "paid");
   const pending = await expectState(usdc.id, "pending");
@@ -566,6 +579,15 @@ async function run() {
     }
   }
   report.checks.push(stage);
+  // The witness orders must still be pending until this explicit check.
+  for (const [asset, { reservation, otherSignature }] of witnesses) {
+    stage = asset + " settlement witness";
+    await witnessChecks(
+      { asset, admin, pools, open, simulate, expectState, otherSignature },
+      reservation,
+    );
+    report.checks.push(stage);
+  }
   await lockChecks();
   await expiry();
   await uncertainCommit();
@@ -585,13 +607,6 @@ async function run() {
   });
   report.checks.push(stage);
   await batchChecks(recoveredOrders);
-  stage = "settlement witness setup";
-  const { witnessChecks } = await import("./witness.mjs");
-  for (const asset of ["SOL", "USDC"]) {
-    stage = asset + " settlement witness";
-    await witnessChecks({ asset, admin, pools, open, simulate, expectState });
-    report.checks.push(stage);
-  }
 }
 
 try {

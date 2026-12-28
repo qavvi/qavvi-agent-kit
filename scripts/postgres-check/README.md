@@ -21,7 +21,7 @@ A setup role provisions the schema and inserts historical test rows. Three separ
 
 - Duplicate IDs, duplicate unsigned messages and competing reservations.
 - Two races to credit the same payment, one each for SOL and USDC. All claimants wait at a simulated RPC response while another connection reads status.
-- A real PostgreSQL restart with one paid order and one pending order.
+- A real PostgreSQL restart with one paid order, one pending order from the races and two pending orders with conflicting transaction IDs.
 - Order term mismatches, missing finalization evidence, duplicate signatures and a changed settlement slot.
 - Storage of the unsigned message and challenge digest. Raw challenges and private review openings stay outside the order tables. The stored message itself contains payment details.
 - Review deadlines during lock waits, timeout rollback, expired orders, lost or late commit acknowledgements and read-only reconciliation.
@@ -31,6 +31,8 @@ The recovery check exercises all six [merchant routes](../../examples/solana/mer
 The [batch audit](../../examples/solana/merchant/audit.md) reads those same two orders after recovery. It checks exact lamports, micro-USDC and recorded fees per asset. An unknown customer or a mismatch of one micro-USDC must suppress the entire batch’s totals. The runner checks that all three append-only tables retain their original row counts and that no simulated RPC request occurs during reporting.
 
 The settlement witness checks open a separate store with the [secondary reader](../../examples/solana/merchant/reader.mjs) and a synthetic transport. For each asset, claims and reconciliation must reject a missing primary record, a different network, an unavailable reader, a different eligible slot and an incorrect balance change. During each secondary request the test checks PostgreSQL for open application transactions and premature credits. An exact match allows reconciliation without credit, then one successful claim. A later outage blocks fresh reconciliation and leaves the recorded credit intact. Both RPC datasets and the hardware evidence are simulated.
+
+The [transaction ID checks](../../docs/postgres-store.md#resolve-conflicting-transaction-ids) keep the signed transfer fixed and replace one reader's `signature` or `transactionId` with another fixture's signature. For SOL and USDC, both claim and reconciliation must reject each conflict before and after the restart. A primary conflict must stop before any secondary request. All three pools must agree that the original reservation survived. Reconciliation with matching labels and with omitted labels must agree. After credit, fresh conflicts must leave the paid order unchanged.
 
 Exit code 0 with `ok: true` means the checks passed. The `reserved` and `paid` counters cover only the direct store races. Each must equal 2. The separate `merchant` result reports six routes and both recovered assets. An error reports the failing stage without driver diagnostics, payment identifiers or review contents.
 

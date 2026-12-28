@@ -65,6 +65,12 @@ The [payment lifecycle](order-store.md#register-a-payment-before-review) uses th
 
 The store checks evidence outside the database transaction, then locks the order and rechecks its state before crediting. Database uniqueness constraints also prevent reusing the same transaction ID on another order. External fulfillment needs its own durable deduplication keyed by merchant order ID.
 
+## Resolve conflicting transaction IDs
+
+An RPC transaction result may omit `signature` and `transactionId`. If present, each must match the signature in the signed transfer. A conflicting primary result stops verification before the store contacts the second reader. A conflicting second result raises `QAVVI_SETTLEMENT_DISAGREEMENT`.
+
+Keep the original review, signature and reservation. Investigate the provider response, then use `reconcile` with that same evidence. A match is read-only. Only an explicit `verifyAndClaim` can credit a still-eligible pending order. A fresh disagreement on a paid order leaves its credit intact. Never request another payment to resolve a label mismatch.
+
 ## Recover after an uncertain commit
 
 A broken connection can lose the acknowledgement **after** PostgreSQL commits. Treat `QAVVI_LEDGER_UNAVAILABLE`, an unconfirmed commit, a timeout or a missing HTTP response as an unknown outcome. Never ask for a second signature or automatically resubmit a transaction. When the primary is healthy, read the same order again.
