@@ -68,6 +68,7 @@ for (const token of ["spl", "token2022"]) {
     });
   };
   const inspected = compare(snapshot);
+  assert.equal(inspected.reportedBlockTimeStatus, "unavailable");
   assert.equal(inspected.locked, "50000000");
   assert.equal(inspected.horizonEnd, 1800003600);
   assert.equal(inspected.pendingAmount, "0");
@@ -155,6 +156,7 @@ for (const [inbox, pins] of inboxes) {
   for (const { orderSha256 } of pins) {
     const report = replay({ orderSha256 });
     assert.equal(report.snapshotMatched, true);
+    assert.equal(report.reportedBlockTimeStatus, "unavailable");
     assert.equal(report.locked, "50000000");
     assert.equal(report.executionVerified, false);
     assert.equal(report.programExecutionVerified, false);

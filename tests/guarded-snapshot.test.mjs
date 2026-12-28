@@ -62,6 +62,7 @@ test("a matching snapshot adds lock details without upgrading reported evidence"
     custodyVerified: false,
     programExecutionVerified: false,
     snapshotMatched: true,
+    reportedBlockTimeStatus: "unavailable",
     programSha256,
     snapshotSha256,
     now: 1_800_000_000,
@@ -105,10 +106,31 @@ test("the observation must match the reported slot and any reported clock time",
     later.slot,
   );
   assert.throws(() => check(later));
-  for (const blockTime of [null, snapshot.now, String(snapshot.now)])
-    assert.equal(check({ blockTime }).now, snapshot.now);
-  for (const blockTime of [snapshot.now - 1, "0" + snapshot.now])
-    assert.throws(() => check({ blockTime }));
+  assert.ok(!Object.hasOwn(sample.record, "blockTime"));
+  const absent = verify(sample);
+  assert.equal(absent.reportedBlockTimeStatus, "unavailable");
+  assert.deepEqual(check({ blockTime: null }), absent);
+  for (const blockTime of [snapshot.now, String(snapshot.now)]) {
+    assert.deepEqual(check({ blockTime }), {
+      ...absent,
+      reportedBlockTimeStatus: "matched",
+    });
+  }
+  for (const blockTime of [
+    snapshot.now - 1,
+    String(snapshot.now + 1),
+    "0" + snapshot.now,
+  ])
+    assert.throws(() => check({ blockTime }), /snapshot mismatch/);
+});
+
+test("balance-only checks never report a comparison to a snapshot clock", () => {
+  const balances = verifyGuardedOrderReport(order);
+  assert.ok(!Object.hasOwn(balances, "reportedBlockTimeStatus"));
+  for (const blockTime of [null, snapshot.now, snapshot.now - 1]) {
+    const record = { ...order.record, blockTime };
+    assert.deepEqual(verifyGuardedOrderReport({ ...order, record }), balances);
+  }
 });
 
 test("pin the program address, binary, order and exact compact observation bytes", () => {

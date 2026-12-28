@@ -1,9 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import agentKit from '../package.json' with { type: 'json' };
 import { createServer, protectedClientFromEnvironment } from '../src/mcp.mjs';
 import { mainnetQuoteFixture } from './fixtures/mainnet-quote.mjs';
+
+test('MCP handshake reports the package name and version with or without a snapshot inbox', async () => {
+  const guardSnapshotInbox = resolve(import.meta.dirname, '../examples/solana/launch-guard');
+  for (const options of [undefined, { guardSnapshotInbox }]) {
+    const server = createServer({}, options);
+    const client = new Client({ name: 'version-test', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(a);
+      await client.connect(b);
+      const info = client.getServerVersion();
+      assert.equal(info.name, agentKit.name);
+      assert.equal(info.version, agentKit.version);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  }
+});
 
 test('partial protected MCP configuration cannot start in ordinary mode', async () => {
   assert.equal(await protectedClientFromEnvironment({}, {}), undefined);

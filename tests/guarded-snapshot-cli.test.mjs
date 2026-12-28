@@ -33,45 +33,46 @@ const args = [
   snapshotSha256,
   programSha256,
 ];
-const run = (input) =>
-  spawnSync(
-    process.execPath,
-    ["cli/launch-guard.mjs", "verify-snapshot", ...input],
-    {
-      encoding: "utf8",
-    },
-  );
+const run = (input, command = "verify-snapshot") =>
+  spawnSync(process.execPath, ["cli/launch-guard.mjs", command, ...input], {
+    encoding: "utf8",
+  });
 const scratch = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "qavvi-snapshot-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
 
-test("verify-snapshot prints only pinned digests, accounting and observed lock fields", () => {
+const balances = {
+  orderSha256,
+  resultSha256: hash(readFileSync(result)),
+  version: 2,
+  scope: "reported-balances",
+  feeFreeRehearsal: true,
+  signaturesVerified: true,
+  reportedBalancesMatch: true,
+  executionVerified: false,
+  finalityVerified: false,
+  custodyVerified: false,
+  slot: 1000,
+  feeLamports: "0",
+  buyerDebitLamports: "20000000",
+  lamports: "20000000",
+  amount: "1000000",
+  decimals: 6,
+  vaultBalance: "50000000",
+  minLocked: "50000000",
+};
+
+test("verify-snapshot reports an unavailable block time when the fixture omits it", () => {
   assert.equal(hash(readFileSync(order)), orderSha256);
   const { status, stdout, stderr } = run(args);
   assert.equal(status, 0);
   assert.equal(stderr, "");
   const report = JSON.parse(stdout);
   assert.deepEqual(report, {
-    orderSha256,
-    resultSha256: hash(readFileSync(result)),
-    version: 2,
-    scope: "reported-balances",
-    feeFreeRehearsal: true,
-    signaturesVerified: true,
-    reportedBalancesMatch: true,
-    executionVerified: false,
-    finalityVerified: false,
-    custodyVerified: false,
-    slot: 1000,
-    feeLamports: "0",
-    buyerDebitLamports: "20000000",
-    lamports: "20000000",
-    amount: "1000000",
-    decimals: 6,
-    vaultBalance: "50000000",
-    minLocked: "50000000",
+    ...balances,
+    reportedBlockTimeStatus: "unavailable",
     snapshotMatched: true,
     snapshotSha256,
     programSha256,
@@ -86,6 +87,52 @@ test("verify-snapshot prints only pinned digests, accounting and observed lock f
   const summary = verifyPurchaseSnapshotFiles(...args);
   assert.ok(Object.isFrozen(summary));
   assert.deepEqual(summary, report);
+});
+
+test("verify-snapshot distinguishes matching and null block times", (t) => {
+  const file = join(scratch(t), "report.json");
+  const record = JSON.parse(readFileSync(result, "utf8"));
+  const baseline = verifyPurchaseSnapshotFiles(...args);
+  for (const [blockTime, reportedBlockTimeStatus] of [
+    [null, "unavailable"],
+    [baseline.now, "matched"],
+    [String(baseline.now), "matched"],
+  ]) {
+    const text = JSON.stringify({ ...record, blockTime });
+    writeFileSync(file, text);
+    const { status, stdout, stderr } = run(args.with(1, file));
+    assert.equal(status, 0);
+    assert.equal(stderr, "");
+    assert.deepEqual(JSON.parse(stdout), {
+      ...baseline,
+      resultSha256: hash(text),
+      reportedBlockTimeStatus,
+    });
+  }
+});
+
+test("a conflicting block time rejects only the snapshot and leaves verify unchanged", (t) => {
+  const file = join(scratch(t), "private-report.json");
+  const record = JSON.parse(readFileSync(result, "utf8"));
+  const blockTime = JSON.parse(bytes).now - 1;
+  const text = JSON.stringify({ ...record, blockTime });
+  writeFileSync(file, text);
+  const input = args.with(1, file);
+  const rejected = run(input);
+  assert.equal(rejected.status, 1);
+  assert.equal(rejected.stdout, "");
+  assert.match(
+    rejected.stderr,
+    /^Could not verify the guarded purchase snapshot\./,
+  );
+  assert.ok(!rejected.stderr.includes(file));
+  const { status, stdout, stderr } = run(input.slice(0, 3), "verify");
+  assert.equal(status, 0);
+  assert.equal(stderr, "");
+  assert.deepEqual(JSON.parse(stdout), {
+    ...balances,
+    resultSha256: hash(text),
+  });
 });
 
 test("verify-snapshot requires all three independent pins and never downgrades to verify", () => {

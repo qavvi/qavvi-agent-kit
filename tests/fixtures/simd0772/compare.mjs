@@ -10,6 +10,10 @@ const load = file => JSON.parse(readFileSync(new URL(file, dir)));
 const inputs = load("inputs.json");
 const cases = load("cases.json").filter(c => filter === undefined || c.name === filter);
 const print = value => console.log(JSON.stringify(value, null, 2));
+// Packet schedules are verifier inputs. Never ask another client to echo
+// the schedule as evidence or send it the expected observations.
+const inputStep = ({ vote, arrivals }) => arrivals === undefined ? { vote } : { vote, arrivals };
+const expectedStep = ({ arrivals, ...observations }) => observations;
 
 function fail(message) {
   console.error(message);
@@ -25,13 +29,15 @@ if (mode === "input" || replay) {
   const vectors = {
     ...inputs,
     cases: cases.map(({ name, records, peers, steps }) => ({
-      name, records, ...(peer ? { peers } : {}), steps: steps.map(({ vote }) => ({ vote })),
+      name, records, ...(peer ? { peers } : {}), steps: steps.map(inputStep),
     })),
   };
   // Other clients can export inputs and compare traces without installing the SDK.
   print(replay ? (await import("./peer/replay.mjs")).replayPeerCases(vectors) : vectors);
 } else if (mode === "expected") {
-  print({ revision: inputs.revision, cases: cases.map(({ name, steps }) => ({ name, steps })) });
+  print({ revision: inputs.revision, cases: cases.map(({ name, steps }) => ({
+    name, steps: steps.map(expectedStep),
+  })) });
 } else {
   let result;
   try {
@@ -51,7 +57,7 @@ if (mode === "input" || replay) {
       fail(`${name} requires ${steps.length} step(s).`);
     }
     for (const [j, step] of steps.entries()) {
-      for (const [field, expected] of Object.entries(step)) {
+      for (const [field, expected] of Object.entries(expectedStep(step))) {
         if (!isDeepStrictEqual(got.steps[j]?.[field], expected)) {
           fail(`${name}, step ${j + 1}, ${field}: expected ${JSON.stringify(expected)}.`);
         }

@@ -49,13 +49,15 @@ node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json"
 
 At simulated slot 1000, the capture shows no pending withdrawal and 50,000,000 raw units locked through Unix time 1800003600. The [VM test](../programs/vault-tests/tests/typed_guard.rs) hashes the exact program bytes it loads and checks that the guard, mint and vault remain unchanged. Using the same signed order and success report with the failed run's snapshot falls one raw unit short and is rejected for both SPL and Token-2022.
 
+The following example uses a local package built from this source revision. The published 0.35.0 snapshot report omits `reportedBlockTimeStatus`. If you validate the exact set of fields in your integration, allow this extra field when upgrading.
+
 ```js
 import { verifyGuardedOrderSnapshot } from "@qavvi/capsules/launch-guard";
 
 const checked = verifyGuardedOrderSnapshot({
   orderJson, orderSha256, record, snapshotJson, snapshotSha256, programSha256,
 });
-console.log(checked.slot, checked.locked, checked.horizonEnd);
+console.log(checked.slot, checked.locked, checked.horizonEnd, checked.reportedBlockTimeStatus);
 ```
 
 Keep the order digest at approval time. Select the allowed program digest from an independent build record. Obtain the snapshot digest from a trusted observer of the bank immediately before this purchase. Computing all three pins from files supplied by the same reporter would let that reporter choose the evidence.
@@ -63,6 +65,8 @@ Keep the order digest at approval time. Select the allowed program digest from a
 - Use compact UTF-8 JSON without a trailing newline for `snapshotJson`, at most 65,536 bytes. Its fields are `format` (`qavvi.launch-guard.snapshot.v1`), `wireSha256`, `program`, `programSha256`, `slot`, `now`, `guard`, `mint` and `vault`. Use lowercase hexadecimal SHA-256 digests, the signed packet's exact bytes, a numeric slot and a bank timestamp in Unix seconds.
 - Each account carries `address`, `owner`, `executable`, `lamports` as a decimal string and `data` as canonical base64. The checker validates the account addresses and owners, program ID, policy, mint precision, token supply, vault balance and lamports. It requires the report's exact slot and a matching `blockTime` when supplied and non-null.
 - The command exits with 1 on mismatch. It never falls back to the balance check. The `verify` command and `verify_guarded_purchase` tool check signatures and reported balances only.
+
+**Where the time came from.** The lock calculation uses the pinned snapshot's `now`. In this revision the SDK, CLI and MCP snapshot reports also include `reportedBlockTimeStatus`. A value of `matched` means the report supplied the same Unix second. A value of `unavailable` means the report omitted `blockTime` or set it to `null`. The archived VM example returns `unavailable`. If your policy requires a second time value, require `matched` explicitly. Agreement alone cannot establish that the two files came from independent sources.
 
 **Trust boundary.** `snapshotMatched` means these inputs agree. A file digest cannot authenticate a bank or prove the selected program ran. The checker leaves `programExecutionVerified`, `executionVerified`, `finalityVerified` and `custodyVerified` false. The result cannot authorize payment credit or release.
 

@@ -83,6 +83,7 @@ test("snapshot MCP replays the VM through the CLI verifier with no network or mo
     programSha256,
   );
   assert.ok(summary.snapshotMatched && summary.signaturesVerified);
+  assert.equal(summary.reportedBlockTimeStatus, "unavailable");
   assert.equal(summary.scope, "reported-balances");
   assert.equal(summary.locked, "50000000");
   for (const key of [
@@ -102,6 +103,8 @@ test("snapshot MCP replays the VM through the CLI verifier with no network or mo
     { orderSha256, snapshotSha256 },
     { orderSha256, programSha256 },
     { orderSha256, resultSha256: pins.resultSha256 },
+    { orderSha256, blockTime: summary.now },
+    { orderSha256, reportedBlockTimeStatus: "matched" },
     { orderSha256, approved: true },
     { orderSha256, record: { message: "private-log" } },
     { orderSha256, path: "private-file" },
@@ -112,6 +115,43 @@ test("snapshot MCP replays the VM through the CLI verifier with no network or mo
   }
   await rejected(client, { orderSha256: wrong });
   assert.equal(network.mock.callCount(), 0);
+});
+
+test("only the snapshot tool compares the pinned report time with the snapshot clock", async (t) => {
+  const dir = inbox(t);
+  const result = file(dir, "result");
+  const record = read(result);
+  const { now } = read(file(dir, "snapshot"));
+  const original = await connect(t, dir);
+  const baseline = JSON.parse((await call(original)).content[0].text);
+  assert.ok(!Object.hasOwn(record, "blockTime"));
+  assert.equal(baseline.reportedBlockTimeStatus, "unavailable");
+  for (const blockTime of [null, now, String(now), now + 1]) {
+    const bytes = JSON.stringify({ ...record, blockTime });
+    const resultSha256 = hash(bytes);
+    writeFileSync(result, bytes);
+    writeFileSync(
+      join(dir, "pins.json"),
+      JSON.stringify([{ ...pins, resultSha256 }]),
+    );
+    await rejected(original);
+    const client = await connect(t, dir, { guardInbox: dir });
+    const balances = JSON.parse(
+      (await call(client, { orderSha256 }, balance)).content[0].text,
+    );
+    assert.ok(balances.reportedBalancesMatch);
+    assert.ok(!Object.hasOwn(balances, "reportedBlockTimeStatus"));
+    if (blockTime === now + 1) {
+      // Pinning the exact bytes cannot override a conflicting clock.
+      await rejected(client);
+      continue;
+    }
+    assert.deepEqual(JSON.parse((await call(client)).content[0].text), {
+      ...baseline,
+      resultSha256,
+      reportedBlockTimeStatus: blockTime === null ? "unavailable" : "matched",
+    });
+  }
 });
 
 test("the operator must pin every file and build even when the balance-only tool succeeds", async (t) => {
