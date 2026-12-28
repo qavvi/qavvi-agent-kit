@@ -9,6 +9,9 @@ export interface ReadinessPolicy {
   requireMlDsa44?: boolean;
   /** Require an actual ML-DSA-44 fee payer. Other signers may use Ed25519. */
   requireMlDsa44Payer?: boolean;
+  /** Independently obtained ID. Throws on mismatch, including an explicitly
+   * undefined value. Matching the signed envelope does not verify execution. */
+  expectedTransactionId?: string;
   /** One scheme per verified position, payer first. ML-DSA-44 cannot downgrade. */
   signerPlan?: readonly ReadinessInspection["feePayerScheme"][];
 }

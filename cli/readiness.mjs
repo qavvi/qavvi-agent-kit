@@ -17,6 +17,7 @@ qavvi-readiness result.json
 qavvi-readiness --id EDGENET_ID [--save-record new.json]
 
 Optional flags
+  --expect-id ID     Match a local file to a known transaction ID before any network read
   --wire-only        Inspect only signed bytes in a JSON record, ignoring execution data
   --min-free N       Require N free bytes after migrating all signers (default 0)
   --require-ml       Require all current signatures to be ML-DSA-44
@@ -73,6 +74,7 @@ async function run() {
       rpc: flag,
       replay: flag,
       id: str,
+      "expect-id": str,
       "save-record": str,
     },
   });
@@ -86,6 +88,9 @@ async function run() {
   if (plan !== undefined)
     valid(/^(?:ML-DSA-44|Ed25519)(?:,(?:ML-DSA-44|Ed25519)){0,11}$/.test(plan));
   const samples = v.simulate === undefined ? 0 : count(v.simulate, 10, 1);
+  const expectedTransactionId = v["expect-id"];
+  if (expectedTransactionId !== undefined)
+    valid(v.id === undefined && !!expectedTransactionId);
   valid(
     v.id !== undefined
       ? p.length === 0 && !!v.id && !v.rpc && v.record === undefined
@@ -122,7 +127,9 @@ async function run() {
     if (v.record)
       record = parseReadinessRecord(read(v.record, 512 * 1024)).record;
   }
-  phase = "verify signed transaction bytes";
+  phase = expectedTransactionId
+    ? "verify signed transaction bytes against the expected transaction ID"
+    : "verify signed transaction bytes";
   const {
     inspection: tx,
     signerPlan,
@@ -133,6 +140,7 @@ async function run() {
     minFreeBytes,
     requireMlDsa44: !!v["require-ml"],
     requireMlDsa44Payer: v["require-ml-payer"],
+    ...(expectedTransactionId !== undefined ? { expectedTransactionId } : {}),
     signerPlan: plan?.split(","),
   });
   if (v.rpc) {

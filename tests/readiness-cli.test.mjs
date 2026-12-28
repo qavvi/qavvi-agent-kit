@@ -220,6 +220,109 @@ test("CLI accepts a binary wire, a raw result or a separately matched pair offli
   assert.equal(exchange.execution.tokenTransfer.amount, swap.terms.tokenAmount);
 });
 
+const mainnetId =
+  "4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF";
+const devnetId =
+  "2vgnz4zy1pyjqvpB3anprupHMDzvLtjyVHc14XP8JgecitYkyf5JCbJNwz6VKRyWXdqUAD1UaYELWgxgpWiLexJW";
+
+test("a separate transaction ID binds the verified envelope across all four formats", () => {
+  const records = [
+    [legacy.record, legacy.transactionId],
+    [load("examples/solana/public-payment/transaction.json"), mainnetId],
+    [load("examples/quantum-readiness/evidence/rpc/06-swap.json"), devnetId],
+    [native.record, native.transactionId],
+  ];
+  for (const [record, expectedTransactionId] of records) {
+    const wire = bytes(record);
+    const result = sdk.assessReadiness(wire, { expectedTransactionId });
+    assert.equal(result.inspection.transactionId, expectedTransactionId);
+    assert.equal(result.policy.expectedTransactionId, expectedTransactionId);
+    assert.throws(
+      () =>
+        sdk.assessReadiness(wire, {
+          expectedTransactionId:
+            expectedTransactionId === mainnetId ? devnetId : mainnetId,
+        }),
+      /transaction ID/i,
+    );
+  }
+  const wire = bytes(native.record);
+  for (const expectedTransactionId of [
+    undefined,
+    null,
+    "",
+    native.transactionId.toUpperCase(),
+    native.transactionId + " ",
+    [native.transactionId],
+  ])
+    assert.throws(() => sdk.assessReadiness(wire, { expectedTransactionId }));
+  const policy = {
+    expectedTransactionId: swap.transactionId,
+    get signerPlan() {
+      delete this.expectedTransactionId;
+      return undefined;
+    },
+  };
+  assert.throws(() => sdk.assessReadiness(wire, policy), /transaction ID/i);
+  // v2 uses a message ID. A matching ID must never skip signature checks.
+  wire[wire.length - 1] ^= 1;
+  assert.throws(() =>
+    sdk.assessReadiness(wire, { expectedTransactionId: native.transactionId }),
+  );
+});
+
+test("CLI pins a file to a separately known ID without upgrading execution evidence", (t) => {
+  const { invoke, put } = directory(t);
+  assert.match(invoke(["--help"], 0), /--expect-id/);
+  put("mainnet.json", load("examples/solana/public-payment/transaction.json"));
+  const main = invoke(
+    ["mainnet.json", "--expect-id", mainnetId, "--require-replay"],
+    0,
+  );
+  assert.equal(main.policy.expectedTransactionId, mainnetId);
+  assert.equal(main.execution.rpcFinalized, false);
+  assert.equal(main.execution.transfers[0].lamports, "47729801");
+  const archived = load("examples/quantum-readiness/evidence/rpc/06-swap.json");
+  put("devnet.json", archived);
+  const args = ["devnet.json", "--expect-id", devnetId];
+  assert.equal(invoke(args, 0).execution.verification, "reported-only");
+  assert.equal(
+    invoke([...args, "--require-replay"], 1).embeddedAuthorizationsChecked,
+    false,
+  );
+  assert.equal(invoke([...args, "--wire-only"], 0).execution, undefined);
+  // A different genuine transaction can pass the same local balance policy.
+  const pair = ["native.bin", "--record", "native.json", "--require-replay"];
+  invoke([...pair, "--expect-id", native.transactionId], 0);
+  invoke([...pair, "--expect-id", mainnetId], 2);
+  invoke(["legacy.bin", "--expect-id", legacy.transactionId, "--require-ml"], 1);
+  // Even in wire-only mode an unsigned label cannot satisfy an external pin.
+  put("other.json", { ...archived, signature: mainnetId });
+  invoke(["other.json", "--wire-only", "--expect-id", mainnetId], 2);
+  invoke(["other.json", "--expect-id", devnetId], 2);
+});
+
+test("CLI rejects missing, conflicting or repeated ID pins before disclosure or output", (t) => {
+  const { cwd, invoke } = directory(t);
+  const wrong = ["native.bin", "--expect-id", swap.transactionId];
+  for (const args of [
+    [...wrong, "--rpc", "--save-record", "saved.json"],
+    [...wrong, "--simulate", "1"],
+    ["native.bin", "--expect-id="],
+    ["native.bin", "--expect-id", "sentinel", "--rpc"],
+    [...wrong, "--expect-id", native.transactionId],
+    ["--id", native.transactionId, "--expect-id", native.transactionId],
+  ])
+    invoke(args, 2);
+  assert.throws(() => statSync(join(cwd, "saved.json")), { code: "ENOENT" });
+  const verified = invoke(
+    ["native.bin", "--expect-id", native.transactionId, "--rpc"],
+    0,
+    mock,
+  );
+  assert.equal(verified.execution.source, "edgenet");
+});
+
 test("CLI separates the actual payer, proposed signers and the full-size requirement", (t) => {
   const { invoke, put } = directory(t);
   const fixture = load("tests/interop/solana-kit/fixtures/mixed.json");

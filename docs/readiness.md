@@ -116,6 +116,24 @@ Compare the digest with the [published checksum](https://github.com/qavvi/qavvi-
 npx --no-install qavvi-readiness --id 156bbff38a6f13cb9ca1de20ba3fafb71f2180836cd18a35db67d9a85e0879ea --save-record fresh.json
 ```
 
+## Match a file to a known transaction ID
+
+In this checkout, `--expect-id` checks a transaction ID you saved independently, for example in a payment log. Two genuine transfers can both pass a balance check. Pinning the ID lets you reject the wrong transfer even if the entire file was replaced. Keep the expected ID outside the submitted file and outside an untrusted pull request.
+
+Run this offline from the repository root. The flag is newer than the published 0.37.0 CLI.
+
+```sh
+node cli/readiness.mjs examples/solana/public-payment/transaction.json \
+  --expect-id 4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF \
+  --require-replay
+```
+
+The archived mainnet example reports a transfer of 47,729,801 lamports and `rpcFinalized: false`. The check verifies the envelope and recomputes the transfer from recorded balances. The ID alone cannot authenticate the file, network, starting balances, block inclusion or finality. For an exact byte comparison supply your own signed binary and `--record`.
+
+Use the first signature in base58 for legacy, v0 and v1, or the lowercase hexadecimal message ID for Edgenet v2. The SDK accepts `assessReadiness(wire, { expectedTransactionId })`. It throws on a mismatch or an explicitly supplied `undefined`. A successful comparison includes `policy.expectedTransactionId` in the report.
+
+The CLI checks the ID even with `--wire-only`, which ignores record labels and execution. A mismatch exits 2 before any RPC read, simulation or file write. Combining the flag with `--id` is invalid because that option looks up a transaction on Edgenet instead of checking a local file.
+
 ## Check your own application
 
 Export the complete signed transaction bytes from your wallet integration. Pair them with a separate result to check what you actually signed. A self-contained snapshot alone cannot establish this relationship to your application.

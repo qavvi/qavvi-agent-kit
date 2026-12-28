@@ -50,11 +50,19 @@ export function assessReadiness(wire, policy = {}) {
           "minFreeBytes",
           "requireMlDsa44",
           "requireMlDsa44Payer",
+          "expectedTransactionId",
           "signerPlan",
         ].includes(key),
     )
   )
     throw Error("Unknown readiness policy.");
+  // Capture the pin before reading other policy values. An explicitly
+  // missing pin (e.g. an unset environment variable) must not disable it.
+  const pinned = "expectedTransactionId" in policy;
+  const expected = Object.getOwnPropertyDescriptor(
+    policy,
+    "expectedTransactionId",
+  );
   const {
     minFreeBytes = 0,
     requireMlDsa44 = false,
@@ -71,6 +79,8 @@ export function assessReadiness(wire, policy = {}) {
   )
     throw Error("Invalid readiness policy.");
   const inspection = inspectReadiness(wire);
+  if (pinned && expected?.value !== inspection.transactionId)
+    throw Error("Signed transaction does not match the expected transaction ID.");
   const issues = [];
   if (!inspection.projection) issues.push("projection-unavailable");
   else if (!inspection.projection.fitsSizeLimit) issues.push("over-limit");
@@ -88,6 +98,7 @@ export function assessReadiness(wire, policy = {}) {
   };
   if (requireMlDsa44Payer !== undefined)
     result.policy.requireMlDsa44Payer = requireMlDsa44Payer;
+  if (pinned) result.policy.expectedTransactionId = inspection.transactionId;
   // A planned signer never satisfies a signature or full-size requirement.
   if (signerPlan !== undefined) {
     const { schemes, ...estimate } = projectSigners(inspection, signerPlan);
