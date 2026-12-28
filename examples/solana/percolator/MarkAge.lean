@@ -1,5 +1,5 @@
 import Percolator.Oracles.Proofs.AdapterCrank
-import Percolator.Core.Audit.Positions
+import Percolator.Core.Proofs.Cranks
 
 /-!
 Age at observation, given the adapter decision which supplied the current mark.
@@ -35,7 +35,7 @@ theorem goodSide (h : Linked x c m) (q : Bool)
     simp [Facts.Base, mode] at hb
     exact hb.1
   · change x.hasQuote = true at mode
-    rw [if_pos mode] at hq
+    rw [ite_eq_left mode] at hq
     exact hq.1
 
 theorem coreWindow (h : Linked x c m) :
@@ -62,7 +62,7 @@ theorem pythAtCrank (h : Linked x c m) (q : Bool)
     x.now.time.toNat ≤ (x.side q).time.toNat + x.limits.maxAge.toNat ∧
     c.slot.toNat ≤ x.now.slot.toNat + m.maxStaleness.toNat := by
   have fresh := (goodSide h q mode).2.2.1
-  rw [Percolator.Oracles.Audit.AdapterRead.Young, if_pos pyth] at fresh
+  rw [Percolator.Oracles.Audit.AdapterRead.Young, ite_eq_left pyth] at fresh
   exact ⟨fresh.1, fresh.2, coreWindow h⟩
 
 /-- The crank's stored average can already be a full window old when it
@@ -105,12 +105,12 @@ theorem quoteNoRenewal (now quote budget : Nat) (expired : quote + budget < now)
   intro live
   exact Nat.not_le_of_lt expired ((bothLegs _ _ _ _ _ _).mp live).2.2
 
-/-- If the same deadline governed both age tests, no slot would be in
-    neither. This only partitions time and grants no wind-down authority. -/
+/-- Using one cutoff for both age tests leaves no gap between them.
+    This only partitions time and grants no wind-down authority. -/
 theorem afterDeadline (now last window base quote budget : Nat) :
     deadline last window base quote budget < now ↔
       last + window < now ∨ base + budget < now ∨ quote + budget < now := by
-  rw [← Nat.not_le, bothLegs]
+  have test := bothLegs now last window base quote budget
   omega
 
 theorem hybridBudget (s f b : Nat) :
@@ -126,4 +126,119 @@ example : deadline 1105 100 1000 1105 150 = 1150 := by decide
 #print axioms quoteNoRenewal
 #print axioms afterDeadline
 #print axioms hybridBudget
+
+/-- Merely shortening Young leaves a time interval where Op 14's original
+    age predicate is false. This is about a hypothetical partial change.
+    Other rules for Op 14 are independent of the age test. -/
+theorem oneSidedGap (last window now : UInt64) (base quote budget : Nat)
+    (past : deadline last.toNat window.toNat base quote budget < now.toNat)
+    (core : now.toNat ≤ last.toNat + window.toNat) :
+    ¬ now.toNat ≤ deadline last.toNat window.toNat base quote budget ∧
+    ¬ (last ≤ now ∧ window < now - last) := by
+  rw [Percolator.Core.Audit.Cranks.stale_iff]
+  exact ⟨Nat.not_le_of_lt past, Nat.not_lt_of_le core⟩
+
+/-- A conservative check if only the last average update and its
+    feed-age guarantee are available. Slot feeds only. -/
+theorem conservativeBase (movedAt feedAge publication budget now : Nat)
+    (origin : movedAt ≤ publication + feedAge)
+    (check : now ≤ movedAt - feedAge + budget) :
+    now ≤ publication + budget := by omega
+
+#print axioms oneSidedGap
+#print axioms conservativeBase
 end Qavvi.MarkAge
+
+/-!
+Synthetic inputs to the upstream adapter decision. These examples establish
+arithmetic at that boundary only. Reachability and Core acceptance are separate.
+-/
+namespace Qavvi.RatioFixture
+
+open Percolator.Oracle
+open Percolator.Oracles.Audit.AdapterCrank (Facts)
+
+deriving instance DecidableEq for Except
+
+set_option maxRecDepth 4096
+
+/-- Both feeds use slots. The stale base was published at 1000 and incorporated
+    at 1005. Each crank looks at both sides and gets a new quote. -/
+def frame (slot previousMark quotePrice : UInt64) : Facts :=
+  { side := fun isQuote =>
+      if isQuote then
+        ⟨slot, true, slot, quotePrice, 0, slot, slot⟩
+      else
+        ⟨1000, false, 1000, 1000000, 0, 1000, slot⟩
+    pyth := fun _ => false
+    hasQuote := true
+    average := ⟨1000000, 1005⟩
+    limits := ⟨5, 100, true, true, 100⟩
+    market := ⟨previousMark, 10, slot - 1, false⟩
+    now := ⟨slot, 0⟩ }
+
+def at1104 : Facts := frame 1104 999999 1000000
+def at1105 : Facts := frame 1105 1000000 999999
+
+theorem initialLag : freshAt false ⟨1005, 0⟩ (at1105.side false).time at1105.limits.maxAge = true :=
+  by decide +kernel
+
+theorem staleBaseFreshQuote :
+    liveNow (at1105.side false) false at1105.limits at1105.now = false ∧
+    liveNow (at1105.side true) false at1105.limits at1105.now = true := by decide +kernel
+
+theorem firstDecision : at1104.decides = .ok 1000000 := by decide +kernel
+
+/-- The quote falls by one unit. The rounded ratio rises by one, within the step limit. -/
+theorem secondDecision : at1105.decides = .ok 1000001 := by decide +kernel
+
+theorem unchangedQuote : (frame 1105 1000000 1000000).decides = .ok 1000000 := by decide +kernel
+
+/-- A new quote one slot later cannot extend the adapter's average horizon. -/
+theorem pastHorizon :
+    (frame 1106 1000001 999999).decides = .error Percolator.OracleAdapter.OErr.feedStale :=
+  by decide +kernel
+
+/-- Same slot, prior mark, quote and base value. The base was just published and incorporated. -/
+def freshTwin : Facts :=
+  { at1105 with
+    side := fun isQuote =>
+      if isQuote then at1105.side true else ⟨1105, true, 1105, 1000000, 0, 1105, 1105⟩
+    average := ⟨1000000, 1105⟩ }
+
+theorem sameDecision : at1105.decides = freshTwin.decides := by decide +kernel
+
+theorem differentAges :
+    at1105.now.slot.toNat - (at1105.side false).time.toNat = 105 ∧
+    freshTwin.now.slot.toNat - (freshTwin.side false).time.toNat = 0 := by decide +kernel
+
+open Qavvi.MarkAge
+
+/-- Here the fixtures identify which publication supplied the average. -/
+def withinBudget (x : Facts) : Prop :=
+  1151 ≤ deadline x.now.slot.toNat x.limits.horizon.toNat
+    (x.side false).time.toNat (x.side true).time.toNat 150
+
+/-- A rule seeing only the decision, crank slot and window cannot recover
+    the 150-slot publication-age policy even for these two inputs.
+    The observation slot (1151) and the budget are the same in both. -/
+theorem noMarkOnlyRule :
+    ¬ ∃ rule : Except UInt64 UInt64 → UInt64 → UInt64 → Prop,
+      ∀ x : Facts, (x = at1105 ∨ x = freshTwin) →
+        (rule x.decides x.now.slot x.limits.horizon ↔ withinBudget x) := by
+  rintro ⟨rule, correct⟩
+  have stale : ¬ withinBudget at1105 := by
+    unfold withinBudget
+    decide
+  have fresh : withinBudget freshTwin := by
+    unfold withinBudget
+    decide
+  have a := (correct at1105 (.inl rfl)).mp
+  rw [sameDecision] at a
+  exact stale (a ((correct freshTwin (.inr rfl)).mpr fresh))
+
+#print axioms firstDecision
+#print axioms secondDecision
+#print axioms pastHorizon
+#print axioms noMarkOnlyRule
+end Qavvi.RatioFixture

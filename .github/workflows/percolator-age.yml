@@ -62,7 +62,7 @@ jobs:
           key: percolator-lean-linux-v4.36.0-1ca436a9cfbe688bbb1c8f89a90acb5bc5bb0419
       - name: Build upstream imports
         working-directory: upstream
-        run: lake build Percolator.Oracles.Proofs.AdapterCrank Percolator.Core.Audit.Positions
+        run: lake build Percolator.Oracles.Proofs.AdapterCrank Percolator.Core.Proofs.Cranks
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push'
         with:

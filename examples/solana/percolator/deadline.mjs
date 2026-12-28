@@ -41,6 +41,28 @@ export function ratioDeadline({
   };
 }
 
+// Use only when the average update at movedAt is bound to the decision and
+// its source passed the slot feed age limit at that update. Failure here is
+// inconclusive: the exact publication could be later and still fit the budget.
+export function conservativeRatioBound({
+  movedAt, maxFeedAgeSlots, maxStalenessSlots, budgetSlots, quotePublication, lastCrank, now,
+}) {
+  const moved = uint64(movedAt);
+  const age = uint64(maxFeedAgeSlots);
+  const crank = uint64(lastCrank);
+  if (moved > crank || crank - moved > uint64(maxStalenessSlots))
+    throw RangeError("Average update must be within the adapter window at the crank.");
+  const earliestBasePublication = String(moved > age ? moved - age : 0n);
+  const result = ratioDeadline({
+    basePublication: earliestBasePublication, quotePublication, maxStalenessSlots, budgetSlots, lastCrank, now,
+  });
+  return {
+    earliestBasePublication,
+    certifiedThrough: result.validThrough,
+    withinAgeBound: !result.expired,
+  };
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const pair = {
     maxStalenessSlots: "100", budgetSlots: "150", basePublication: "1000",
@@ -59,4 +81,24 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const check = ratioDeadline({ ...pair, now });
     console.log(`Slot ${now} is ${check.expired ? "expired" : "within budget"}.`);
   }
+  const at = "1151";
+  const oldBase = ratioDeadline({ ...pair, now: at });
+  const freshBase = ratioDeadline({ ...pair, basePublication: "1105", now: at });
+  console.log("Same mark, same crank at 1105, evaluated at 1151.");
+  console.table([["1000", oldBase], ["1105", freshBase]].map(([base, check]) => ({
+    basePublished: base,
+    baseAge: String(BigInt(at) - BigInt(base)),
+    coreThrough: check.coreThrough,
+    pairThrough: check.validThrough,
+    withinAgeBudget: !check.expired,
+  })));
+  const bound = conservativeRatioBound({
+    movedAt: "1005", maxFeedAgeSlots: "5", maxStalenessSlots: "100",
+    budgetSlots: "150", quotePublication: "1105", lastCrank: "1105", now: at,
+  });
+  console.log("Using only the average update and feed-age guarantee, the earliest possible base publication is " +
+    bound.earliestBasePublication + ". Age is guaranteed through " + bound.certifiedThrough + ".");
+  // Hypothetical only. An app-level cutoff cannot change Core's exit rules.
+  console.log("If only Core's young-price test were shortened, the two age checks would leave a gap of " +
+    (BigInt(oldBase.coreThrough) - BigInt(oldBase.validThrough)) + " slots before wind-down age eligibility.");
 }
