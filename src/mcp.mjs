@@ -10,10 +10,10 @@ import { createTrustStore } from './trust-store.mjs';
 import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
 import { createPurchaseReader } from '../cli/guarded-report.mjs';
-import { createPublicPaymentReader, publicPaymentInput } from './public-payment-inbox.mjs';
+import { createPublicAuditReader, createPublicPaymentReader, publicPaymentInput } from './public-payment-inbox.mjs';
 import { createPurchaseSnapshotReader, guardOrderInput } from './guarded-snapshot-inbox.mjs';
 
-export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, publicPaymentInbox } = {}) {
+export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, publicPaymentInbox, publicAuditInbox } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
   const server = new McpServer({ name: agentKit.name, version: agentKit.version });
   const wrap = fn => async args => {
@@ -28,6 +28,14 @@ export function createServer(client = createClient(), { protectedClient, guardIn
       inputSchema: publicPaymentInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(replay));
+  }
+  if (publicAuditInbox !== undefined) {
+    const verify = createPublicAuditReader(publicAuditInbox);
+    server.registerTool('verify_public_payment_audit', {
+      description: 'Verify a pinned post-settlement ML-DSA-65 audit of a public SOL payment offline, including Intel TDX evidence. The wallet signed with Ed25519. Finality is RPC-reported. This cannot establish a pre-signing review, prove consensus or authorize credit. Never substitute a record replay for a failed audit.',
+      inputSchema: publicPaymentInput,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, wrap(verify));
   }
   if (guardInbox !== undefined) {
     const verify = createPurchaseReader(guardInbox);
@@ -88,6 +96,7 @@ export async function start() {
   await createServer(client, {
     protectedClient,
     publicPaymentInbox: process.env.QAVVI_PUBLIC_PAYMENT_INBOX,
+    publicAuditInbox: process.env.QAVVI_PUBLIC_AUDIT_INBOX,
     guardInbox: process.env.QAVVI_GUARD_INBOX,
     guardSnapshotInbox: process.env.QAVVI_GUARD_SNAPSHOT_INBOX,
   }).connect(new StdioServerTransport());

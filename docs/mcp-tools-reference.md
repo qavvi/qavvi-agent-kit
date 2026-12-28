@@ -10,6 +10,7 @@
 | `verify_guarded_purchase` | `orderSha256` | Compare a saved order and reported balances in an opt-in local directory |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check an operator-pinned lock snapshot through the buyer’s deadline |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against a fixed local record and digest |
+| `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
 
 Discovery, inspection, quotes and preparation do not call the provider. Calls may have side effects and are never retried automatically. An HTTP 402 response returns `paymentRequired: true`, the challenge and `automaticallyPaid: false`. The local MCP server does not hold a wallet, sign transactions or accept treasury credentials.
 
@@ -51,6 +52,41 @@ For your own records, obtain the expected signature and lowercase SHA-256 digest
 - Set `QAVVI_PUBLIC_PAYMENT_INBOX` to an absolute directory to enable this tool. Leave it unset to keep the tool disabled.
 - Store a nonempty array of `signature` and `recordSha256` pairs in `pins.json` (64 KiB maximum). Invalid or duplicate signatures prevent startup. Restart the bridge to change or revoke pins.
 - Keep each original record in a regular file named `<recordSha256>.json` (5 MiB maximum). The bridge rereads the file on every request. An unknown signature, changed bytes including whitespace, or inconsistent evidence returns an error. The agent cannot choose a path, supply an RPC endpoint or replace a pin through this tool.
+
+## Verify a hardware audit offline
+
+Use `verify_public_payment_audit` to check a pinned Intel TDX worker’s audit of a public SOL transfer that Solana RPC reported as finalized. The tool checks the wallet’s Ed25519 signature, the worker’s ML-DSA-65 signature, the reported block position and the hardware evidence. It uses the bridge’s clock and cached Intel verification data. It never calls an RPC or fetches fresh evidence.
+
+The operator enables this tool separately from [record replay](#replay-a-saved-sol-payment). For the public example, first obtain [the payment bundle](../examples/solana/public-payment/README.md#verify-the-hardware-audit-offline). In the full Agent Kit checkout, place it at `payment.json` and set `BUNDLE_SHA256` to the 64 lowercase hex digits saved separately when you approved that bundle. Never take the expected hash from the file being checked.
+
+```sh
+(
+  set -eu
+  test "${#BUNDLE_SHA256}" -eq 64
+  printf '%s' "$BUNDLE_SHA256" | grep -Eq '^[0-9a-f]{64}$'
+  inbox="$(mktemp -d)"
+  sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
+  ref=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b
+  cp payment.json "$inbox/$BUNDLE_SHA256.json"
+  cp examples/solana/public-payment/reference.json "$inbox/$ref.json"
+  printf '[{"signature":"%s","bundleSha256":"%s","referenceSha256":"%s"}]\n' "$sig" "$BUNDLE_SHA256" "$ref" > "$inbox/pins.json"
+  QAVVI_PUBLIC_AUDIT_INBOX="$inbox" node bin/qavvi.mjs mcp
+)
+```
+
+Call `verify_public_payment_audit` with the public signature alone.
+
+```json
+{"signature":"4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF"}
+```
+
+For this example, expect `scope` of `archived-post-settlement-audit`, `hardwareVerified` and `referenceChecked` both true, and `referenceIdenticalBytes` false. The second record has a different RPC context slot. Both observations agree about the transfer. The tool cannot establish that the two sources are independent. The audit time (`issuedAt`, Unix milliseconds) is separate from transaction time. Finality remains RPC-reported. The result cannot establish pre-signing review or authorize signing, payment or credit.
+
+For other payments, use an absolute directory controlled by the operator. Protect it and its parents from agent and provider writes. Include only public evidence. Any caller with a matching signature can see the amount, fee, slot, audit time and evidence hashes.
+
+- At startup the bridge reads `pins.json` once (64 KiB maximum). Use one entry per signature. Restart to change pins. Unset `QAVVI_PUBLIC_AUDIT_INBOX` to disable this tool.
+- Each request checks the original bytes of the bundle (8 MiB maximum) and any pinned reference (5 MiB maximum). Name each regular file after its lowercase SHA-256 followed by `.json`. Omit `referenceSha256` to check only the bundle. If present, the reference must match both its digest and the transfer.
+- Missing, altered or expired evidence fails the audit. A successful record replay cannot replace it. The offline verifier cannot learn about later revocations. To refresh expired Intel data, the operator must prepare a new bundle, approve its digest and restart the bridge.
 
 ## Read a mainnet price
 
