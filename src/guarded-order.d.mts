@@ -28,6 +28,8 @@ export interface GuardedSnapshotInput extends GuardedOrder {
 
 export interface GuardedSnapshotReport extends GuardedSaleSettlement {
   readonly snapshotMatched: true;
+  /** Reported blockTime matched the snapshot's now, or was omitted or null. */
+  readonly reportedBlockTimeStatus: "matched" | "unavailable";
   /** The pinned build matches the capture's label. Execution is unproven. */
   readonly programExecutionVerified: false;
   readonly snapshotSha256: string;

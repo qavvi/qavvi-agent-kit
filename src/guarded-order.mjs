@@ -209,6 +209,7 @@ export function verifyGuardedOrderSnapshot(input) {
   return Object.freeze({
     ...report,
     snapshotMatched: true,
+    reportedBlockTimeStatus: blockTime === null ? "unavailable" : "matched",
     programExecutionVerified: false,
     programSha256,
     snapshotSha256,

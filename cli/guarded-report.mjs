@@ -108,6 +108,7 @@ export function verifyPurchaseSnapshotFiles(
     return Object.freeze({
       ...summary(verified, orderSha256, resultSha256),
       snapshotMatched: verified.snapshotMatched,
+      reportedBlockTimeStatus: verified.reportedBlockTimeStatus,
       snapshotSha256: verified.snapshotSha256,
       programSha256: verified.programSha256,
       programExecutionVerified: verified.programExecutionVerified,
