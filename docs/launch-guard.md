@@ -30,7 +30,13 @@ The buyer paid 20,000,000 simulated lamports and received 1,000,000 raw token un
 
 The two signatures cover the transaction. They do **not** authenticate the balance report. A matching report can be fabricated. The checker leaves `executionVerified`, `finalityVerified` and `custodyVerified` false. Never use this result alone to credit a payment, unlock funds or retry a trade.
 
-The full VM suite compares both token programs with the signed orders. It also rejects each failed trade, including a copy with a false success flag. To save a fresh SPL order, result and snapshot, run `npm run test:launch-guard -- "$PWD/guard-replay"` with a directory that does not already exist. The test runner prints the local program and snapshot digests. A different build may produce different digests.
+To save a fresh SPL order, result and snapshot, run `npm run test:launch-guard -- "$PWD/guard-replay"` with a directory that does not already exist. The test runner prints the local program and snapshot digests. A different build may produce different digests.
+
+### What the VM exporter checks
+
+The [exporter](../scripts/check-guard-reports.mjs) checks all four original Mollusk captures before creating the export directory. Each token program has a successful purchase and a failed attempt with one raw unit less in the vault. The failed attempt must use the same signed packet and bank slot, return the expected error and preserve every balance. Both attempts must stay within the signed compute budget. The suite also rejects a copy of the failed trade with its error cleared.
+
+Each capture must be a regular UTF-8 JSON file of at most 256 KiB. Duplicate fields, lossy number encodings and malformed bytes stop the entire export. The pins cover the emitted order, result, snapshot and program bytes. They do not authenticate the original VM run or establish on-chain settlement.
 
 ## Check the lock at the sale slot
 
