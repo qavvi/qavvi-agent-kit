@@ -18,20 +18,21 @@ export function verifyVoteRegistration(
   registration: string;
   proofVerified: true;
 };
-export interface VoteRegistrationPolicy {
+interface VoteIntentPolicy {
   readonly voteAccount: string;
-  readonly publicKey: Uint8Array;
   readonly withdrawer: string;
   readonly payer: string;
   readonly blockhash: string;
   readonly computeUnitLimit: number;
   readonly loadedAccountsDataSizeLimit: number;
 }
-/** Offline, strict single-operation verification. Supply all expected values independently. */
-export function verifyVoteRegistrationTransaction(
-  wire: Uint8Array,
-  expected: VoteRegistrationPolicy,
-): Readonly<{
+export interface VoteRegistrationPolicy extends VoteIntentPolicy {
+  readonly publicKey: Uint8Array;
+}
+export interface VoteUnregistrationPolicy extends VoteIntentPolicy {
+  readonly recipient: string;
+}
+interface VoteIntentReport {
   revision: typeof voteRegistrationRevision;
   voteAccount: string;
   registration: string;
@@ -44,9 +45,26 @@ export function verifyVoteRegistrationTransaction(
   fits4096: boolean;
   fits8192: boolean;
   signaturesVerified: true;
-  proofVerified: true;
   executionVerified: false;
-}>;
+}
+/** Offline, strict single-operation verification. Supply all expected values independently. */
+export function verifyVoteRegistrationTransaction(
+  wire: Uint8Array,
+  expected: VoteRegistrationPolicy,
+): Readonly<VoteIntentReport & { proofVerified: true }>;
+/** Verify signed unregistration intent only. Independently pin the expected refund recipient. */
+export function verifyVoteUnregistrationTransaction(
+  wire: Uint8Array,
+  expected: VoteUnregistrationPolicy,
+): Readonly<
+  VoteIntentReport & {
+    operation: "unregister";
+    recipient: string;
+    payerScheme: "Ed25519" | "ML-DSA-44";
+    currentAuthorityVerified: false;
+    refundVerified: false;
+  }
+>;
 /** Caller supplies all otherwise eligible records after authenticating the snapshot. */
 export function filterUniqueVoteKeys(
   candidates: readonly FinalityRegistration[],

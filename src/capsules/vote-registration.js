@@ -64,12 +64,13 @@ export function verifyVoteRegistration(voteAccount, data) {
   };
 }
 
-// A single canonical operation. Supply the authority, expected new key,
-// resource limits, and blockhash independently of the untrusted packet.
-export function verifyVoteRegistrationTransaction(wire, expected) {
+// The caller chooses the operation. Never infer it, the authority, or the
+// destination of the registration balance from an untrusted transaction.
+function inspectVoteIntent(wire, expected, operation) {
+  const removing = operation === "unregister";
   const e = fields(expected, [
     "voteAccount",
-    "publicKey",
+    removing ? "recipient" : "publicKey",
     "withdrawer",
     "payer",
     "blockhash",
@@ -80,15 +81,18 @@ export function verifyVoteRegistrationTransaction(wire, expected) {
     pda = deriveFinalityRegistration(vote);
   const payer = address(e.payer),
     withdrawer = address(e.withdrawer);
+  const recipient = removing ? address(e.recipient) : null;
   const separate = withdrawer !== payer;
+  // Refunds may go to either signer. No signer or refund destination
+  // may alias the vote account, registration PDA, or invoked program.
   const keys = [
-    payer,
-    ...(separate ? [withdrawer] : []),
+    ...new Set(removing ? [payer, withdrawer, recipient] : [payer, withdrawer]),
     pda,
     vote,
-    system,
+    ...(removing ? [] : [system]),
     voteProgram,
   ];
+  const writable = new Set(removing ? [payer, pda, recipient] : [payer, pda]);
   check(
     new Set(keys).size === keys.length,
     "Aliased vote registration accounts.",
@@ -111,32 +115,29 @@ export function verifyVoteRegistrationTransaction(wire, expected) {
     info.signers.length === (separate ? 2 : 1) &&
       info.feePayer === payer &&
       info.signers.at(-1).address === withdrawer &&
-      (!separate || info.feePayerScheme === "Ed25519") &&
+      (removing || !separate || info.feePayerScheme === "Ed25519") &&
       info.accountKeys.length === keys.length &&
       keys.every((key) => info.accountKeys.includes(key)) &&
-      info.writableAccountIndices.length === 2 &&
+      info.writableAccountIndices.length === writable.size &&
       info.writableAccountIndices.every((i) =>
-        [payer, pda].includes(info.accountKeys[i]),
+        writable.has(info.accountKeys[i]),
       ),
     "Invalid registration roles or account privileges.",
   );
   const [ix] = info.instructions;
-  const accounts = [vote, pda, withdrawer, payer, system];
+  const accounts = removing
+    ? [vote, pda, withdrawer, recipient]
+    : [vote, pda, withdrawer, payer, system];
   check(
     info.instructionCount === 1 &&
       ix.programId === voteProgram &&
-      ix.dataBytes === 3736 &&
-      ix.accountIndices.length === 5 &&
+      ix.dataBytes === (removing ? 4 : 3736) &&
+      ix.accountIndices.length === accounts.length &&
       ix.accountIndices.every((i, j) => info.accountKeys[i] === accounts[j]),
     "Unexpected Vote Program instruction or account order.",
   );
   const data = Uint8Array.from(atob(ix.dataBase64), (c) => c.charCodeAt(0));
-  const result = verifyVoteRegistration(vote, data);
-  check(
-    equalBytes(result.publicKey, copyBytes(e.publicKey, 1312)),
-    "Unexpected finalization key.",
-  );
-  return Object.freeze({
+  const report = {
     revision: voteRegistrationRevision,
     voteAccount: vote,
     registration: pda,
@@ -149,8 +150,40 @@ export function verifyVoteRegistrationTransaction(wire, expected) {
     fits4096: info.wireBytes <= 4096,
     fits8192: info.wireBytes <= 8192,
     signaturesVerified: true,
-    proofVerified: true,
     executionVerified: false,
+  };
+  return { report, data, e, payerScheme: info.feePayerScheme };
+}
+
+export function verifyVoteRegistrationTransaction(wire, expected) {
+  const { report, data, e } = inspectVoteIntent(wire, expected, "register");
+  const result = verifyVoteRegistration(report.voteAccount, data);
+  check(
+    equalBytes(result.publicKey, copyBytes(e.publicKey, 1312)),
+    "Unexpected finalization key.",
+  );
+  return Object.freeze({ ...report, proofVerified: true });
+}
+
+// SIMD-0772 instruction 22 is a four-byte discriminant with no public key
+// or proof of possession. The signed request cannot establish PDA state.
+export function verifyVoteUnregistrationTransaction(wire, expected) {
+  const { report, data, e, payerScheme } = inspectVoteIntent(
+    wire,
+    expected,
+    "unregister",
+  );
+  check(
+    new DataView(data.buffer).getUint32(0, true) === 22,
+    "Expected unregistration instruction 22.",
+  );
+  return Object.freeze({
+    ...report,
+    operation: "unregister",
+    recipient: e.recipient,
+    payerScheme,
+    currentAuthorityVerified: false,
+    refundVerified: false,
   });
 }
 

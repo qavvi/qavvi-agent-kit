@@ -214,6 +214,7 @@ try {
     "src/launch-guard-sdk.d.mts",
     "docs/launch-guard.md",
     "docs/simd-0772.md",
+    "docs/vote-registration.md",
     "cli/launch-guard.mjs",
     "cli/vote-registration.mjs",
     "cli/vote-input.mjs",

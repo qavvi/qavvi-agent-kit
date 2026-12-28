@@ -14,6 +14,7 @@ import {
   registrationChallenge,
   encodeVoteRegistration,
   verifyVoteRegistrationTransaction,
+  verifyVoteUnregistrationTransaction,
   voteRegistrationRevision,
 } from "../src/capsules/vote-registration.js";
 
@@ -27,6 +28,16 @@ const vote = "Vote111111111111111111111111111111111111111";
 function edSign(message, name, v2) {
   const sig = ed25519.sign(message, seed(name));
   return v2 ? concatBytes(byte(0), sig) : sig;
+}
+function typedSign(message, key, typed) {
+  return concatBytes(
+    byte(1, typed.bump),
+    key.publicKey,
+    ml_dsa44.sign(message, key.secretKey, {
+      context: bs58.decode(typed.address),
+      extraEntropy: false,
+    }),
+  );
 }
 
 // No signing interface for user-supplied keys. A different finalization key
@@ -84,14 +95,7 @@ export function registrationFixtures() {
         payload,
       );
       const signature = pq
-        ? concatBytes(
-            byte(1, typed.bump),
-            authority.publicKey,
-            ml_dsa44.sign(body, authority.secretKey, {
-              context: bs58.decode(withdrawer),
-              extraEntropy: false,
-            }),
-          )
+        ? typedSign(body, authority, typed)
         : edSign(body, "withdrawal", v2);
       const wire = concatBytes(
         body,
@@ -115,7 +119,89 @@ export function registrationFixtures() {
   return rows;
 }
 
+// Standalone instruction 22. Payer and withdrawer are always first.
+// If a signer also receives the refund, its privileges merge to writable.
+export function unregistrationFixtures() {
+  const voteAccount = ed("vote");
+  const registration = deriveFinalityRegistration(voteAccount);
+  const blockhash = bs58.encode(seed("blockhash"));
+  const computeUnitLimit = 200000,
+    loadedAccountsDataSizeLimit = 1048576;
+  const authority = ml_dsa44.keygen(seed("withdrawal"));
+  const sponsor = ml_dsa44.keygen(seed("rent"));
+  const typed = deriveMlDsa44Address(authority.publicKey);
+  const fee = deriveMlDsa44Address(sponsor.publicKey);
+  const rows = [];
+  for (const [v2, pq, separate, refund] of [
+    [false, false, false, "withdrawer"],
+    [false, false, true, "withdrawer"],
+    [false, false, true, "payer"],
+    [true, false, true, "other"],
+    [true, true, false, "withdrawer"],
+    [true, true, true, "other"],
+  ]) {
+    const withdrawer = pq ? typed.address : ed("withdrawal");
+    const payer = !separate ? withdrawer : pq ? fee.address : ed("rent");
+    const recipient = { withdrawer, payer, other: ed("recipient") }[refund];
+    const keys = [
+      payer,
+      ...(separate ? [withdrawer] : []),
+      registration,
+      ...(refund === "other" ? [recipient] : []),
+      voteAccount,
+      vote,
+    ];
+    const accounts = [voteAccount, registration, withdrawer, recipient];
+    const readonlySigned = separate && recipient !== withdrawer ? 1 : 0;
+    const body = concatBytes(
+      byte(v2 ? 130 : 129, separate ? 2 : 1, readonlySigned, 2),
+      u32(12),
+      bs58.decode(blockhash),
+      byte(1, keys.length),
+      ...keys.map((key) => bs58.decode(key)),
+      u32(computeUnitLimit),
+      u32(loadedAccountsDataSizeLimit),
+      byte(keys.indexOf(vote), 4, 4, 0),
+      byte(...accounts.map((key) => keys.indexOf(key))),
+      u32(22),
+    );
+    const signatures = [];
+    if (separate)
+      signatures.push(
+        pq ? typedSign(body, sponsor, fee) : edSign(body, "rent", v2),
+      );
+    signatures.push(
+      pq ? typedSign(body, authority, typed) : edSign(body, "withdrawal", v2),
+    );
+    rows.push({
+      wire: concatBytes(body, ...signatures),
+      expected: {
+        voteAccount,
+        withdrawer,
+        payer,
+        recipient,
+        blockhash,
+        computeUnitLimit,
+        loadedAccountsDataSizeLimit,
+      },
+    });
+  }
+  authority.secretKey.fill(0);
+  sponsor.secretKey.fill(0);
+  return rows;
+}
+
 function run(args) {
+  if (args.length === 1 && args[0] === "--demo-unregister") {
+    return {
+      revision: voteRegistrationRevision,
+      synthetic: true,
+      executionVerified: false,
+      cases: unregistrationFixtures().map(({ wire, expected }) =>
+        verifyVoteUnregistrationTransaction(wire, expected),
+      ),
+    };
+  }
   if (args.length === 1 && args[0] === "--demo") {
     const cases = registrationFixtures().map(({ wire, expected }) => {
       const report = verifyVoteRegistrationTransaction(wire, expected);
@@ -137,6 +223,12 @@ function run(args) {
       cases,
     };
   }
+  if (args.length === 3 && args[0] === "verify-unregister") {
+    return verifyVoteUnregistrationTransaction(
+      readPacket(args[1], 8192),
+      readVoteJson(args[2], 8192),
+    );
+  }
   if (args.length === 3 && args[0] === "verify") {
     const expected = readVoteJson(args[2], 8192);
     const bytes = Buffer.from(expected.publicKey, "base64");
@@ -151,7 +243,7 @@ function run(args) {
     });
   }
   throw Error(
-    "Usage: qavvi-vote-registration --demo | verify signed.bin policy.json",
+    "Usage: qavvi-vote-registration --demo | --demo-unregister | verify signed.bin policy.json | verify-unregister signed.bin policy.json",
   );
 }
 
@@ -164,7 +256,7 @@ if (
     console.log(JSON.stringify(run(process.argv.slice(2)), null, 2));
   } catch {
     console.error(
-      "Registration verification failed. Use --demo or verify signed.bin policy.json with independent policy inputs.",
+      "Vote verification failed. Use --demo or --demo-unregister. For signed.bin and policy.json, use verify or verify-unregister with independent policy inputs.",
     );
     process.exitCode = 1;
   }

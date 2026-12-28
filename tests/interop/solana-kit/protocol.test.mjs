@@ -3,15 +3,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  getAddressEncoder,
   getCompiledTransactionMessageDecoder,
   getCompiledTransactionMessageEncoder,
+  getProgramDerivedAddress,
   getTransactionDecoder,
   getTransactionEncoder,
   getTypedSignerAddress,
   ML_DSA_44_SIGNATURE_SCHEME,
 } from "@solana/kit";
 import { rehearseLaunchGuard } from "../../../cli/launch-guard.mjs";
-import { registrationFixtures } from "../../../cli/vote-registration.mjs";
+import {
+  registrationFixtures,
+  unregistrationFixtures,
+} from "../../../cli/vote-registration.mjs";
 
 async function roundtrip(wire) {
   const tx = getTransactionDecoder().decode(wire);
@@ -90,5 +95,49 @@ test("Solana Kit preserves all six signed SIMD-0772 registration cases", async (
       expected.withdrawer,
     );
     assert.equal(keys[payload.instructionAccountIndices[3]], expected.payer);
+  }
+});
+
+test("Solana Kit derives the unregister PDA and preserves refund roles and bytes", async () => {
+  const fixtures = unregistrationFixtures();
+  assert.equal(fixtures.length, 6);
+  const programAddress = "Vote111111111111111111111111111111111111111";
+  for (const { wire, expected } of fixtures) {
+    const { voteAccount, payer, withdrawer, recipient } = expected;
+    const [registration] = await getProgramDerivedAddress({
+      programAddress,
+      seeds: [
+        getAddressEncoder().encode(voteAccount),
+        "pq_finalization_vote_pubkey",
+      ],
+    });
+    const { tx, message } = await roundtrip(wire);
+    const keys = message.staticAccounts;
+    assert.equal(message.numInstructions, 1);
+    const [header] = message.instructionHeaders;
+    const [payload] = message.instructionPayloads;
+    assert.equal(keys[header.programAccountIndex], programAddress);
+    assert.deepEqual(payload.instructionData, Uint8Array.of(22, 0, 0, 0));
+    assert.deepEqual(
+      payload.instructionAccountIndices.map((i) => keys[i]),
+      [voteAccount, registration, withdrawer, recipient],
+    );
+    assert.deepEqual(Object.keys(tx.signatures), [
+      ...new Set([payer, withdrawer]),
+    ]);
+    const {
+      numSignerAccounts,
+      numReadonlySignerAccounts,
+      numReadonlyNonSignerAccounts,
+    } = message.header;
+    const writable = keys.filter((_, i) =>
+      i < numSignerAccounts
+        ? i < numSignerAccounts - numReadonlySignerAccounts
+        : i < keys.length - numReadonlyNonSignerAccounts,
+    );
+    assert.deepEqual(
+      new Set(writable),
+      new Set([payer, registration, recipient]),
+    );
   }
 });
