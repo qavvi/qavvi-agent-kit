@@ -2,6 +2,7 @@
 
 ## 0.36.0
 
+- [Replay a public Edgenet transaction with two ML-DSA-44 signers](docs/typed-signers.md#check-a-public-edgenet-sample) offline. The optional live test checks exact transaction digests for each reviewed cluster. Signing and settlement keep their original network pins.
 - [Capture, replay and compare completed SOL payments](examples/solana/public-payment/README.md) using the SDK or `qavvi-public-payment`. The SDK can also import original RPC result bytes. Two bundled mainnet records let you compare the wallet signature, balances, fee and position in the reported block offline. Finality still relies on RPC.
 - [Check project authority or a signed 90/10 allocation](docs/project-history.md) against a pinned account snapshot using the CLI or GitHub Action. The result applies to the archived slot. It cannot establish a payout.
 - Reject conflicting transaction IDs in settlement checks and public audits. Integrations that supply transaction IDs should use the signed transaction's first signature.

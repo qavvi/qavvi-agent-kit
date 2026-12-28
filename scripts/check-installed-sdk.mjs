@@ -33,6 +33,12 @@ await import(offline);
 const { replayPublicPaymentRecord, comparePublicPaymentRecords } =
   await import("@qavvi/capsules/public-payment");
 const installed = join(modules, sdk.name);
+const { inspectTypedTransaction } = await import("@qavvi/capsules/typed-signers");
+const pair = inspectTypedTransaction(readFileSync(join(installed, "examples/solana/edgenet-two-signers.bin")));
+assert.deepEqual(pair.signers.map(({ scheme }) => scheme), ["ML-DSA-44", "ML-DSA-44"]);
+assert.equal(pair.signaturesVerified, true);
+assert.equal(pair.broadcastSupported, false);
+assert.equal(pair.messageSha256, "01c59e8c2a276cee61c268e7117af4b20b069f37b68255d17a2a6cdda032c8ce");
 // npm can point the shared .bin link at capsules-baseline.
 const cli = join(installed, sdk.bin["qavvi-public-payment"]);
 const file = join(installed, "examples/solana/public-payment/record.json");

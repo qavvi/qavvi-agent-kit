@@ -28,13 +28,28 @@ The CLI exits with code 1 on failure. On success it prints a short JSON summary 
 
 ## Check a public Edgenet sample
 
-The following optional test in an Agent Kit checkout reads an existing transaction from finalized slot `544769`. It pins the cluster genesis and the transaction's SHA-256 digest, verifies the ML-DSA-44 signature locally and checks the RPC record for a successful transaction with a 5,000 lamport fee and matching payer debit.
+You can verify two ML-DSA-44 signatures over the same 391-byte message offline. The [signed transaction](../examples/solana/edgenet-two-signers.bin) came from Edgenet slot `2113421`. From a project with `@qavvi/capsules@0.36.0` installed, run the following command.
+
+```sh
+samples=node_modules/@qavvi/capsules/examples/solana
+node "$samples/typed-signers.mjs" --stdin < "$samples/edgenet-two-signers.bin"
+```
+
+Expect two `ML-DSA-44` entries, `signaturesVerified: true` and `broadcastSupported: false`. The file is 7,859 bytes. Its SHA-256 is `f179d4e8668895511a6b2b59bfbac91d269b0178f39bbb79995654a6be017dbf`. The signatures authenticate the message. Only RPC reports the block, fee and execution outcome.
+
+The optional live test in the Agent Kit checkout pairs each reviewed cluster with exact slots and signed transaction digests.
+
+| Edgenet genesis | Finalized slot | ML-DSA-44 signers | Reported fee in lamports |
+| --- | ---: | ---: | ---: |
+| `AE5oKD8UMTERYvmqBFaUepp6YFXUHzaeZfsxm4swKqFC` | 2113421 | 2 | 10,000 |
+| `AE5oKD8UMTERYvmqBFaUepp6YFXUHzaeZfsxm4swKqFC` | 2113495 | 1 | 5,000 |
+| `wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk` | 544769 | 1 | 5,000 |
 
 ```sh
 QAVVI_TEST_EDGENET_SIGNER=1 node --test tests/capsule-typed-signers.test.mjs
 ```
 
-The test reads public data and never submits a transaction. The sample was produced independently of Qavvi. The RPC supplies the execution record and finality. If the cluster resets or the block is pruned, the test fails instead of picking another transaction.
+The test reads public data and never submits a transaction. It fails on an unknown genesis, missing block, mismatched bytes or a cluster change during the check. This read-only test does not enable signing, settlement or simulation on another cluster.
 
 ## Check a fixture in your app
 

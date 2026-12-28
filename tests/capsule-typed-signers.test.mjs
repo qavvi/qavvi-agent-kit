@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import {
   createHash,
@@ -291,10 +292,51 @@ if (major > 24 || (major === 24 && minor >= 7)) {
   });
 }
 
-// Read a pre-existing public sample only on explicit opt-in. Edgenet may
-// reset, so both the original genesis hash and exact transaction are pinned.
+// These are read-only observations. They never change a signing or settlement pin.
+const pairDigest = "f179d4e8668895511a6b2b59bfbac91d269b0178f39bbb79995654a6be017dbf";
+const pairWire = readFileSync(new URL("../examples/solana/edgenet-two-signers.bin", import.meta.url));
+const original = "wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk";
+const december = "AE5oKD8UMTERYvmqBFaUepp6YFXUHzaeZfsxm4swKqFC";
+const samples = new Map([
+  [original, [
+    { slot: 544769, digest: "1998efef2a2d1740e6d1f839e0880aeab07751a16ef06dcd5dbca859fc8830d0",
+      count: 1, debit: 5000 },
+  ]],
+  [december, [
+    { slot: 2113495, digest: "adb1978faae71cbc9af75495b11102ba3db469639e7d8b2bb6d01cdb0b0f67a9",
+      count: 1, debit: 5000 },
+    { slot: 2113421, digest: pairDigest, count: 2, debit: 2237200 },
+  ]],
+]);
+
+function checkSignedBytes(bytes, sample) {
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), sample.digest);
+  const info = inspectTypedTransaction(bytes);
+  assert.equal(info.feePayer.scheme, "ML-DSA-44");
+  assert.equal(info.allMlDsa44, true);
+  assert.equal(info.signaturesVerified, true);
+  assert.equal(info.signers.length, sample.count);
+  assert.equal(new Set(info.signers.map((s) => s.address)).size, sample.count);
+  return info;
+}
+
+test("archived Edgenet v2 transaction needs both ML-DSA-44 signatures", () => {
+  const info = checkSignedBytes(pairWire, samples.get(december)[1]);
+  assert.equal(info.messageBytes, 391);
+  assert.equal(info.transactionBytes, 7859);
+  assert.equal(info.broadcastSupported, false);
+  assert.throws(() => checkSignedBytes(pairWire, samples.get(original)[0]));
+  const stride = (pairWire.length - info.messageBytes) / 2;
+  // Change one byte in each signature separately, without the file digest check.
+  for (const offset of [pairWire.length - 1 - stride, pairWire.length - 1]) {
+    const changed = Buffer.from(pairWire);
+    changed[offset] ^= 1;
+    assert.throws(() => inspectTypedTransaction(changed));
+  }
+});
+
 test(
-  "verify an independent ML-DSA-44 fee payer from finalized Edgenet slot 544769",
+  "verify ML-DSA-44 fee payers only at the pinned slots for the observed Edgenet genesis",
   { skip: process.env.QAVVI_TEST_EDGENET_SIGNER !== "1" },
   async () => {
     async function read(method, params) {
@@ -311,34 +353,28 @@ test(
       assert.equal(body.error, undefined);
       return body.result;
     }
-    assert.equal(
-      await read("getGenesisHash", []),
-      "wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk",
-    );
-    const block = await read("getBlock", [
-      544769,
-      {
+    const genesis = await read("getGenesisHash", []);
+    const pinned = samples.get(genesis);
+    assert.ok(pinned, "No reviewed signer records for this Edgenet genesis.");
+    for (const sample of pinned) {
+      const block = await read("getBlock", [sample.slot, {
         maxSupportedTransactionVersion: 2,
         commitment: "finalized",
         encoding: "base64",
         rewards: false,
-      },
-    ]);
-    assert.equal(block.transactions.length, 1);
-    const [{ version, transaction, meta }] = block.transactions;
-    assert.equal(version, 2);
-    assert.equal(transaction[1], "base64");
-    const bytes = Buffer.from(transaction[0], "base64");
-    assert.equal(
-      createHash("sha256").update(bytes).digest("hex"),
-      "1998efef2a2d1740e6d1f839e0880aeab07751a16ef06dcd5dbca859fc8830d0",
-    );
-    const info = inspectTypedTransaction(bytes);
-    assert.equal(info.feePayer.scheme, "ML-DSA-44");
-    assert.equal(info.allMlDsa44, true);
-    assert.equal(info.signaturesVerified, true);
-    assert.equal(meta.err, null);
-    assert.equal(meta.fee, 5000);
-    assert.equal(meta.preBalances[0] - meta.postBalances[0], meta.fee);
+      }]);
+      assert.equal(block.transactions.length, 1);
+      const [{ version, transaction, meta }] = block.transactions;
+      assert.equal(version, 2);
+      assert.equal(transaction[1], "base64");
+      const bytes = Buffer.from(transaction[0], "base64");
+      assert.equal(bytes.toString("base64"), transaction[0]);
+      checkSignedBytes(bytes, sample);
+      if (sample.digest === pairDigest) assert.deepEqual(bytes, pairWire);
+      assert.equal(meta.err, null);
+      assert.equal(meta.fee, sample.count * 5000);
+      assert.equal(meta.preBalances[0] - meta.postBalances[0], sample.debit);
+    }
+    assert.equal(await read("getGenesisHash", []), genesis);
   },
 );

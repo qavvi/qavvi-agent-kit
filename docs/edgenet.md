@@ -17,6 +17,8 @@ The second transaction debited 1,005,000 lamports from `mfeFx1xvbVUbfvfSfYzjpMP8
 
 ## Verify the two transactions
 
+On December 28, 2026, Edgenet returned a different genesis hash. The original transfer still verifies offline. Live settlement checks for the old cluster stop at the genesis mismatch. For a read-only example on the newer cluster, [verify a transaction with two ML-DSA-44 signers](typed-signers.md#check-a-public-edgenet-sample).
+
 [Download the public RPC records and signed bytes](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/edgenet-ml-dsa-transfer.json). From a checkout of the Agent Kit with Node.js 24.22.1 or later, run the following commands.
 
 ```sh

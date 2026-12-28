@@ -427,6 +427,7 @@ try {
     "programs/vault-tests/tests/pool.json",
     "docs/mainnet-pilot.md",
     "examples/solana/typed-signers.mjs",
+    "examples/solana/edgenet-two-signers.bin",
     "examples/solana/edgenet-swap.mjs",
     "examples/solana/edgenet-swap-setup.mjs",
     "examples/solana/edgenet-ml-dsa-swap.json",
