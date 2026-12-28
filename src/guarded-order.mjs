@@ -1,5 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { copyEvidence } from "./capsules/public-envelope.js";
+import { parseProjectJson } from "./project-json.mjs";
 import { amount, fields } from "./capsules/wire.js";
 import { binary } from "./capsules/finality-core.js";
 import { verifyGuardedSale, verifyGuardedSaleV2 } from "./guarded-sale.mjs";
@@ -220,4 +222,45 @@ export function verifyGuardedOrderSnapshot(input) {
     locked: state.locked,
     horizonEnd: state.horizonEnd,
   });
+}
+
+// Only the original result bytes retain duplicate fields and the exact number
+// spellings. Hash and decode the same private copy, including any whitespace.
+const resultLimit = 131072;
+function verifyOrderBytes(input, verify) {
+  try {
+    const pinned = Object.hasOwn(input, "resultSha256");
+    const { resultBytes, resultSha256: expected, ...order } = fields(input, [
+      "orderJson",
+      "orderSha256",
+      "resultBytes",
+      ...(pinned ? ["resultSha256"] : []),
+      ...(verify === verifyGuardedOrderSnapshot
+        ? ["snapshotJson", "snapshotSha256", "programSha256"]
+        : []),
+    ]);
+    const bytes = copyEvidence(resultBytes, resultLimit);
+    const resultSha256 = digest(bytes);
+    check(!pinned || expected === resultSha256);
+    const record = parseProjectJson(bytes, resultLimit);
+    const report = verify({ ...order, record });
+    return Object.freeze({
+      ...report,
+      resultSha256,
+      ...(pinned && { resultDigestChecked: true }),
+    });
+  } catch (error) {
+    // SyntaxError from the JSON parser can contain private report text.
+    if (error instanceof SyntaxError)
+      throw new SyntaxError("Invalid guarded purchase JSON.");
+    throw new Error("Guarded purchase evidence mismatch.");
+  }
+}
+
+export function verifyGuardedOrderReportBytes(input) {
+  return verifyOrderBytes(input, verifyGuardedOrderReport);
+}
+
+export function verifyGuardedOrderSnapshotBytes(input) {
+  return verifyOrderBytes(input, verifyGuardedOrderSnapshot);
 }

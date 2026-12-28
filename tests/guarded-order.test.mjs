@@ -23,6 +23,7 @@ import {
 import {
   prepareGuardedOrder,
   verifyGuardedOrderReport,
+  verifyGuardedOrderReportBytes,
 } from "qavvi-agent-kit/solana/launch-guard";
 import { guardedSettlementFixture } from "./helpers/guarded-settlement.mjs";
 
@@ -60,6 +61,10 @@ for (const typed of [false, true])
         assert.ok(Object.isFrozen(order));
         const result = verifyGuardedOrderReport({ ...order, record });
         assert.equal(result.version, typed ? 2 : "legacy");
+        const resultBytes = Buffer.from(JSON.stringify(record));
+        assert.deepEqual(verifyGuardedOrderReportBytes({ ...order, resultBytes }), {
+          ...result, resultSha256: hash(resultBytes),
+        });
         assert.equal(result.buyerDebitLamports, "20010000");
         assert.equal(result.finalityVerified, false);
         assert.throws(() =>

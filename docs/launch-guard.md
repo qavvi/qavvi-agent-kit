@@ -88,9 +88,35 @@ node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json"
   "$base.snapshot.json" "$capture" "$program" --result-sha256 "$report"
 ```
 
-On success, both commands print `resultSha256`. Only a successful pinned check adds `resultDigestChecked: true`. A mismatch exits with status 1 and no JSON output. All signature, balance and applicable lock checks still run on matching bytes. The SDK functions above take a parsed record, so check the original bytes separately before passing them to the SDK.
+On success, both commands print `resultSha256`. Only a successful pinned check adds `resultDigestChecked: true`. A mismatch exits with status 1 and no JSON output. All signature, balance and applicable lock checks still run on matching bytes.
 
 A matching digest cannot prove that the reporter told the truth, that the program ran or that the trade settled. For example, the balance check accepts slots within the approved window. The snapshot check also requires the exact slot of the capture.
+
+## Check a report in a browser
+
+Use the SDK built from this checkout for these byte readers. They are not in the 0.37.0 release. Read the original UTF-8 result object without a JSON-RPC wrapper. Parsing and reserializing it first can hide duplicate fields or round a slot number. Both readers accept a non-shared `Uint8Array` of 1 to 131072 bytes. They check the digest and parse the same copy. They reject ambiguous JSON, invalid UTF-8, a byte order mark and nesting deeper than 32 levels. Use `JSON.stringify` spellings for strings and numbers. Pretty printing is fine, but changes the digest.
+
+For a saved capture, supply the original order, capture and program pins from your own records. This example also requires a previously saved result digest.
+
+```js
+import { verifyGuardedOrderSnapshotBytes } from "@qavvi/capsules/launch-guard";
+
+export async function checkReport(file, order, capture, resultSha256) {
+  if (file.size < 1 || file.size > 131072) throw new Error("Unexpected report size.");
+  const resultBytes = new Uint8Array(await file.arrayBuffer());
+  return verifyGuardedOrderSnapshotBytes({
+    orderJson: order.orderJson,
+    orderSha256: order.orderSha256,
+    snapshotJson: capture.snapshotJson,
+    snapshotSha256: capture.snapshotSha256,
+    programSha256: capture.programSha256,
+    resultBytes,
+    resultSha256,
+  });
+}
+```
+
+For a balance check alone, call `verifyGuardedOrderReportBytes({ orderJson, orderSha256, resultBytes, resultSha256 })`. If you have no prior result digest, omit the `resultSha256` property entirely. Both readers return the computed digest. Only a successful comparison with a supplied pin sets `resultDigestChecked`. The existing `record` APIs still work for parsed data, but cannot establish the identity of the original file. Neither type of check proves on-chain execution or finality.
 
 ## Save an order before collecting a report
 
