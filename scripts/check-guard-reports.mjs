@@ -153,8 +153,10 @@ for (const [inbox, pins] of inboxes) {
     },
   );
   const replay = createPurchaseSnapshotReader(inbox);
-  for (const { orderSha256 } of pins) {
+  for (const { orderSha256, resultSha256 } of pins) {
     const report = replay({ orderSha256 });
+    assert.equal(report.resultDigestChecked, true);
+    assert.equal(report.resultSha256, resultSha256);
     assert.equal(report.snapshotMatched, true);
     assert.equal(report.reportedBlockTimeStatus, "unavailable");
     assert.equal(report.locked, "50000000");

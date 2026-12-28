@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { verifyPurchaseSnapshotFiles } from "../cli/guarded-report.mjs";
+import {
+  verifyPurchaseFiles,
+  verifyPurchaseSnapshotFiles,
+} from "../cli/guarded-report.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const orderSha256 =
@@ -87,6 +90,80 @@ test("verify-snapshot reports an unavailable block time when the fixture omits i
   const summary = verifyPurchaseSnapshotFiles(...args);
   assert.ok(Object.isFrozen(summary));
   assert.deepEqual(summary, report);
+});
+
+for (const [command, files, verify] of [
+  ["verify", args.slice(0, 3), verifyPurchaseFiles],
+  ["verify-snapshot", args, verifyPurchaseSnapshotFiles],
+]) {
+  const pin = "--result-sha256";
+  const digest = balances.resultSha256;
+  const reject = (input) => {
+    const { status, stdout, stderr } = run(input, command);
+    assert.equal(status, 1);
+    assert.equal(stdout, "");
+    assert.match(stderr, /^(Could not verify the guarded purchase|Usage: qavvi-launch-guard )/);
+    assert.doesNotMatch(stderr, /private-|\.json:|\b[0-9a-f]{64}\b|\n +at /);
+  };
+
+  test(command + " can require the exact saved report, including its final newline", (t) => {
+    const baseline = verify(...files);
+    assert.ok(!Object.hasOwn(baseline, "resultDigestChecked"));
+    const pinned = run([...files, pin, digest], command);
+    assert.equal(pinned.status, 0, pinned.stderr);
+    assert.equal(pinned.stderr, "");
+    assert.deepEqual(JSON.parse(pinned.stdout), { ...baseline, resultDigestChecked: true });
+
+    const path = join(scratch(t), "private-result.json");
+    const changed = files.with(1, path);
+    const text = readFileSync(result, "utf8") + "\n";
+    writeFileSync(path, text);
+    assert.deepEqual(verify(...changed), { ...baseline, resultSha256: hash(text) });
+    reject([...changed, pin, digest]);
+    assert.deepEqual(verify(...changed, hash(text)), {
+      ...baseline, resultSha256: hash(text), resultDigestChecked: true,
+    });
+
+    // Even a trusted file digest cannot override inconsistent payment amounts.
+    const invalid = JSON.parse(text);
+    invalid.meta.postBalances[0]++;
+    const bad = JSON.stringify(invalid);
+    writeFileSync(path, bad);
+    reject([...changed, pin, hash(bad)]);
+  });
+
+  test(command + " rejects incorrect, incomplete and misplaced result pins", () => {
+    for (const extra of [[undefined], [null], [""], [digest, digest]])
+      assert.throws(() => verify(...files, ...extra));
+    for (const tail of [
+      [pin], [pin, "private-value"], [pin, digest.slice(1)],
+      [pin, digest.toUpperCase()], [pin, orderSha256],
+      [pin, digest, pin, digest], ["--sha256", digest],
+    ]) reject([...files, ...tail]);
+    reject([pin, digest, ...files]);
+  });
+}
+
+test("the file reader compares the result digest before decoding untrusted JSON", (t) => {
+  const path = join(scratch(t), "private-malformed.json");
+  writeFileSync(path, "{");
+  assert.throws(
+    () => verifyPurchaseFiles(order, path, orderSha256, balances.resultSha256),
+    { message: "Guarded purchase evidence mismatch." },
+  );
+  assert.throws(() => verifyPurchaseFiles(order, path, orderSha256, hash("{")), SyntaxError);
+});
+
+test("a result pin catches a different permitted slot without weakening snapshot checks", (t) => {
+  const path = join(scratch(t), "private-slot.json");
+  const text = JSON.stringify({ ...JSON.parse(readFileSync(result)), slot: 1001 });
+  writeFileSync(path, text);
+  const changed = args.with(1, path);
+  const purchase = changed.slice(0, 3);
+  assert.equal(verifyPurchaseFiles(...purchase).slot, 1001);
+  assert.throws(() => verifyPurchaseFiles(...purchase, balances.resultSha256));
+  assert.equal(verifyPurchaseFiles(...purchase, hash(text)).slot, 1001);
+  assert.throws(() => verifyPurchaseSnapshotFiles(...changed, hash(text)));
 });
 
 test("verify-snapshot distinguishes matching and null block times", (t) => {

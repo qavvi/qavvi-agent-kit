@@ -237,29 +237,29 @@ if (
   process.argv[1] !== "-" &&
   import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
 ) {
-  if (process.argv.length === 9 && process.argv[2] === "verify-snapshot") {
+  const [command, ...args] = process.argv.slice(2);
+  const snapshot = command === "verify-snapshot";
+  const required = snapshot ? 6 : 3;
+  const flag = args.indexOf("--result-sha256");
+  const valid = flag === -1
+    ? args.length === required
+    : flag === required && args.length === required + 2;
+  if ((snapshot || command === "verify") && valid) {
     try {
-      const report = verifyPurchaseSnapshotFiles(...process.argv.slice(3));
-      console.log(JSON.stringify(report, null, 2));
+      const verify = snapshot ? verifyPurchaseSnapshotFiles : verifyPurchaseFiles;
+      if (flag !== -1) args.splice(flag, 1);
+      console.log(JSON.stringify(verify(...args), null, 2));
     } catch {
       console.error(
-        "Could not verify the guarded purchase snapshot. Check the order, report, snapshot and independent pins.",
+        snapshot
+          ? "Could not verify the guarded purchase snapshot. Check the order, report, snapshot and independent pins."
+          : "Could not verify the guarded purchase. Check the pinned order, signed packet and balance report.",
       );
       process.exitCode = 1;
     }
-  } else if (process.argv.length === 6 && process.argv[2] === "verify") {
-    try {
-      const report = verifyPurchaseFiles(...process.argv.slice(3));
-      console.log(JSON.stringify(report, null, 2));
-    } catch {
-      console.error(
-        "Could not verify the guarded purchase. Check the pinned order, signed packet and balance report.",
-      );
-      process.exitCode = 1;
-    }
-  } else if (process.argv.length !== 3 || process.argv[2] !== "--demo") {
+  } else if (command !== "--demo" || args.length !== 0) {
     console.error(
-      "Usage: qavvi-launch-guard --demo | verify order.json result.json order-sha256 | verify-snapshot order.json result.json order-sha256 snapshot.json snapshot-sha256 program-sha256",
+      "Usage: qavvi-launch-guard --demo | verify order.json result.json order-sha256 [--result-sha256 HEX] | verify-snapshot order.json result.json order-sha256 snapshot.json snapshot-sha256 program-sha256 [--result-sha256 HEX]",
     );
     process.exitCode = 1;
   } else {

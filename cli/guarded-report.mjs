@@ -37,21 +37,32 @@ function parse(bytes) {
   return data;
 }
 
-function readPurchase(orderFile, resultFile, orderSha256) {
+function readPurchase(orderFile, resultFile, orderSha256, resultPin) {
   checkPin(orderSha256);
+  // An omitted pin keeps the original behavior. Reject explicit empty,
+  // undefined or repeated pins instead of silently skipping the check.
+  requireMatch(resultPin.length <= 1);
+  const pinned = resultPin.length === 1;
+  if (pinned) checkPin(resultPin[0]);
   const orderJson = decode(readPacket(orderFile, 16384));
   const resultBytes = readPacket(resultFile, 131072);
+  // Check the exact bounded read before parsing. Never reopen the report.
+  const resultSha256 = digest(resultBytes);
+  if (pinned) requireMatch(resultSha256 === resultPin[0]);
   return {
     input: { orderJson, orderSha256, record: parse(resultBytes) },
-    resultSha256: digest(resultBytes),
+    digests: {
+      orderSha256,
+      resultSha256,
+      ...(pinned && { resultDigestChecked: true }),
+    },
   };
 }
 
-function summary(verified, orderSha256, resultSha256) {
+function summary(verified, digests) {
   // Nothing from free-form fields in a report should enter an agent's context.
   return {
-    orderSha256,
-    resultSha256,
+    ...digests,
     version: verified.version,
     scope: verified.evidence,
     feeFreeRehearsal: verified.feeLamports === "0",
@@ -71,18 +82,24 @@ function summary(verified, orderSha256, resultSha256) {
   };
 }
 
-export function verifyPurchaseFiles(orderFile, resultFile, orderSha256) {
-  const { input, resultSha256 } = readPurchase(
+export function verifyPurchaseFiles(
+  orderFile,
+  resultFile,
+  orderSha256,
+  ...resultPin
+) {
+  const { input, digests } = readPurchase(
     orderFile,
     resultFile,
     orderSha256,
+    resultPin,
   );
   const verified = verifyGuardedOrderReport(input);
-  return Object.freeze(summary(verified, orderSha256, resultSha256));
+  return Object.freeze(summary(verified, digests));
 }
 
-// The caller supplies all three pins independently. Never infer a pin from
-// the report or snapshot, or fall back to a balance-only check on failure.
+// The order, snapshot and program pins remain mandatory even if the caller
+// also pins the report. Never fall back to balance-only checks on failure.
 export function verifyPurchaseSnapshotFiles(
   orderFile,
   resultFile,
@@ -90,14 +107,16 @@ export function verifyPurchaseSnapshotFiles(
   snapshotFile,
   snapshotSha256,
   programSha256,
+  ...resultPin
 ) {
   try {
     checkPin(snapshotSha256);
     checkPin(programSha256);
-    const { input, resultSha256 } = readPurchase(
+    const { input, digests } = readPurchase(
       orderFile,
       resultFile,
       orderSha256,
+      resultPin,
     );
     const verified = verifyGuardedOrderSnapshot({
       ...input,
@@ -106,7 +125,7 @@ export function verifyPurchaseSnapshotFiles(
       programSha256,
     });
     return Object.freeze({
-      ...summary(verified, orderSha256, resultSha256),
+      ...summary(verified, digests),
       snapshotMatched: verified.snapshotMatched,
       reportedBlockTimeStatus: verified.reportedBlockTimeStatus,
       snapshotSha256: verified.snapshotSha256,

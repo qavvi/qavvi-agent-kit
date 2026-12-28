@@ -81,8 +81,10 @@ test("snapshot MCP replays the VM through the CLI verifier with no network or mo
     file(example, "snapshot"),
     snapshotSha256,
     programSha256,
+    pins.resultSha256,
   );
   assert.ok(summary.snapshotMatched && summary.signaturesVerified);
+  assert.equal(summary.resultDigestChecked, true);
   assert.equal(summary.reportedBlockTimeStatus, "unavailable");
   assert.equal(summary.scope, "reported-balances");
   assert.equal(summary.locked, "50000000");
@@ -141,6 +143,7 @@ test("only the snapshot tool compares the pinned report time with the snapshot c
     );
     assert.ok(balances.reportedBalancesMatch);
     assert.ok(!Object.hasOwn(balances, "reportedBlockTimeStatus"));
+    assert.ok(!Object.hasOwn(balances, "resultDigestChecked"));
     if (blockTime === now + 1) {
       // Pinning the exact bytes cannot override a conflicting clock.
       await rejected(client);
@@ -296,6 +299,7 @@ test("stdio snapshot verification requires its own explicit opt-in", async () =>
         const report = JSON.parse((await call(client)).content[0].text);
         assert.ok(report.snapshotMatched);
         assert.equal(report.resultSha256, pins.resultSha256);
+        assert.equal(report.resultDigestChecked, true);
       }
     } finally {
       await client.close();

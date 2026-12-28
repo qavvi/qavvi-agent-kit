@@ -70,6 +70,28 @@ Keep the order digest at approval time. Select the allowed program digest from a
 
 **Trust boundary.** `snapshotMatched` means these inputs agree. A file digest cannot authenticate a bank or prove the selected program ran. The checker leaves `programExecutionVerified`, `executionVerified`, `finalityVerified` and `custodyVerified` false. The result cannot authorize payment credit or release.
 
+## Pin the exact balance report
+
+The signed order fixes the terms of a purchase. You can also check that a later replay uses the exact report you previously accepted. Save its SHA-256 separately at that time, including any final newline in the bytes you hash. Recomputing the expected digest from the file under review would allow a replacement to pass.
+
+Both commands below use the synthetic VM recording. Run them from the updated source checkout. The `--result-sha256` flag is unavailable in the 0.37.0 release. It takes 64 lowercase hexadecimal characters and must come last, after all required arguments.
+
+```sh
+id=2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083
+report=e9a5dc7fc7f4ac3da37c9689f00538d98f2ccb147c2e9fe80bcea01e8c7e7e3a
+capture=454574b4e0ac310e9a8b31e2652526e756e3cd52b2af3c8b0ec73d053bb3b432
+program=df4b17fec084fa2e8d21bb49bcd753bbdb2ab00bdcc7805e452f57c53a8b3b5b
+base=examples/solana/launch-guard/$id
+node cli/launch-guard.mjs verify "$base.order.json" "$base.result.json" "$id" \
+  --result-sha256 "$report"
+node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json" "$id" \
+  "$base.snapshot.json" "$capture" "$program" --result-sha256 "$report"
+```
+
+On success, both commands print `resultSha256`. Only a successful pinned check adds `resultDigestChecked: true`. A mismatch exits with status 1 and no JSON output. All signature, balance and applicable lock checks still run on matching bytes. The SDK functions above take a parsed record, so check the original bytes separately before passing them to the SDK.
+
+A matching digest cannot prove that the reporter told the truth, that the program ran or that the trade settled. For example, the balance check accepts slots within the approved window. The snapshot check also requires the exact slot of the capture.
+
 ## Save an order before collecting a report
 
 An application can pin the signed packet and its own fee ceiling after checking the user's terms. Save the exact returned JSON and keep the digest in the application's own order records. The digest covers the file bytes, including any whitespace. Never accept the expected digest from the same untrusted source as the result.
@@ -116,7 +138,7 @@ The MCP server requires the full Agent Kit. From that checkout, try the archived
 QAVVI_GUARD_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" node bin/qavvi.mjs mcp
 ```
 
-The result matches [the CLI snapshot check](#check-the-lock-at-the-sale-slot). For this recording, `snapshotMatched` is true, `locked` is `"50000000"` raw units, `pendingAmount` is `"0"` and `horizonEnd` is `1800003600`. These are simulated values. The report stays scoped to `reported-balances`. It cannot establish program execution, settlement, finality, custody or the current lock.
+The result matches [the CLI snapshot check with the report pinned](#pin-the-exact-balance-report). The snapshot tool always requires the operator's result digest and returns `resultDigestChecked: true` on success. The balance-only tool does not check a result pin. For this recording, `snapshotMatched` is true, `locked` is `"50000000"` raw units, `pendingAmount` is `"0"` and `horizonEnd` is `1800003600`. These are simulated values. The report stays scoped to `reported-balances`. It cannot establish program execution, settlement, finality, custody or the current lock.
 
 For your own replay, use an absolute, operator-controlled directory. Keep it and its parent directories protected from writes by the agent and evidence providers. Store `<orderSha256>.order.json`, `<orderSha256>.result.json` and `<orderSha256>.snapshot.json` as regular files beside [pins.json](../examples/solana/launch-guard/pins.json). The manifest is a nonempty JSON array with one entry per approved order and exactly four lowercase SHA-256 digests per entry.
 
