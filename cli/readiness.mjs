@@ -18,8 +18,11 @@ qavvi-readiness --id EDGENET_ID [--save-record new.json]
 
 Optional flags
   --wire-only        Inspect only signed bytes in a JSON record, ignoring execution data
-  --min-free N       Require N projected free bytes (default 0)
+  --min-free N       Require N free bytes after migrating all signers (default 0)
   --require-ml       Require all current signatures to be ML-DSA-44
+  --require-ml-payer Require the current fee payer to use ML-DSA-44
+  --signer-plan LIST Estimate a v2 layout in signer order, e.g. ML-DSA-44,Ed25519
+                     Payer first. No ML downgrades. Policy checks stay unchanged.
   --require-replay   Require successful supported local balance checks
   --replay           Execute a supported SOL transfer in local LiteSVM
   --simulate N       Send a signature-stripped copy to Edgenet for 1 to 10 simulations
@@ -62,6 +65,8 @@ async function run() {
       "wire-only": flag,
       "min-free": str,
       "require-ml": flag,
+      "require-ml-payer": flag,
+      "signer-plan": str,
       "require-replay": flag,
       simulate: str,
       record: str,
@@ -75,6 +80,11 @@ async function run() {
     tokens.filter((t) => t.kind === "option").length === Object.keys(v).length,
   );
   const minFreeBytes = count(v["min-free"] ?? "0", 8192);
+  const plan = v["signer-plan"];
+  // Reject invalid lists before any optional Edgenet lookup. The SDK
+  // binds positions to the verified transaction once we have the bytes.
+  if (plan !== undefined)
+    valid(/^(?:ML-DSA-44|Ed25519)(?:,(?:ML-DSA-44|Ed25519)){0,11}$/.test(plan));
   const samples = v.simulate === undefined ? 0 : count(v.simulate, 10, 1);
   valid(
     v.id !== undefined
@@ -115,12 +125,15 @@ async function run() {
   phase = "verify signed transaction bytes";
   const {
     inspection: tx,
+    signerPlan,
     policy,
     passesPolicy,
     issues,
   } = assessReadiness(wire, {
     minFreeBytes,
     requireMlDsa44: !!v["require-ml"],
+    requireMlDsa44Payer: v["require-ml-payer"],
+    signerPlan: plan?.split(","),
   });
   if (v.rpc) {
     phase = "read the finalized Edgenet transaction";
@@ -174,6 +187,7 @@ async function run() {
         lookupCount: tx.lookupCount,
         projection: tx.projection,
         projectionUnavailableReason: tx.projectionUnavailableReason,
+        signerPlan,
         policy,
         issues,
         execution: report,

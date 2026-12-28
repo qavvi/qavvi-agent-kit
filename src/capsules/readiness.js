@@ -1,5 +1,6 @@
 // Read-only entry point. Live faucet rehearsals require a separate import.
 import { inspectReadiness } from "./readiness-inspect.js";
+import { planSignerBudget } from "./benchmark.js";
 export { inspectReadiness } from "./readiness-inspect.js";
 export { benchmarkEdgenet } from "./readiness-simulate.js";
 export {
@@ -10,22 +11,63 @@ export {
   signedBytesFromRecord,
 } from "./readiness-execution.js";
 
+function projectSigners(tx, plan) {
+  if (
+    !Array.isArray(plan) ||
+    plan.length !== tx.signers.length ||
+    Reflect.ownKeys(plan).length !== plan.length + 1
+  )
+    throw Error("Expected one signer plan entry per signed position.");
+  const schemes = tx.signers.map(({ scheme }, i) => {
+    // Read only explicit entries. Each existing ML signer must stay ML.
+    const entry = Object.getOwnPropertyDescriptor(plan, i);
+    const value = entry?.value;
+    if (value !== "ML-DSA-44" && !(value === "Ed25519" && scheme === value))
+      throw Error("Invalid signer plan or signature scheme downgrade.");
+    return value;
+  });
+  const mlDsa44 = schemes.filter((s) => s === "ML-DSA-44").length;
+  const ed25519 = schemes.length - mlDsa44;
+  // Use the v2 projection, including its unresolved-layout restriction.
+  const projection =
+    tx.projection &&
+    planSignerBudget({
+      messageBytes: tx.projection.messageBytes,
+      mlDsa44,
+      ed25519,
+    });
+  return { schemes, feePayerScheme: schemes[0], mlDsa44, ed25519, projection };
+}
+
 export function assessReadiness(wire, policy = {}) {
   if (
     !policy ||
     typeof policy !== "object" ||
     Array.isArray(policy) ||
     Object.keys(policy).some(
-      (k) => !["minFreeBytes", "requireMlDsa44"].includes(k),
+      (key) =>
+        ![
+          "minFreeBytes",
+          "requireMlDsa44",
+          "requireMlDsa44Payer",
+          "signerPlan",
+        ].includes(key),
     )
   )
     throw Error("Unknown readiness policy.");
-  const { minFreeBytes = 0, requireMlDsa44 = false } = policy;
+  const {
+    minFreeBytes = 0,
+    requireMlDsa44 = false,
+    requireMlDsa44Payer,
+    signerPlan,
+  } = policy;
   if (
     !Number.isSafeInteger(minFreeBytes) ||
     minFreeBytes < 0 ||
     minFreeBytes > 8192 ||
-    typeof requireMlDsa44 !== "boolean"
+    typeof requireMlDsa44 !== "boolean" ||
+    (requireMlDsa44Payer !== undefined &&
+      typeof requireMlDsa44Payer !== "boolean")
   )
     throw Error("Invalid readiness policy.");
   const inspection = inspectReadiness(wire);
@@ -36,12 +78,23 @@ export function assessReadiness(wire, policy = {}) {
     issues.push("insufficient-room");
   if (requireMlDsa44 && inspection.ed25519 !== 0)
     issues.push("ed25519-present");
-  return {
+  else if (requireMlDsa44Payer && inspection.feePayerScheme !== "ML-DSA-44")
+    issues.push("payer-not-ml");
+  const result = {
     inspection,
     policy: { minFreeBytes, requireMlDsa44 },
     issues,
     passesPolicy: issues.length === 0,
   };
+  if (requireMlDsa44Payer !== undefined)
+    result.policy.requireMlDsa44Payer = requireMlDsa44Payer;
+  // A planned signer never satisfies a signature or full-size requirement.
+  if (signerPlan !== undefined) {
+    const { schemes, ...estimate } = projectSigners(inspection, signerPlan);
+    result.policy.signerPlan = schemes;
+    result.signerPlan = estimate;
+  }
+  return result;
 }
 
 // Only carry a bounded transfer amount into the optional disposable rehearsal.

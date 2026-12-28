@@ -66,6 +66,39 @@ Replace `fixtures/signed.bin` with a path inside your checkout. To test the migr
 
 [Our workflow](https://github.com/qavvi/qavvi-agent-kit/blob/main/.github/workflows/solana-readiness.yml) pins an exact Action revision and requires balance replay on a recorded transaction. A matching snapshot alone cannot establish consensus finality.
 
+## Plan a signer migration in stages
+
+A service can migrate its fee payer before every customer migrates their wallet. To check the service today and budget for the next step, run the following command from this source checkout with a signed two-signer transaction. The published 0.34.0 CLI predates these flags.
+
+```sh
+node cli/readiness.mjs signed.bin --require-ml-payer --signer-plan ML-DSA-44,Ed25519 --min-free 528
+```
+
+* `--require-ml-payer` checks the actual fee payer. An Ed25519 payer fails with `payer-not-ml`, even if the plan upgrades it. The stricter `--require-ml` checks all current signatures and reports `ed25519-present` for any Ed25519 signer.
+* `--signer-plan` takes one scheme per signer in signed order, payer first. Separate `Ed25519` and `ML-DSA-44` entries with commas and no spaces. Existing ML-DSA-44 signers must stay ML-DSA-44. Invalid plans exit 2.
+* `--min-free` always applies to the full migration. An unresolved lookup table leaves both projections unavailable and fails the size check.
+
+Run this JavaScript example from the Agent Kit checkout to reproduce the [Readiness Action's mixed transfer](https://github.com/qavvi/solana-readiness-action/blob/3cee198c45c465fc6646cd3134e08b903dc0bd97/README.md#plan-a-migration-in-stages) without a wallet or RPC.
+
+```js
+import { readFileSync } from "node:fs";
+import { assessReadiness } from "qavvi-agent-kit/solana/readiness";
+
+const path = "tests/interop/solana-kit/fixtures/mixed.json";
+const rows = JSON.parse(readFileSync(path, "utf8"));
+const original = rows.find((row) => row.name === "original");
+const result = assessReadiness(Buffer.from(original.wireBase64, "base64"), {
+  requireMlDsa44Payer: true,
+  signerPlan: ["ML-DSA-44", "Ed25519"],
+  minFreeBytes: 528,
+});
+console.log(result.inspection.feePayerScheme, result.passesPolicy); // ML-DSA-44 true
+console.log(result.signerPlan.projection.remainingBytes); // 4197
+console.log(result.inspection.projection.remainingBytes); // 528
+```
+
+The synthetic transaction uses 3,995 bytes. Migrating the sender increases the estimate to 7,664 bytes. Requiring 529 free bytes fails the check even though the intermediate plan fits. These estimates leave the signed bytes unchanged and establish no network activation or execution.
+
 ## Reproduce the example
 
 Use Node 22.13 or later in a clean project. The archive is a raw [RPC transaction result](https://solana.com/docs/rpc/http/gettransaction). The public example used disposable addresses. The ML-DSA-44 signer paid 5,000 test lamports and transferred 1,000,000 test lamports in slot 851974.

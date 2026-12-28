@@ -220,6 +220,63 @@ test("CLI accepts a binary wire, a raw result or a separately matched pair offli
   assert.equal(exchange.execution.tokenTransfer.amount, swap.terms.tokenAmount);
 });
 
+test("CLI separates the actual payer, proposed signers and the full-size requirement", (t) => {
+  const { invoke, put } = directory(t);
+  const fixture = load("tests/interop/solana-kit/fixtures/mixed.json");
+  const original = fixture.find((row) => row.name === "original");
+  put("mixed.bin", Buffer.from(original.wireBase64, "base64"));
+  const args = [
+    "mixed.bin",
+    "--require-ml-payer",
+    "--signer-plan",
+    "ML-DSA-44,Ed25519",
+  ];
+  const report = invoke([...args, "--min-free", "528"], 0);
+  assert.equal(report.feePayerScheme, "ML-DSA-44");
+  assert.equal(report.policy.requireMlDsa44Payer, true);
+  assert.deepEqual(report.policy.signerPlan, ["ML-DSA-44", "Ed25519"]);
+  assert.equal(report.signerPlan.projection.remainingBytes, 4197);
+  assert.equal(report.projection.remainingBytes, 528);
+  assert.deepEqual(invoke([...args, "--min-free", "529"], 1).issues, [
+    "insufficient-room",
+  ]);
+  assert.deepEqual(invoke([...args, "--require-ml"], 1).issues, [
+    "ed25519-present",
+  ]);
+  const actual = invoke(
+    ["legacy.bin", "--require-ml-payer", "--signer-plan", "ML-DSA-44"],
+    1,
+  );
+  assert.deepEqual(actual.issues, ["payer-not-ml"]);
+  assert.equal(actual.feePayerScheme, "Ed25519");
+  assert.equal(actual.signerPlan.feePayerScheme, "ML-DSA-44");
+  const unchanged = invoke(["native.json"], 0);
+  assert.equal(Object.hasOwn(unchanged, "signerPlan"), false);
+  assert.deepEqual(unchanged.policy, {
+    minFreeBytes: 0,
+    requireMlDsa44: false,
+  });
+});
+
+test("CLI rejects malformed signer plans without an RPC request or partial report", (t) => {
+  const { invoke } = directory(t);
+  for (const args of [
+    ["native.bin", "--signer-plan", "Ed25519", "--rpc"],
+    ["legacy.bin", "--signer-plan", "ML-DSA-44,Ed25519"],
+    ["legacy.bin", "--signer-plan="],
+    ["legacy.bin", "--signer-plan", "Ed25519", "--signer-plan", "Ed25519"],
+    ["legacy.bin", "--require-ml-payer", "--require-ml-payer"],
+    ["--id", native.transactionId, "--signer-plan", "ML-DSA-44, sentinel"],
+    [
+      "--id",
+      native.transactionId,
+      "--signer-plan",
+      Array(13).fill("Ed25519").join(","),
+    ],
+  ])
+    invoke(args, 2);
+});
+
 test("CLI matches a v1 swap snapshot with decimal strings without claiming replay", (t) => {
   const { invoke, put } = directory(t);
   const signed = load("tests/fixtures/vector/06-swap.json");

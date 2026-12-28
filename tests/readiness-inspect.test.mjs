@@ -5,6 +5,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import bs58 from "bs58";
 import { inspectReadiness } from "../src/capsules/readiness-inspect.js";
+import { assessReadiness } from "../src/capsules/readiness.js";
 import {
   deriveMlDsa44Address,
   inspectTypedTransaction,
@@ -164,7 +165,8 @@ test("signed v0 with multibyte compact data length projects the actual v2 layout
 test("v0 lookup indices remain unresolved and never produce a migration estimate", () => {
   const lookups = Buffer.concat([Buffer.of(1), table, Buffer.of(1, 7, 1, 3)]);
   const instruction = Buffer.of(2, 3, 0, 3, 4, 0);
-  const tx = inspectReadiness(signed(v0({ instruction, lookups })));
+  const bytes = signed(v0({ instruction, lookups }));
+  const tx = inspectReadiness(bytes);
   assert.equal(tx.lookupCount, 1);
   assert.equal(tx.unresolvedAccountCount, 2);
   assert.equal(tx.accountKeys.length, 3);
@@ -178,6 +180,9 @@ test("v0 lookup indices remain unresolved and never produce a migration estimate
   ]);
   assert.equal(tx.projection, null);
   assert.match(tx.projectionUnavailableReason, /lookup/);
+  const staged = assessReadiness(bytes, { signerPlan: ["ML-DSA-44"] });
+  assert.equal(staged.signerPlan.projection, null);
+  assert.deepEqual(staged.issues, ["projection-unavailable"]);
   for (const invalid of [
     Buffer.of(3, 1, 0, 0), // Program cannot come from a table.
     Buffer.of(2, 1, 5, 0), // Outside static and loaded keys.
@@ -207,7 +212,8 @@ test("read-only cosigners count toward the projected size and all signatures are
     keys: [...seeds.map((key) => ed25519.getPublicKey(key)), recipient, system],
     instruction: Buffer.of(4, 2, 0, 3, 0),
   });
-  const tx = inspectReadiness(signed(message, seeds));
+  const bytes = signed(message, seeds);
+  const tx = inspectReadiness(bytes);
   assert.deepEqual(tx.writableAccountIndices, [0, 3]);
   assert.deepEqual(
     tx.signers.map((s) => s.writable),
@@ -217,6 +223,12 @@ test("read-only cosigners count toward the projected size and all signatures are
   assert.equal(tx.projection.signerBytes, 3 * 3734);
   assert.ok(tx.projection.remainingBytes < 0);
   assert.equal(tx.projection.fitsSizeLimit, false);
+  const staged = assessReadiness(bytes, {
+    signerPlan: ["ML-DSA-44", "ML-DSA-44", "Ed25519"],
+  });
+  assert.equal(staged.signerPlan.projection.fitsSizeLimit, true);
+  assert.deepEqual(staged.issues, ["over-limit"]);
+  assert.equal(staged.passesPolicy, false);
   assert.throws(() => inspectReadiness(signed(message, seeds.slice(0, 2))));
   assert.throws(() => inspectReadiness(corrupt(signed(message, seeds), 129)));
 });

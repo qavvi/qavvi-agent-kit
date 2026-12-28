@@ -1,10 +1,16 @@
 import type { ReadinessInspection } from "./readiness-inspect.js";
+import type { SignerBudget } from "./benchmark.js";
 export * from "./readiness-inspect.js";
 export * from "./readiness-simulate.js";
 export * from "./readiness-execution.js";
 export interface ReadinessPolicy {
+  /** Bytes left after migrating every signer to ML-DSA-44. */
   minFreeBytes?: number;
   requireMlDsa44?: boolean;
+  /** Require an actual ML-DSA-44 fee payer. Other signers may use Ed25519. */
+  requireMlDsa44Payer?: boolean;
+  /** One scheme per verified position, payer first. ML-DSA-44 cannot downgrade. */
+  signerPlan?: readonly ReadinessInspection["feePayerScheme"][];
 }
 /** Local signer and projected size policy. Passing does not prove execution or network support. */
 export function assessReadiness(
@@ -12,12 +18,21 @@ export function assessReadiness(
   policy?: ReadinessPolicy,
 ): {
   inspection: ReadinessInspection;
-  policy: Required<ReadinessPolicy>;
+  policy: ReadinessPolicy & { minFreeBytes: number; requireMlDsa44: boolean };
+  /** Optional estimate only. The plan never changes passesPolicy. */
+  signerPlan?: {
+    feePayerScheme: ReadinessInspection["feePayerScheme"];
+    mlDsa44: number;
+    ed25519: number;
+    /** Null when inspection.projectionUnavailableReason describes a layout issue. */
+    projection: SignerBudget | null;
+  };
   issues: (
     | "projection-unavailable"
     | "over-limit"
     | "insufficient-room"
     | "ed25519-present"
+    | "payer-not-ml"
   )[];
   passesPolicy: boolean;
 };
