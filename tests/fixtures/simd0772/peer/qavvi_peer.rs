@@ -39,7 +39,17 @@ struct Scenario {
     name: String,
     records: BTreeMap<u64, Vec<(String, String, u64)>>,
     peers: BTreeMap<u64, BTreeMap<String, String>>,
+    #[serde(default, rename = "maxPending", deserialize_with = "pending_limit")]
+    max_pending: Option<usize>,
     steps: Vec<Step>,
+}
+
+// Only omission selects the original replay. Reject null and other limits.
+fn pending_limit<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<usize>, D::Error> {
+    match usize::deserialize(value)? {
+        1 => Ok(Some(1)),
+        _ => Err(serde::de::Error::custom("expected maxPending of 1")),
+    }
 }
 
 #[derive(Deserialize)]
@@ -88,7 +98,7 @@ fn run(input: &Replay, case: &Scenario) -> Value {
         records.insert(epoch, record);
     }
 
-    let mut collector = VoteReassembler::new(input.shred_version, 8);
+    let mut collector = VoteReassembler::new(input.shred_version, case.max_pending.unwrap_or(8));
     let mut completed = BTreeMap::new();
     let mut steps = Vec::new();
     for step in &case.steps {
@@ -105,8 +115,13 @@ fn run(input: &Replay, case: &Scenario) -> Value {
             .entry((slot, block))
             .or_insert_with(Vec::<PqfVote>::new);
         let explicit = packets.is_some();
+        assert!(
+            explicit || case.max_pending.is_none(),
+            "maxPending requires arrivals"
+        );
         let fresh = !explicit && collector.in_flight_len() == 0;
         let mut unknown_peers = 0usize;
+        let mut refused = 0usize;
         let mut ingest = |i: usize, peer: &[u8; 32]| {
             let bytes = STANDARD.decode(&set.datagrams[i]).unwrap();
             assert_eq!(bytes.len(), [1124, 1124, 304][i]);
@@ -117,6 +132,12 @@ fn run(input: &Replay, case: &Scenario) -> Value {
                 Ok(vote) => vote,
                 Err(ReassemblyError::UnknownPeer { slot: s }) if explicit && s == slot => {
                     unknown_peers += 1;
+                    return;
+                }
+                Err(ReassemblyError::BufferFull { max_entries })
+                    if case.max_pending == Some(max_entries) =>
+                {
+                    refused += 1;
                     return;
                 }
                 Err(error) => panic!("unexpected packet error in {}: {error}", case.name),
@@ -179,6 +200,9 @@ fn run(input: &Replay, case: &Scenario) -> Value {
         if explicit {
             trace["pending"] = json!(collector.in_flight_len());
             trace["unknownPeers"] = json!(unknown_peers);
+            if case.max_pending.is_some() {
+                trace["refused"] = json!(refused);
+            }
         }
         steps.push(trace);
     }

@@ -62,4 +62,29 @@ node "$vectors/peer/packet-orders.mjs" check < "$work/observed.json"
 
 Only six of the 162 first attempts reach quorum. After a full retry from B, every case counts B exactly once. The clients agree on stake and reporting in all 324 steps. They handle one detail differently. In 48 schedules B already sent packet 2, so the retry completes before the final packet. JavaScript ignores the leftover repeats. The pinned Rust library buffers them as a new partial vote. The checker allows that one extra partial only in those schedules.
 
+## Repeat a packet with room for one incomplete vote
+
+Can a repeat delay reporting? The [seven-step replay](pending-limit.mjs) reuses B's signed packets and epoch-specific identities from `late-proof-across-rotation`. It sets `maxPending` to 1 for this case only. JavaScript limits incomplete votes globally and remembers the last completed vote. The pinned Rust verifier limits incomplete votes per vote account. All packets here belong to B.
+
+```sh
+node "$vectors/peer/pending-limit.mjs" input > "$work/limit.json"
+cargo run --locked --offline --manifest-path "$work/rust/Cargo.toml" \
+  --example qavvi_peer < "$work/limit.json" > "$work/limit-observed.json"
+node "$vectors/peer/pending-limit.mjs" check < "$work/limit-observed.json"
+```
+
+The checker runs JavaScript and compares each client's entire trace with its own [fixed expectations](pending-limit.json). Each step lists packet indices in delivery order. The Rust adapter counts packets refused with `BufferFull` in that step as `refused`.
+
+| Step | Epoch | Packets | JavaScript pending | Rust pending | Rust refused | JavaScript slot | Rust slot |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 10 | 0, 1, 2 | 0 | 0 | 0 | 1050 | 1050 |
+| 2 | 12 | 0, 1, 2 | 0 | 0 | 0 | 1050 | 1050 |
+| 3 | 12 | 2 | 0 | 1 | 0 | 1050 | 1050 |
+| 4 | 11 | 0, 1 | 1 | 1 | 2 | 1050 | 1050 |
+| 5 | 12 | 0, 1 | 1 | 0 | 0 | 1050 | 1050 |
+| 6 | 11 | 2 | 0 | 1 | 0 | 1204 | 1050 |
+| 7 | 11 | 0, 1 | 0 | 0 | 0 | 1204 | 1204 |
+
+At step 3 JavaScript ignores the repeat. Rust buffers it and refuses both packets for the older slot at step 4. Completing the repeated vote at step 5 frees B's buffer without adding stake. At step 6 JavaScript fills the epoch 11 gap while Rust still needs packets 0 and 1. Resending them at step 7 closes the gap. Both finish with empty buffers and count B once, with 65 of 100 current stake and 63 of 100 next stake for the epoch 11 vote.
+
 These fixtures are synthetic. They exercise the vote format, key selection, stake thresholds, retransmission and reporting order. They assume authenticated transport and validator records. They establish no network activation, transaction inclusion, payment or live finality.

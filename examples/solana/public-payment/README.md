@@ -12,18 +12,74 @@ A wallet sent **0.047729801 SOL** in a public transfer selected from a finalized
 | Message SHA-256 | `92d1671991b28d941a640878d7baa0d6ca1e8d8f79ae17946aa3019b7c5134bf` |
 | [Public audit](audit.json) SHA-256 | `441c634e1ab332d2156638a23b6abe9997796fcf07f8ac4b0b95d8d53916f010` |
 
-## Replay the checks
+## Replay the record offline
 
-Use Node.js 24.22.1 on macOS or Linux in a clean directory.
+Install Capsules once in a clean directory with Node.js 24.22.1 on macOS or Linux.
 
 ```sh
-npm install --ignore-scripts @qavvi/capsules@0.35.0
+npm install --ignore-scripts @qavvi/capsules@0.36.0
+```
+
+You can now disconnect. Replay the bundled [record.json](record.json) against the expected wallet signature and file SHA-256. For your own checks, obtain the signature and any trusted digest separately from the file.
+
+```sh
 sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
+record=node_modules/@qavvi/capsules/examples/solana/public-payment/record.json
+digest=ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c
+npx --offline --no-install qavvi-public-payment replay "$sig" "$record" --sha256 "$digest"
+```
+
+Look for `digestChecked: true`, `lamports: "47729801"`, `slot: 485853042` and `transactionIndex: 7`. Replay verifies the payer’s Ed25519 signature over the transfer and checks the recorded fee, balances, finalized status and position in the block. The optional `--sha256` checks the exact file bytes, including whitespace.
+
+Compare the first file with [reference.json](reference.json) while still offline.
+
+```sh
+reference=node_modules/@qavvi/capsules/examples/solana/public-payment/reference.json
+npx --offline --no-install qavvi-public-payment compare "$sig" "$record" "$reference"
+```
+
+The two reads came from `api.mainnet.solana.com` and `api.mainnet-beta.solana.com` at status context slots 486907661 and 486908952. Both describe the same transfer and the same 647 signatures in the same order. Expect `matches: true` and `identicalBytes: false`. Both endpoints belong to Solana, so these reads cannot demonstrate provider independence. The SHA-256 of `reference.json` is `92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b`.
+
+The SDK takes those same bytes as a `Uint8Array`. Run this in the same shell.
+
+```sh
+node --input-type=module - "$sig" "$record" "$digest" <<'JS'
+import { readFileSync } from "node:fs"
+import { replayPublicPaymentRecord } from "@qavvi/capsules/public-payment"
+
+const [expectedSignature, path, expectedSha256] = process.argv.slice(2)
+const record = readFileSync(path)
+console.log(replayPublicPaymentRecord({ expectedSignature, record, expectedSha256 }))
+JS
+```
+
+## Capture and compare records
+
+Reconnect for `capture`. It reads the mainnet genesis hash, transaction, signature status and block from Solana RPC. Choose a new file in a trusted directory and keep the printed SHA-256 separately. The second command runs offline.
+
+```sh
+npx --no-install qavvi-public-payment capture "$sig" fresh.json
+npx --offline --no-install qavvi-public-payment compare "$sig" fresh.json "$record"
+```
+
+`compare` replays both files and lists any `differences` in the message hash, slot, blockhash, transaction index, ordered block signatures or absolute balances. A later status context slot or different formatting can give `matches: true` with `identicalBytes: false`. A mismatch exits with code 1.
+
+In `@qavvi/capsules/public-payment`, `await capturePublicPaymentRecord({ signature })` returns the record object. Pass the original bytes of each saved file to `comparePublicPaymentRecords({ expectedSignature, record, reference })`. Each UTF-8 JSON file can be up to 5 MiB.
+
+To import an existing RPC archive offline, first match each response to its request yourself. Call `importPublicPaymentRecord({ expectedSignature, genesis, transaction, status, block })` with the original UTF-8 bytes of each JSON `result` value as a `Uint8Array`. Include the quotes around the genesis hash. Omit the RPC envelopes and avoid parsing and reserializing the values. Each of `getGenesisHash`, `getTransaction` and `getSignatureStatuses` has a 32 KiB limit. The limit for `getBlock` is 4 MiB.
+
+The wallet signature authenticates the message. A `qavvi-public-payment-record-v1` file contains only selected, normalized RPC fields. These checks cannot establish who supplied the data, whether two sources are independent or whether Solana reached consensus. They never check hardware evidence, authorize signing, move funds or credit an order.
+
+## Replay the checks
+
+Reconnect to inspect the live transaction and verify the separate hardware audit. Use the [signature from the offline example](#replay-the-record-offline).
+
+```sh
 npx --no-install qavvi-public-payment inspect "$sig"
 npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules/examples/solana/public-payment/audit.json
 ```
 
-Obtain the expected signature separately from any file you receive. Both commands read the network and print the public addresses, amount and signature. They cannot sign, submit, retry, or credit a payment. Verification uses current Intel collateral and can fail if it or transaction history is unavailable. The [archived RPC record](transaction.json) is for reproducibility. The live commands never substitute it for a fresh lookup.
+Obtain the expected signature separately from any file you receive. Both commands read the network and print the public addresses, amount and signature. They cannot sign, submit, retry, or credit a payment. Verification uses current Intel collateral and can fail if it or transaction history is unavailable. The [archived transaction](transaction.json) contains just the transaction response for reproducibility. The live commands never substitute it for a fresh lookup.
 
 1. The client checks the mainnet genesis hash and requests the finalized transaction. It verifies the Ed25519 signature over the exact v0 message, checks the System Program instruction and compares the fee and all three account balance changes. This format covers a single native SOL transfer between ordinary wallets.
 2. The client checks [signature status](https://solana.com/developers/docs/rpc/http/getsignaturestatuses) and requires the signature exactly once in the [finalized block](https://solana.com/developers/docs/rpc/http/getblock). It compares the index if [getTransaction](https://solana.com/developers/docs/rpc/http/gettransaction) provides one. These are checks against a Solana RPC. They do not independently prove consensus.
@@ -35,10 +91,10 @@ Run `node node_modules/@qavvi/capsules/examples/solana/public-payment/corroborat
 
 ## Check the RPC reader offline
 
-Capsules 0.35.0 checks the original RPC responses. Run these tests from the full Agent Kit checkout with dependencies installed to exercise the checks without contacting either provider.
+Run these tests from the full Agent Kit checkout with dependencies installed to exercise the RPC reader without contacting either provider.
 
 ```sh
-node --test tests/capsule-transaction-rpc.test.mjs tests/capsule-public-block.test.mjs tests/capsule-public-corroborate.test.mjs
+node --test tests/capsule-transaction-rpc.test.mjs tests/capsule-public-block.test.mjs tests/capsule-public-corroborate.test.mjs tests/capsule-public-record.test.mjs
 ```
 
 The public audit checks the original UTF-8 responses for network identity, transaction, signature status and block. Duplicate fields anywhere in the JSON fail, including keys that match only after decoding escapes. Status and block `slot` numbers must be unsigned safe integers written without fractions or exponents. A block may omit its slot. The separate provider comparison checks the same response rules for its three requests and skips the status lookup.

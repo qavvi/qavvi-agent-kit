@@ -9,7 +9,7 @@ This offline verifier targets [SIMD-0772 instruction 22](https://github.com/sola
 Use Node.js 24.22.1. After installation, the demo runs offline without a wallet or RPC.
 
 ```sh
-npm install @qavvi/capsules@0.35.0
+npm install @qavvi/capsules@0.36.0
 npx --no-install qavvi-vote-registration --demo-unregister
 ```
 

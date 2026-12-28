@@ -6,11 +6,11 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 
 ## Check a completed public transfer
 
-[Replay a mainnet transfer and its public hardware audit](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md) from the Agent Kit source. The audit was created after settlement. It has no payment authority and cannot replace a private pre-signing review or an order record.
+With Capsules 0.36.0, [replay a bundled 0.047729801 SOL transfer offline](../examples/solana/public-payment/README.md#replay-the-record-offline) using the CLI or SDK. Check the wallet signature and exact file digest without a wallet or funds. You can also [capture a fresh record online and compare both files offline](../examples/solana/public-payment/README.md#capture-and-compare-records).
 
-Capsules 0.35.0 checks the [original transaction response](readiness.md) from the primary RPC and the optional [second provider](settlement-witness.md) before comparing payment details. Duplicate fields and fractional fees or balances that would round to whole lamports stop verification. These checks still rely on the providers for finality.
+These records contain selected, normalized RPC fields. The wallet signature authenticates the message. Agreement cannot establish the source of either record, Solana consensus or a hardware review. [Verify the separate public hardware audit online](../examples/solana/public-payment/README.md#replay-the-checks). Qavvi created it after settlement. Neither the record nor the audit can replace the private pre-signing review and order checks below.
 
-This source revision also checks transaction IDs in the public audit and payment readers. A standard Solana result can omit `signature` and `transactionId`. If a provider adds either field, each supplied value must match the first signature in the signed bytes. An extra RPC envelope inside the result also stops verification.
+The payment readers check the [original transaction response](readiness.md) from the primary RPC and the optional [second provider](settlement-witness.md) before comparing payment details. Duplicate fields, nested RPC envelopes and fractional fees or balances that would round to whole lamports stop verification. If the result includes `signature` or `transactionId`, each supplied value must match the first signature in the signed bytes.
 
 The [public audit](../examples/solana/public-payment/README.md#check-the-rpc-reader-offline) also rejects conflicting network, status and block responses. A repeated field such as `confirmationStatus` stops the audit even if its last value says `finalized`. A failed check leaves the payment unconfirmed by this tool. It does not establish that the transfer failed.
 

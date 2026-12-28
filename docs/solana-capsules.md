@@ -9,7 +9,7 @@ Check a Solana payment before your app asks a wallet to sign. The SDK encrypts t
 Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules@0.35.0
+npm install @qavvi/capsules@0.36.0
 ```
 
 Check your installed version and run a live SOL review.
@@ -25,20 +25,21 @@ The command checks an unsigned SOL transfer in Intel TDX with example accounts a
 
 ## Verify a completed mainnet payment
 
-Replay the audit of [this 0.047729801 SOL transfer](https://explorer.solana.com/tx/4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF). You need a network connection and no wallet.
+Verify the payer signature on [this 0.047729801 SOL transfer](https://explorer.solana.com/tx/4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF) and check the archived RPC report offline.
 
 ```sh
 sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
-npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules/examples/solana/public-payment/audit.json
+dir=node_modules/@qavvi/capsules/examples/solana/public-payment
+npx --no-install qavvi-public-payment replay "$sig" "$dir/record.json" --sha256 ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c
 ```
 
-Check the wallet signature, balances and transaction position against fresh Solana RPC data. The CLI verifies the Intel TDX report and ML-DSA-65 signature on the [audit created after settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md). The wallet signed with Ed25519. Finality comes from the RPC.
+The file reports slot 485853042 and index 7. The payer’s Ed25519 signature covers the transfer instructions. The block position, balance changes and finality are RPC observations. To check a separate hardware audit made after settlement against fresh mainnet data, run `npx --no-install qavvi-public-payment verify "$sig" "$dir/audit.json"`.
 
-## New in 0.35.0
+## New in 0.36.0
 
-- [Plan a signer migration](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/readiness.md#plan-a-signer-migration-in-stages). Check whether the current fee payer uses ML-DSA-44 and estimate the size of a transaction as other signers migrate.
-- Pass original UTF-8 transaction records to `parseReadinessRecord` from `@qavvi/capsules/readiness`. It rejects repeated fields and ambiguous integers before they can change a result. Check the signatures and reported execution separately.
-- [Check a validator key removal request](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/vote-registration.md) against an independently approved refund recipient. Try `npx --no-install qavvi-vote-registration --demo-unregister` with six synthetic transactions. The check verifies signed intent. It cannot establish current authority or payment of the refund.
+- [Capture and compare payment records](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md#capture-and-compare-records). Bring your provider’s original result bytes or use the CLI to save a public transfer. Replay checks the evidence without authorizing a credit.
+- [Check the creator and fee allocation](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/project-history.md#replay-an-archived-account-file-in-the-cli) against pinned account data. The CLI can require the signed split to match.
+- [Inspect the Launch Guard clock](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/launch-guard.md#check-the-lock-at-the-sale-slot). The local VM report distinguishes matching and missing timestamps.
 
 ## Verify signed project records
 

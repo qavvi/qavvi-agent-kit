@@ -9,6 +9,13 @@ import { decodeSignature, readPublicTransfer } from "./public-transfer.js";
 import { inspectSolanaTransaction, reviewSolanaTransaction } from "./solana.js";
 import { address, fields } from "./wire.js";
 
+export {
+  capturePublicPaymentRecord,
+  comparePublicPaymentRecords,
+  importPublicPaymentRecord,
+  replayPublicPaymentRecord,
+} from "./public-record.js";
+
 const version = "qavvi-public-payment-audit-v1";
 const invalid = "Expected a public post-settlement audit for this transfer.";
 

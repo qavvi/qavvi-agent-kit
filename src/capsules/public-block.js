@@ -1,9 +1,10 @@
 import bs58 from "bs58";
 import { mainnetBlockRpc } from "./devnet-rpc.js";
 import { decodeSignature } from "./public-transfer.js";
+import { checkResult } from "./readiness-archive.js";
 import { address } from "./wire.js";
 
-function finalized(result, slot) {
+export function checkPublicStatus(signature, result, slot) {
   const context = result?.context?.slot;
   const statuses = result?.value;
   const status =
@@ -23,6 +24,8 @@ function finalized(result, slot) {
     throw Error(
       "Could not corroborate a successful finalized transaction in this slot.",
     );
+  checkResult(result, signature);
+  checkResult(status, signature);
 }
 
 // Account for each position in the block, but only the target signature is
@@ -38,7 +41,7 @@ function validEntry(value) {
 
 // All three responses come from one RPC. Consistency across them corroborates
 // the reported position, without independently proving consensus finality.
-export async function readPublicBlock(signature, slot, transactionIndex) {
+export async function readPublicBlockRecord(signature, slot, transactionIndex) {
   decodeSignature(signature);
   if (
     !Number.isSafeInteger(slot) ||
@@ -57,7 +60,7 @@ export async function readPublicBlock(signature, slot, transactionIndex) {
       minContextSlot: slot,
     },
   ]);
-  finalized(result, slot);
+  checkPublicStatus(signature, result, slot);
   const block = await mainnetBlockRpc("getBlock", [
     slot,
     {
@@ -67,6 +70,15 @@ export async function readPublicBlock(signature, slot, transactionIndex) {
       rewards: false,
     },
   ]);
+  const position = checkPublicBlock(signature, slot, transactionIndex, block);
+  return { position, status: result, block };
+}
+
+export async function readPublicBlock(signature, slot, transactionIndex) {
+  return (await readPublicBlockRecord(signature, slot, transactionIndex)).position;
+}
+
+export function checkPublicBlock(signature, slot, transactionIndex, block) {
   const signatures = block?.signatures;
   const index = Array.isArray(signatures) ? signatures.indexOf(signature) : -1;
   if (
@@ -81,6 +93,7 @@ export async function readPublicBlock(signature, slot, transactionIndex) {
     throw Error(
       "The finalized block does not corroborate the transaction position.",
     );
+  checkResult(block, signature);
   return Object.freeze({
     blockhash: address(block.blockhash),
     transactionIndex: index,

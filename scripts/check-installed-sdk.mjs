@@ -27,6 +27,45 @@ for (const bin of Object.keys(sdk.bin)) {
   accessSync(join(modules, ".bin", bin), constants.X_OK);
 }
 
+// Stop on any RPC fetch, even if the verifier catches the error.
+const offline = "data:text/javascript,globalThis.fetch=()=>process.exit(81)";
+await import(offline);
+const { replayPublicPaymentRecord, comparePublicPaymentRecords } =
+  await import("@qavvi/capsules/public-payment");
+const installed = join(modules, sdk.name);
+// npm can point the shared .bin link at capsules-baseline.
+const cli = join(installed, sdk.bin["qavvi-public-payment"]);
+const file = join(installed, "examples/solana/public-payment/record.json");
+const expectedSignature = "4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF";
+const expectedSha256 = "ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c";
+const input = { expectedSignature, record: readFileSync(file) };
+const payment = (command, ...args) => JSON.parse(execFileSync(process.execPath, [
+  "--import", offline, cli, command, expectedSignature, file, ...args,
+], { encoding: "utf8", stdio: "pipe" }));
+const replay = replayPublicPaymentRecord({ ...input, expectedSha256 });
+assert.deepEqual(payment("replay", "--sha256", expectedSha256), replay);
+assert.partialDeepStrictEqual(replay, {
+  scope: "archived-public-transfer", network: "mainnet-beta",
+  signature: expectedSignature, recordSha256: expectedSha256, digestChecked: true,
+  slot: 485853042, transactionIndex: 7, statusContextSlot: 486907661,
+  lamports: "47729801", walletSignature: "Ed25519", finalitySource: "archived-solana-rpc",
+  consensusVerified: false, hardwareVerified: false, preSigningReviewVerified: false,
+  authorizesSigning: false, authorizesCredit: false,
+});
+const reference = join(installed, "examples/solana/public-payment/reference.json");
+const comparison = comparePublicPaymentRecords({ ...input, reference: readFileSync(reference) });
+assert.deepEqual(payment("compare", reference), comparison);
+assert.deepEqual(comparison.differences, []);
+assert.partialDeepStrictEqual(comparison, {
+  matches: true, identicalBytes: false, independentSourcesVerified: false,
+  reference: { statusContextSlot: 486908952,
+    recordSha256: "92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b" },
+  consensusVerified: false, authorizesSigning: false, authorizesCredit: false,
+});
+const wrongDigest = "0".repeat(64);
+assert.throws(() => replayPublicPaymentRecord({ ...input, expectedSha256: wrongDigest }));
+assert.throws(() => payment("replay", "--sha256", wrongDigest), { status: 1, stdout: "" });
+
 const declarations = [];
 let retained = 0;
 for (const path of Object.keys(sdk.exports)) {

@@ -2,15 +2,23 @@
 
 A project changes its links or rotates its signing key. How can a holder tell whether its earlier records still match the ones they saw? Save a small checkpoint locally. On the next visit, verify a fresh export against that checkpoint. You need no wallet or access to a private key.
 
-Capsules 0.35.0 includes `@qavvi/capsules/project-history` and `qavvi-project-history`. The examples below use the Agent Kit checkout. With npm, import from `@qavvi/capsules/project-history` in place of `qavvi-agent-kit/solana/project-history`, replace `node cli/project-history.mjs` with `npx --no-install qavvi-project-history` and use `node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json` for the registration.
+Capsules 0.36.0 includes the `qavvi-project-history` CLI, the `@qavvi/capsules/project-history` SDK and four public sample files. You can [check an archived creator](#replay-an-archived-account-file-in-the-cli) or [require a signed fee allocation](#require-the-signed-fee-allocation-in-ci) offline.
+
+Use Node.js 22.13 or newer on macOS or Linux. Install the package in a trusted project directory and run the examples there.
+
+```sh
+npm install --save-exact @qavvi/capsules@0.36.0
+```
+
+In an Agent Kit checkout with dependencies installed, use `node cli/project-history.mjs` in place of `npx --no-install qavvi-project-history`, import from `qavvi-agent-kit/solana/project-history` and remove the `node_modules/@qavvi/capsules/` prefix from file paths.
 
 ## Check Qavvi's registration
 
-From a trusted checkout with dependencies installed, replay the [public Qavvi registration](../tests/fixtures/project-qavvi.json). This archived record came from the public Launchpad project endpoint on December 24, 2026. The fixture keeps the two signatures and their signed content. It omits the service's separate observations about the creator.
+Replay the [public Qavvi registration](../tests/fixtures/project-qavvi.json). This archived record came from the public Launchpad project endpoint on December 24, 2026. The fixture keeps the two signatures and their signed content. It omits the service's separate observations about the creator.
 
 ```sh
 mint=F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump
-node cli/project-history.mjs tests/fixtures/project-qavvi.json \
+npx --no-install qavvi-project-history node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json \
   --mint "$mint" \
   --creator 9FxqcJj9iZJsXjH7AEXK9Awkz6GJBEgfxjqtqcTevSZP \
   --key e9bd56f3a8f641be20660b3a5723c7901df7f0809014f93d7337f4141ffa74fd \
@@ -22,7 +30,7 @@ Expect `baseline`, one registration and head hash `3b7b259f5680c6afe2faf5c9bd041
 Open the project in [Qavvi Launchpad](https://launchpad.qavvi.xyz), choose **Download history**, and save the public export as `latest.json`. Compare it without a network connection.
 
 ```sh
-node cli/project-history.mjs latest.json --mint "$mint" --checkpoint qavvi-first.json
+npx --no-install qavvi-project-history latest.json --mint "$mint" --checkpoint qavvi-first.json
 ```
 
 | Result | What to do |
@@ -58,8 +66,8 @@ At sequence zero, the first hash and initial key cover the last two checks. If t
 You saved five records. A new export contains only two. The checkpoint alone can tell you the file stops early. Keep the original export alongside your checkpoint to find out whether those two records actually match.
 
 ```sh
-node cli/project-history.mjs latest.json --mint "$mint" \
-  --checkpoint qavvi-first.json --reference tests/fixtures/project-qavvi.json
+npx --no-install qavvi-project-history latest.json --mint "$mint" \
+  --checkpoint qavvi-first.json --reference node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json
 ```
 
 Here the archived registration is the original. For your own project, substitute the export you saved at the exact checkpoint, the checkpoint itself and the independently known mint. Each history file can be up to 32 MiB. The verifier checks the original against the checkpoint and verifies both signed histories through their last records. An invalid signature anywhere, a wrong mint, or a reference that ends even one record before or after the checkpoint fails the check without a partial report.
@@ -92,7 +100,7 @@ For example, one file might report a fee of 10,000 lamports and the other 10,001
 This example changes the fee in a local copy. Neither file establishes what Solana charged. Even two identical claims can be wrong. To check the launch, compare each export with a separate Solana observation using `compareProjectLaunchObservation`.
 
 ```js
-import { compareProjectHistories } from "qavvi-agent-kit/solana/project-history";
+import { compareProjectHistories } from "@qavvi/capsules/project-history";
 
 const result = compareProjectHistories(originalExport, latestExport, {
   expectedMint,
@@ -118,10 +126,10 @@ This mode returns no replacement checkpoint and never selects a winning history.
 
 ## Require review in CI
 
-Suppose an app displays a project's website. Even a correctly signed change to that link should get a human review before the app ships it. Give the job a previously approved checkpoint and mint from outside the candidate's control. From a trusted checkout, try the archived registration against the checkpoint saved above.
+Suppose an app displays a project's website. Even a correctly signed change to that link should get a human review before the app ships it. Give the job a previously approved checkpoint and mint from outside the candidate's control. Try the archived registration against the checkpoint saved above.
 
 ```sh
-node cli/project-history.mjs tests/fixtures/project-qavvi.json \
+npx --no-install qavvi-project-history node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json \
   --mint "$mint" --checkpoint qavvi-first.json --require-unchanged
 ```
 
@@ -140,7 +148,7 @@ For your own CI job, keep the verifier, job definition, expected mint and checkp
 For an application, call the same policy through the SDK. Treat an exception as a failed check.
 
 ```js
-import { checkProjectHistoryPin } from "qavvi-agent-kit/solana/project-history";
+import { checkProjectHistoryPin } from "@qavvi/capsules/project-history";
 
 const decision = checkProjectHistoryPin(exportedHistory, { expectedMint, checkpoint });
 if (!decision.allowed) throw new Error("Project history requires review.");
@@ -154,7 +162,7 @@ The policy compares signed content. A source can replay the accepted export and 
 
 Put the candidate export in `project-history.json` at your repository root. Set two repository variables under trusted maintainer control. `QAVVI_PROJECT_MINT` holds the expected public mint. `QAVVI_PROJECT_CHECKPOINT` holds the reviewed checkpoint JSON itself, up to 4 KiB. Both are public data. Missing values fail the check.
 
-Review the [pinned action](https://github.com/qavvi/qavvi-agent-kit/tree/8b4d4c8e0c5a126e988735428cd5713f9c826d5d/actions/project-history) before adding this job. Protect the workflow independently from the proposed change. For example, require maintainer review of workflow edits before merge. A proposed change that can replace its own check could also skip verification. Follow GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
+Review the [pinned action](https://github.com/qavvi/qavvi-agent-kit/tree/addcd5642e17cff857c896e9c7e430940820fae7/actions/project-history) before adding this job. Protect the workflow independently from the proposed change. For example, require maintainer review of workflow edits before merge. A proposed change that can replace its own check could also skip verification. Follow GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 
 ```yaml
 name: Signed project history
@@ -175,13 +183,57 @@ jobs:
           persist-credentials: false
           sparse-checkout: /project-history.json
           sparse-checkout-cone-mode: false
-      - uses: qavvi/qavvi-agent-kit/actions/project-history@8b4d4c8e0c5a126e988735428cd5713f9c826d5d
+      - uses: qavvi/qavvi-agent-kit/actions/project-history@addcd5642e17cff857c896e9c7e430940820fae7
         with:
           mint: ${{ vars.QAVVI_PROJECT_MINT }}
           checkpoint: ${{ vars.QAVVI_PROJECT_CHECKPOINT }}
 ```
 
-Use a clean Linux runner with Bash, Node 22 or 24 and npm. The action accepts a single regular file at the workspace root. To change its name, update both `sparse-checkout` and the action's `history` input. Do not load an action from the candidate checkout. The pinned action installs its locked dependencies in a temporary directory with install scripts disabled. Verification uses local data and needs no RPC, wallet, secrets or write permission. For a fully offline job, preinstall the trusted kit and use the CLI above.
+Use a clean Linux runner with Bash, Node 22 or 24 and npm. The default `history` policy accepts one regular file at the workspace root. It rejects account inputs. To change its name, update both `sparse-checkout` and the action's `history` input. Do not load an action from the candidate checkout. The pinned action installs its locked dependencies in a temporary directory with install scripts disabled. Verification uses local data and needs no RPC, wallet, secrets or write permission. For a fully offline job, preinstall the trusted kit and use the CLI above.
+
+### Verify a signed fee allocation in GitHub Actions
+
+Use `policy: signed-split` to require both the exact history and the [signed 90/10 allocation](#require-the-signed-fee-allocation-in-ci) at an archived slot. This policy is available in the pinned review commit below. Older revisions can ignore unfamiliar inputs. The last step checks which policy actually passed.
+
+Add the original [account snapshot](#replay-an-archived-account-file-in-the-cli) as `project-accounts.json` beside the candidate export. Keep its exact bytes, including line endings. In addition to the two protected variables above, set `QAVVI_AUTHORITY_SHA256` to the independently approved lowercase SHA-256 digest and `QAVVI_MINIMUM_SLOT` to a positive decimal slot. Keep the workflow, all four variables and the action revision under maintainer control. Never derive the approved digest or checkpoint from the candidate files.
+
+```yaml
+name: Signed project allocation
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /project-history.json
+            /project-accounts.json
+          sparse-checkout-cone-mode: false
+      - id: allocation
+        uses: qavvi/qavvi-agent-kit/actions/project-history@addcd5642e17cff857c896e9c7e430940820fae7
+        with:
+          policy: signed-split
+          mint: ${{ vars.QAVVI_PROJECT_MINT }}
+          checkpoint: ${{ vars.QAVVI_PROJECT_CHECKPOINT }}
+          authority-file: project-accounts.json
+          authority-sha256: ${{ vars.QAVVI_AUTHORITY_SHA256 }}
+          minimum-slot: ${{ vars.QAVVI_MINIMUM_SLOT }}
+      - name: Confirm the allocation policy ran
+        env:
+          VERIFIED_POLICY: ${{ steps.allocation.outputs.policy }}
+        run: test "$VERIFIED_POLICY" = signed-split
+```
+
+The action accepts two distinct regular files at the workspace root. Missing settings, symlinks, stale slots, invalid signatures and incomplete evidence fail the job. A registration without a signed split fails even if its creator matches. A matching allocation can pass with `admin-revoked`. The result describes the reported configuration at that slot. It cannot establish current control, execution, payouts, buybacks or consensus.
 
 ## Import history and checkpoint files
 
@@ -189,7 +241,7 @@ Import `parseProjectHistory` and `parseProjectCheckpoint` from `@qavvi/capsules/
 
 Pass the original UTF-8 bytes as a `Uint8Array` or Node `Buffer`. Ordinary `JSON.parse` and `Response.json()` may discard duplicate keys or round numbers before the verifier sees them. When handling uploads, cap the stream before buffering it. The history limit is 32 MiB and the checkpoint limit is 4 KiB.
 
-After saving `qavvi-first.json` in the registration example, run this from the checkout.
+After saving `qavvi-first.json` in the registration example, compare it with the bundled registration.
 
 ```sh
 node --input-type=module <<'JS'
@@ -198,11 +250,11 @@ import {
   parseProjectCheckpoint,
   parseProjectHistory,
   verifyProjectHistory,
-} from "qavvi-agent-kit/solana/project-history";
+} from "@qavvi/capsules/project-history";
 
 const expectedMint = "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump";
 const checkpoint = parseProjectCheckpoint(readFileSync("qavvi-first.json"), expectedMint);
-const history = parseProjectHistory(readFileSync("tests/fixtures/project-qavvi.json"));
+const history = parseProjectHistory(readFileSync("node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json"));
 const report = verifyProjectHistory(history, { expectedMint, checkpoint });
 console.log(report.status, report.records, report.chainStateVerified);
 JS
@@ -215,7 +267,7 @@ Keep the saved checkpoint on any error. Never fall back to a first visit when a 
 ## Integrate the verifier
 
 ```js
-import { verifyProjectHistory } from "qavvi-agent-kit/solana/project-history";
+import { verifyProjectHistory } from "@qavvi/capsules/project-history";
 
 const report = verifyProjectHistory(exportedHistory, {
   expectedMint,
@@ -230,7 +282,7 @@ if (report.status === "advanced") {
 }
 ```
 
-Only `expectedMint` is required. Omit optional properties when absent. Pass plain data parsed from JSON. Store a trusted copy of `report.checkpoint` separately from the export. The verifier never writes files, contacts the registry or follows project links. The local Capsules build exports the same API at `@qavvi/capsules/project-history`.
+Only `expectedMint` is required. Omit optional properties when absent. Pass plain data parsed from JSON. Store a trusted copy of `report.checkpoint` separately from the export. The verifier never writes files, contacts the registry or follows project links.
 
 - **Updates** include the SHA-256 of the full signed text and, when present, the exact HTTPS link. `linkChanged` compares a nonempty link with the last nonempty one, starting with the registration or launch. An omitted link on an update leaves the previous comparison point intact. Inspect the signed row at `change.sequence` in the same immutable export. Treat content as untrusted text.
 - **Rotations** identify the outgoing and incoming project keys by SHA-256. The current project key and creator sign the rotation. The next record must use the new key.
@@ -274,9 +326,9 @@ The [archived launch and RPC observation](../tests/fixtures/project-mainnet-obse
 ```sh
 node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
-import { compareProjectLaunchObservation } from "qavvi-agent-kit/solana/project-history";
+import { compareProjectLaunchObservation } from "@qavvi/capsules/project-history";
 
-const sample = JSON.parse(readFileSync("tests/fixtures/project-mainnet-observation.json", "utf8"));
+const sample = JSON.parse(readFileSync("node_modules/@qavvi/capsules/tests/fixtures/project-mainnet-observation.json", "utf8"));
 const result = compareProjectLaunchObservation(sample.export, {
   expectedMint: "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi",
 }, sample.evidence);
@@ -289,7 +341,7 @@ This [transaction on Solana Explorer](https://explorer.solana.com/tx/mVGrFzsiUoU
 For a fresh read, the [optional Node example](../examples/solana/project-observation.mjs) takes a previously downloaded launch export. Only use a public record you intend to disclose. The RPC receives your IP address and the launch signature.
 
 ```js
-import { observeProjectLaunch } from "./examples/solana/project-observation.mjs";
+import { observeProjectLaunch } from "./node_modules/@qavvi/capsules/examples/solana/project-observation.mjs";
 
 const result = await observeProjectLaunch(exportedHistory, { expectedMint }, {
   endpoint: "https://api.mainnet-beta.solana.com",
@@ -306,14 +358,14 @@ These checks apply to the optional Node transport. A custom reader must check th
 
 If your app supplies its own RPC reader, prepare the comparison **before** sending a request. The SDK checks the signed history, pins, exact transaction bytes, claimed slot and fee, and both balance vectors for sponsored launches. Keep the export and options unchanged until the response arrives. A difference between the initial and final checks fails even if the final export matches the RPC. Unrelated log messages and timestamps do not affect the result.
 
-Replay the sequence offline from the source checkout. The fixture supplies the archived response in place of your RPC reader.
+Replay the sequence offline. The fixture supplies the archived response in place of your RPC reader.
 
 ```sh
 node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
-import { prepareProjectLaunchObservation } from "qavvi-agent-kit/solana/project-history";
+import { prepareProjectLaunchObservation } from "@qavvi/capsules/project-history";
 
-const sample = JSON.parse(readFileSync("tests/fixtures/project-mainnet-observation.json", "utf8"));
+const sample = JSON.parse(readFileSync("node_modules/@qavvi/capsules/tests/fixtures/project-mainnet-observation.json", "utf8"));
 const pending = prepareProjectLaunchObservation(sample.export, {
   expectedMint: "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi",
 });
@@ -332,14 +384,14 @@ For a different RPC, obtain [getGenesisHash](https://solana.com/docs/rpc/http/ge
 
 A project can have a valid signed history after its creator role changes. Check the role at a specific Solana slot before relying on it. Keep that result separate from the launch transaction check.
 
-Replay these two public mainnet observations offline from the repository root. Both archives use finalized reads at slot 485596323 on December 25, 2026 UTC.
+Replay these two public mainnet observations offline. Both archives use finalized reads at slot 485596323 on December 25, 2026 UTC.
 
 ```sh
 node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
-import { compareProjectAuthorityObservation } from "qavvi-agent-kit/solana/project-history";
+import { compareProjectAuthorityObservation } from "@qavvi/capsules/project-history";
 
-const read = name => JSON.parse(readFileSync("tests/fixtures/project-" + name + ".json", "utf8"));
+const read = name => JSON.parse(readFileSync("node_modules/@qavvi/capsules/tests/fixtures/project-" + name + ".json", "utf8"));
 for (const [bundle, expectedMint, archive] of [
   [read("qavvi"), "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump", "authority-direct"],
   [read("mainnet-observation").export, "3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi", "authority-shared"],
@@ -360,7 +412,7 @@ The second record shows why these checks are separate. The original wallet still
 For a fresh read, choose a recent finalized slot independently and pass it as `minimumSlot`. Reusing the archive slot would allow a stale response. The [optional Node helper](../examples/solana/project-observation.mjs) sends your IP and the two public account addresses to the selected RPC. It supports only the public mainnet origin.
 
 ```js
-import { observeProjectAuthority } from "./examples/solana/project-observation.mjs";
+import { observeProjectAuthority } from "./node_modules/@qavvi/capsules/examples/solana/project-observation.mjs";
 
 const result = await observeProjectAuthority(exportedHistory, { expectedMint, checkpoint }, {
   endpoint: "https://api.mainnet-beta.solana.com",
@@ -375,9 +427,9 @@ Try it offline with the archived registration. Use an independently chosen slot 
 ```sh
 node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
-import { prepareProjectAuthorityObservation } from "qavvi-agent-kit/solana/project-history";
+import { prepareProjectAuthorityObservation } from "@qavvi/capsules/project-history";
 
-const read = name => JSON.parse(readFileSync("tests/fixtures/project-" + name + ".json", "utf8"));
+const read = name => JSON.parse(readFileSync("node_modules/@qavvi/capsules/tests/fixtures/project-" + name + ".json", "utf8"));
 const expectedMint = "F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump";
 const pending = prepareProjectAuthorityObservation(read("qavvi"), { expectedMint }, 485596323);
 const result = pending.compare(read("authority-direct"));
@@ -393,6 +445,71 @@ The provider supplies the address order, finality and account bytes. A match doe
 - **Unavailable.** Missing accounts, holder rewards, unsupported signer addresses, paused or legacy sharing, and revoked admins yield `unavailable` with a reason. Never substitute a fee recipient. A detached sharing account cannot override the curve creator.
 - **Allocation.** `signedSplitStatus` compares both addresses and exact shares against a linked, active version 2 configuration with revoked admin and a SOL quote. An absent required account yields `unavailable`. Registrations and legacy launches have no signed allocation and yield `not-declared`.
 - **Rejected input.** Invalid history, rollback, divergence, stale observations, wrong cluster, malformed shares and unsupported layouts throw. Keep the previous checkpoint on any failure. The supported account fields follow the Pump [curve](https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump.json) and [sharing](https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump_fees.json) definitions. Recheck compatibility before adopting new account versions.
+
+### Replay an archived account file in the CLI
+
+Use the reviewed `qavvi-first.json` checkpoint from [the registration example](#check-qavvis-registration). With `--authority-file`, the CLI checks the creator by default. It also requires a match for any signed fee allocation. The registration below declares no allocation.
+
+```sh
+npx --no-install qavvi-project-history node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json \
+  --mint F1GWmp725bKSEuMkc2sqiMyrzR3WqdbsGsmYoR1mpump \
+  --checkpoint qavvi-first.json \
+  --authority-file node_modules/@qavvi/capsules/tests/fixtures/project-authority-direct.json \
+  --authority-sha256 1b039561290b34199d47903a7c53142568c3d47dae52637a7893097fedc84b0f \
+  --minimum-slot 485596323
+```
+
+Expect exit 0, `status: "match"`, `role: "curve-creator"` and `signedSplitStatus: "not-declared"`. The CLI verifies both signatures on each record and requires the exact signed head. It hashes the original account file once and parses those same bytes. Even adding a newline changes the digest. The check makes no network requests and writes no files.
+
+For your own project, approve the checkpoint, mint, account file digest and slot floor independently of the candidate files. Use 64 lowercase hexadecimal digits for `--authority-sha256` and a positive decimal integer up to `9007199254740991` without leading zeros for `--minimum-slot`. A digest supplied alongside an untrusted download cannot authenticate its contents. The slot floor checks the reported slot only. The RPC still supplies the ordering and data, and a curve account has no embedded mint to authenticate an unlabelled substitution.
+
+Use the UTF-8 JSON shape in the [direct archive](../tests/fixtures/project-authority-direct.json). The top-level fields are `genesisHash`, `addresses` and `accounts`. Save one mainnet `getMultipleAccounts` result in `accounts`, including `context.slot` and `value`. Preserve the request order in `addresses`, with the curve immediately followed by its sharing configuration for each mint. Keep missing values as `null`. The CLI accepts up to 50 pairs in a 256 KiB regular file. It checks distinct addresses, lengths and any supplied account labels across the batch, then decodes only the selected mint's pair.
+
+| Exit | Default creator check |
+| --- | --- |
+| 0 | The archived creator matches and any signed split matches. |
+| 1 with JSON | The creator or a declared split differs or is unavailable. Read `status`, `role`, `reason` and `signedSplitStatus` separately. |
+| 1 without JSON | A file, digest, pin, signature, layout, network or slot check failed. An otherwise valid extension of the pin also fails. |
+| 2 | Invalid arguments. Supply all three authority options together with `--mint` and `--checkpoint`. Omit `--reference`, `--require-unchanged` and `--save-checkpoint`. |
+
+### Require the signed fee allocation in CI
+
+Add `--require-signed-split` to the full set of authority inputs to base the decision on the allocation at the archived slot. Only this authority mode adds `policy` and `allowed` to the report. Read `allowed` for the decision and `status` for the creator comparison. A matching split requires a revoked admin, so a project can pass this check while its creator role is unavailable.
+
+This stand-alone offline example pairs the [archived launch](../tests/fixtures/project-mainnet-observation.json) with the [archived accounts](../tests/fixtures/project-authority-shared.json). It writes the signed export and a fixed example checkpoint to a temporary directory. For a real check, keep the trusted checkpoint, mint, slot floor, digest and verifier outside the proposed change. Never generate a new baseline from the submission.
+
+```sh
+(
+set -eu
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/history.json" "$scratch/pin.json" && rmdir "$scratch"' EXIT
+mint=3Wzia7X6653AeA1d4Cbpkk9cGMBoyDLVCpGa8vDQavvi
+node - "$scratch" "$mint" <<'JS'
+const fs = require('node:fs')
+const [, , dir, mint] = process.argv
+const sample = JSON.parse(fs.readFileSync('node_modules/@qavvi/capsules/tests/fixtures/project-mainnet-observation.json', 'utf8'))
+const key = '763d84f40b3af3a02961aaacf5aee6a63acbe2742d9fd83b5a13b3d0c0a9a608'
+const hash = 'fd78be75a6e336d669cd51a1b5af550238ce79bda1e07c163ffe16d61532ffa6'
+fs.writeFileSync(dir + '/history.json', JSON.stringify(sample.export), {flag: 'wx'})
+fs.writeFileSync(dir + '/pin.json', JSON.stringify({
+  format: 'qavvi.project-checkpoint.v1', mint, sequence: 0,
+  creator: 'HzCDX3fjoHh2sQjJ5nBUA5Q62TKnJMKGaDKh8eRS8npz',
+  firstHash: hash, headHash: hash, initialFingerprint: key, activeFingerprint: key
+}), {flag: 'wx'})
+JS
+npx --no-install qavvi-project-history "$scratch/history.json" --mint "$mint" \
+  --checkpoint "$scratch/pin.json" --require-signed-split \
+  --authority-file node_modules/@qavvi/capsules/tests/fixtures/project-authority-shared.json \
+  --authority-sha256 acd98bfb873a06af74eee17caaa55537adda5e343b71bb1d251ffc95806eb52d \
+  --minimum-slot 485596323
+)
+```
+
+Expect exit 0, `policy: "signed-split"`, `allowed: true` and `signedSplitStatus: "match"`. The creator fields still read `status: "unavailable"`, `role: null` and `reason: "admin-revoked"`. Omitting the flag on the same files gives exit 1 under the default creator check.
+
+The allocation check requires the exact signed head and a linked, active version 2 SOL configuration with revoked admin and no holder rewards. The configuration must assign 90% to the creator and 10% to the signed recipient, in either order. A missing declaration (including a registration), unavailable accounts or a mismatch returns `allowed: false` and exit 1. Invalid inputs still fail without a decision. In CI, fail on any nonzero exit. The [GitHub Action](#verify-a-signed-fee-allocation-in-github-actions) uses this allocation check only when you explicitly select `signed-split`.
+
+This result concerns configuration at one reported slot. It proves neither a payout nor present control, launch execution, settlement or consensus.
 
 ## What the evidence covers
 

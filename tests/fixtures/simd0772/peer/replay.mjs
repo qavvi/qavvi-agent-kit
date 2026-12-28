@@ -13,7 +13,8 @@ import { createFinalityEngine } from "../../../../src/capsules/finality-core.js"
 
 const pair = ({ signed, total }) => [Number(signed), Number(total)];
 
-function runCase(inputs, { name, records, peers, steps }) {
+function runCase(inputs, { name, records, peers, steps, maxPending }) {
+  if (maxPending !== undefined) assert.equal(maxPending, 1, "Expected maxPending of 1");
   const { genesisHash, shredVersion, publicKeys, voteAccounts, votes } = inputs;
   const sources = Object.entries(records).map(([epoch, rows]) => {
     const record = {
@@ -39,7 +40,7 @@ function runCase(inputs, { name, records, peers, steps }) {
     epochDigests: sources.map(s => s.epochDigest),
   });
   for (const { record } of sources) engine.verifier.addEpoch(record);
-  const collector = createPeerVoteCollector(sources);
+  const collector = createPeerVoteCollector(sources, maxPending);
   const tallies = new Map();
 
   const trace = steps.map(({ vote, arrivals, ...extra }) => {
@@ -48,6 +49,7 @@ function runCase(inputs, { name, records, peers, steps }) {
     const epoch = String(vote);
     const { slot, blockId, identity, datagrams } = votes[epoch];
     const explicit = arrivals !== undefined;
+    assert.ok(explicit || maxPending === undefined, "maxPending requires arrivals");
     const schedule = explicit ? arrivals : datagrams.map((_, packet) => ({ packet, identity }));
     assert.ok(Array.isArray(schedule) && schedule.length > 0, "Expected packet arrivals");
     const fresh = !explicit && collector.pending === 0;

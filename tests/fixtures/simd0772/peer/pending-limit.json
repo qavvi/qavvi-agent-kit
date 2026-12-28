@@ -1,0 +1,20 @@
+{
+  "javascript": [
+    {"vote":10,"current":[60,100],"next":[65,100],"direct":true,"lastSlot":"1050","gap":null,"pending":0,"unknownPeers":0},
+    {"vote":12,"current":[63,100],"next":[62,100],"direct":true,"lastSlot":"1050","gap":"11","pending":0,"unknownPeers":0},
+    {"vote":12,"current":[63,100],"next":[62,100],"direct":true,"lastSlot":"1050","gap":"11","pending":0,"unknownPeers":0},
+    {"vote":11,"current":[0,100],"next":[0,100],"direct":false,"lastSlot":"1050","gap":"11","pending":1,"unknownPeers":0},
+    {"vote":12,"current":[63,100],"next":[62,100],"direct":true,"lastSlot":"1050","gap":"11","pending":1,"unknownPeers":0},
+    {"vote":11,"current":[65,100],"next":[63,100],"direct":true,"lastSlot":"1204","gap":null,"pending":0,"unknownPeers":0},
+    {"vote":11,"current":[65,100],"next":[63,100],"direct":true,"lastSlot":"1204","gap":null,"pending":0,"unknownPeers":0}
+  ],
+  "rust": [
+    {"vote":10,"current":[60,100],"next":[65,100],"direct":true,"lastSlot":"1050","gap":null,"pending":0,"unknownPeers":0,"refused":0},
+    {"vote":12,"current":[63,100],"next":[62,100],"direct":true,"lastSlot":"1050","gap":"11","pending":0,"unknownPeers":0,"refused":0},
+    {"vote":12,"current":[63,100],"next":[62,100],"direct":true,"lastSlot":"1050","gap":"11","pending":1,"unknownPeers":0,"refused":0},
+    {"vote":11,"current":[0,100],"next":[0,100],"direct":false,"lastSlot":"1050","gap":"11","pending":1,"unknownPeers":0,"refused":2},
+    {"vote":12,"current":[63,100],"next":[62,100],"direct":true,"lastSlot":"1050","gap":"11","pending":0,"unknownPeers":0,"refused":0},
+    {"vote":11,"current":[0,100],"next":[0,100],"direct":false,"lastSlot":"1050","gap":"11","pending":1,"unknownPeers":0,"refused":0},
+    {"vote":11,"current":[65,100],"next":[63,100],"direct":true,"lastSlot":"1204","gap":null,"pending":0,"unknownPeers":0,"refused":0}
+  ]
+}

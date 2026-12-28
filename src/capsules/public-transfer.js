@@ -108,7 +108,7 @@ export function checkPublicTransfer(signature, record) {
   });
 }
 
-export async function readPublicTransfer(signature) {
+export async function readPublicTransferRecord(signature) {
   decodeSignature(signature);
   requireValue(
     (await mainnetSettlementRpc("getGenesisHash", [])) === mainnetGenesis,
@@ -126,5 +126,9 @@ export async function readPublicTransfer(signature) {
     throw Object.assign(Error("No finalized mainnet transaction found."), {
       code: "QAVVI_NOT_FINALIZED",
     });
-  return checkPublicTransfer(signature, record);
+  return { transfer: checkPublicTransfer(signature, record), record };
+}
+
+export async function readPublicTransfer(signature) {
+  return (await readPublicTransferRecord(signature)).transfer;
 }

@@ -52,3 +52,91 @@ export function verifyPublicPaymentAudit(options: {
   readonly issuedAt: number;
   readonly commitment: string;
 }>;
+
+/** A normalized public observation, separate from a hardware audit or private approval. */
+export interface PublicPaymentRecord {
+  readonly version: "qavvi-public-payment-record-v1";
+  readonly genesisHash: string;
+  readonly transaction: {
+    readonly version: 0;
+    readonly slot: number;
+    readonly transactionIndex: number;
+    readonly transaction: readonly [string, "base64"];
+    readonly meta: {
+      readonly err: null;
+      readonly fee: 5000;
+      readonly preBalances: readonly number[];
+      readonly postBalances: readonly number[];
+    };
+  };
+  readonly status: {
+    readonly context: { readonly slot: number };
+    readonly value: readonly [{
+      readonly slot: number;
+      readonly err: null;
+      readonly confirmations: null;
+      readonly confirmationStatus: "finalized";
+    }];
+  };
+  readonly block: {
+    readonly slot: number;
+    readonly blockhash: string;
+    readonly signatures: readonly string[];
+  };
+}
+
+export interface PublicPaymentReplay extends Omit<PublicTransfer, "finalitySource"> {
+  readonly scope: "archived-public-transfer";
+  readonly finalitySource: "archived-solana-rpc";
+  readonly hardwareVerified: false;
+  readonly authorizesCredit: false;
+  readonly recordSha256: string;
+  readonly digestChecked: boolean;
+  readonly statusContextSlot: number;
+  readonly blockSignaturesSha256: string;
+  readonly preBalances: readonly number[];
+  readonly postBalances: readonly number[];
+}
+
+export interface PublicPaymentComparison {
+  readonly matches: boolean;
+  readonly identicalBytes: boolean;
+  readonly differences: readonly (
+    "messageSha256" | "slot" | "blockhash" | "transactionIndex" |
+    "blockSignaturesSha256" | "preBalances" | "postBalances"
+  )[];
+  readonly record: PublicPaymentReplay;
+  readonly reference: PublicPaymentReplay;
+  readonly independentSourcesVerified: false;
+  readonly consensusVerified: false;
+  readonly authorizesCredit: false;
+  readonly authorizesSigning: false;
+}
+
+/** Four public mainnet RPC reads. No hardware request or signing. */
+export function capturePublicPaymentRecord(options: {
+  readonly signature: string;
+}): Promise<PublicPaymentRecord>;
+
+/** Original UTF-8 JSON result values, without the RPC envelopes. Runs offline. */
+export function importPublicPaymentRecord(options: {
+  readonly expectedSignature: string;
+  readonly genesis: Uint8Array;
+  readonly transaction: Uint8Array;
+  readonly status: Uint8Array;
+  readonly block: Uint8Array;
+}): PublicPaymentRecord;
+
+/** Verify original UTF-8 file bytes offline with a separately obtained signature. */
+export function replayPublicPaymentRecord(options: {
+  readonly expectedSignature: string;
+  readonly record: Uint8Array;
+  readonly expectedSha256?: string;
+}): PublicPaymentReplay;
+
+/** Both records must pass independently. Reader identity cannot be inferred. */
+export function comparePublicPaymentRecords(options: {
+  readonly expectedSignature: string;
+  readonly record: Uint8Array;
+  readonly reference: Uint8Array;
+}): PublicPaymentComparison;

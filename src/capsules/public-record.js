@@ -1,0 +1,170 @@
+// A portable, public RPC observation. No Capsule openings, provider URLs or
+// free-form logs belong in it. The external signature identifies the transfer.
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { mainnetGenesis } from "./devnet-rpc.js";
+import {
+  checkPublicBlock,
+  checkPublicStatus,
+  readPublicBlockRecord,
+} from "./public-block.js";
+import { checkPublicTransfer, readPublicTransferRecord } from "./public-transfer.js";
+import { decodePublicRecord, decodeRpcJson } from "./readiness-archive.js";
+import { fields } from "./wire.js";
+
+const version = "qavvi-public-payment-record-v1";
+const invalid = "Invalid public payment record for this signature.";
+const digest = (bytes) => bytesToHex(sha256(bytes));
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
+const size = Object.getOwnPropertyDescriptor(typedArray, "byteLength").get;
+const tag = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
+
+export async function capturePublicPaymentRecord(options) {
+  const { signature } = fields(options, ["signature"]);
+  const { transfer, record } = await readPublicTransferRecord(signature);
+  const { slot, transactionIndex } = transfer;
+  const { position, status, block } = await readPublicBlockRecord(
+    signature, slot, transactionIndex,
+  );
+  return project(record, status, block, position);
+}
+
+// Accept only the original result values as bytes. The application must
+// correlate requests and responses before handing the results to the SDK.
+export function importPublicPaymentRecord(options) {
+  const input = fields(options, [
+    "expectedSignature", "genesis", "transaction", "status", "block",
+  ]);
+  try {
+    const { expectedSignature: signature } = input;
+    if (decodeRpcJson("getGenesisHash", input.genesis) !== mainnetGenesis) throw Error();
+    const record = decodeRpcJson("getTransaction", input.transaction);
+    const { slot, transactionIndex } = checkPublicTransfer(signature, record);
+    const status = decodeRpcJson("getSignatureStatuses", input.status);
+    checkPublicStatus(signature, status, slot);
+    const block = decodeRpcJson("getBlock", input.block);
+    const position = checkPublicBlock(signature, slot, transactionIndex, block);
+    return project(record, status, block, position);
+  } catch {
+    throw Error(invalid);
+  }
+}
+
+function project(record, status, block, position) {
+  // Project only verified fields after validating the full provider replies.
+  // The index always comes from the complete ordered list, even if omitted
+  // in getTransaction. Keep the context slot separate from the transfer slot.
+  const { slot } = record;
+  const { err, fee, preBalances, postBalances } = record.meta;
+  const [entry] = status.value;
+  return {
+    version,
+    genesisHash: mainnetGenesis,
+    transaction: {
+      version: record.version,
+      slot,
+      transactionIndex: position.transactionIndex,
+      transaction: record.transaction,
+      meta: { err, fee, preBalances, postBalances },
+    },
+    status: {
+      context: { slot: status.context.slot },
+      value: [{
+        slot: entry.slot,
+        err: entry.err,
+        confirmations: entry.confirmations,
+        confirmationStatus: entry.confirmationStatus,
+      }],
+    },
+    block: { slot, blockhash: position.blockhash, signatures: block.signatures },
+  };
+}
+
+function checkShape(snapshot) {
+  const { genesisHash, transaction, status, block } = fields(snapshot, [
+    "version", "genesisHash", "transaction", "status", "block",
+  ]);
+  if (snapshot.version !== version || genesisHash !== mainnetGenesis) throw Error();
+  fields(transaction, ["version", "slot", "transactionIndex", "transaction", "meta"]);
+  fields(transaction.meta, ["err", "fee", "preBalances", "postBalances"]);
+  fields(status, ["context", "value"]);
+  fields(status.context, ["slot"]);
+  if (!Array.isArray(status.value) || status.value.length !== 1) throw Error();
+  fields(status.value[0], ["slot", "err", "confirmations", "confirmationStatus"]);
+  fields(block, ["slot", "blockhash", "signatures"]);
+}
+
+// Use one owned byte snapshot for the digest and parser, including for
+// offset Buffer views. Never hash a stringification of the supplied object.
+function replay(expectedSignature, input, pin) {
+  try {
+    if (tag.call(input) !== "Uint8Array" || size.call(input) > 5 * 1024 * 1024)
+      throw Error();
+    const bytes = new Uint8Array(input);
+    const recordSha256 = digest(bytes);
+    if (pin !== undefined && pin !== recordSha256) throw Error();
+    const saved = decodePublicRecord(bytes);
+    checkShape(saved);
+    const { transaction, status, block } = saved;
+    const { message, ...transfer } = checkPublicTransfer(expectedSignature, transaction);
+    checkPublicStatus(expectedSignature, status, transfer.slot);
+    const position = checkPublicBlock(
+      expectedSignature, transfer.slot, transfer.transactionIndex, block,
+    );
+    return Object.freeze({
+      ...transfer,
+      ...position,
+      scope: "archived-public-transfer",
+      network: "mainnet-beta",
+      messageSha256: digest(message),
+      recordSha256,
+      digestChecked: pin !== undefined,
+      statusContextSlot: status.context.slot,
+      blockSignaturesSha256: digest(new TextEncoder().encode(JSON.stringify(block.signatures))),
+      preBalances: Object.freeze(transaction.meta.preBalances),
+      postBalances: Object.freeze(transaction.meta.postBalances),
+      walletSignature: "Ed25519",
+      finalitySource: "archived-solana-rpc",
+      consensusVerified: false,
+      hardwareVerified: false,
+      preSigningReviewVerified: false,
+      authorizesSigning: false,
+      authorizesCredit: false,
+    });
+  } catch {
+    throw Error(invalid);
+  }
+}
+
+export function replayPublicPaymentRecord(options) {
+  const names = ["expectedSignature", "record"];
+  if (options && Object.hasOwn(options, "expectedSha256")) names.push("expectedSha256");
+  const { expectedSignature, record, expectedSha256 } = fields(options, names);
+  if (names.length === 3 && typeof expectedSha256 !== "string") throw Error(invalid);
+  return replay(expectedSignature, record, expectedSha256);
+}
+
+export function comparePublicPaymentRecords(options) {
+  const { expectedSignature, record, reference } = fields(options, [
+    "expectedSignature", "record", "reference",
+  ]);
+  const current = replay(expectedSignature, record);
+  const prior = replay(expectedSignature, reference);
+  // Independent queries can observe the same transfer at different context
+  // slots. Report both read heights without treating that as a payment change.
+  const differences = [
+    "messageSha256", "slot", "blockhash", "transactionIndex",
+    "blockSignaturesSha256", "preBalances", "postBalances",
+  ].filter((key) => JSON.stringify(current[key]) !== JSON.stringify(prior[key]));
+  return Object.freeze({
+    matches: differences.length === 0,
+    identicalBytes: current.recordSha256 === prior.recordSha256,
+    differences: Object.freeze(differences),
+    record: current,
+    reference: prior,
+    independentSourcesVerified: false,
+    consensusVerified: false,
+    authorizesCredit: false,
+    authorizesSigning: false,
+  });
+}

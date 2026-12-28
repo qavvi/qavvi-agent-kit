@@ -15,7 +15,7 @@ Add encrypted payment reviews to your Solana app. Sealed hardware checks your re
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in a new project with Node.js 24.22.1 or later on macOS or Linux.
 
 ```sh
-npm install @qavvi/capsules@0.35.0
+npm install @qavvi/capsules@0.36.0
 npx --no-install qavvi-check-payment
 ```
 
@@ -33,7 +33,9 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
 - [Compare how JavaScript and Rust handle split votes and retries](tests/fixtures/simd0772/peer/README.md), [verify a signed key removal request](docs/vote-registration.md) or [plan a staged signer migration](docs/readiness.md#plan-a-signer-migration-in-stages). These checks run offline from this checkout.
 
-Capsules 0.35.0 checks the actual fee payer before projecting a signer migration and [reads saved Solana records](docs/readiness.md#read-a-saved-result-without-losing-precision) before JSON parsing can hide duplicate fields or round amounts. The full Agent Kit also lets an agent [check a token lock through a buyer’s deadline](docs/launch-guard.md#check-a-pinned-lock-with-an-agent) using a local VM recording. These checks leave the deployed Launchpad and Solana mainnet consensus unchanged.
+**New in 0.36.0.** [Replay a mainnet SOL transfer offline](examples/solana/public-payment/README.md#replay-the-record-offline) or compare two saved records. Check the payer signature and reported balances, fee and block position without a wallet or RPC connection. The signature authenticates the transfer instructions. The provider supplies the execution and finality data.
+
+You can also [check archived creator and fee accounts](docs/project-history.md#replay-an-archived-account-file-in-the-cli) and see whether [Launch Guard’s reported block time](docs/launch-guard.md#check-the-lock-at-the-sale-slot) matches the pinned VM snapshot.
 
 ## Measure post-quantum transactions
 
@@ -304,6 +306,7 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | Tool | What your agent can do |
 | --- | --- |
 | `quote_mainnet_swap` | Estimate WSOL to USDC from one small mainnet pool without a wallet |
+| `quote_devnet_swap` | Estimate a WSOL/USDC trade in either direction on devnet |
 | `verify_guarded_purchase` | [Compare a saved order with reported balance changes](docs/launch-guard.md#let-an-agent-check-a-purchase) in an opt-in local directory |
 | `verify_guarded_purchase_snapshot` | [Check the lock through the buyer’s deadline](docs/launch-guard.md#check-a-pinned-lock-with-an-agent) against a local snapshot approved by the operator |
 | `search_services` | Find services in the Qavvi catalogue |

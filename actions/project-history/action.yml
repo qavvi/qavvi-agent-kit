@@ -1,5 +1,5 @@
 name: Check signed Qavvi project history
-description: Require an exact match with a previously approved project checkpoint.
+description: Require the approved project checkpoint and optionally check a signed fee allocation.
 inputs:
   mint:
     description: Expected public Solana mint from a trusted source.
@@ -11,13 +11,37 @@ inputs:
     description: Name of a regular JSON file at the workspace root.
     required: false
     default: project-history.json
+  policy:
+    description: Use history for an exact checkpoint or signed-split to also require the archived 90/10 allocation.
+    required: false
+    default: history
+  authority-file:
+    description: For signed-split only, a separate account snapshot filename at the workspace root.
+    required: false
+  authority-sha256:
+    description: For signed-split only, the independently approved lowercase SHA-256 digest of the original account file.
+    required: false
+  minimum-slot:
+    description: For signed-split only, the lowest acceptable reported Solana slot from protected configuration.
+    required: false
+outputs:
+  policy:
+    description: The policy that passed verification.
+    value: ${{ steps.verify.outputs.policy }}
 runs:
   using: composite
   steps:
     - name: Compare the signed history with the approved checkpoint
+      id: verify
       shell: bash
       env:
         PROJECT_MINT: ${{ inputs.mint }}
         PROJECT_CHECKPOINT: ${{ inputs.checkpoint }}
         PROJECT_HISTORY: ${{ inputs.history }}
-      run: bash "$GITHUB_ACTION_PATH/check.sh"
+        PROJECT_POLICY: ${{ inputs.policy }}
+        PROJECT_AUTHORITY_FILE: ${{ inputs.authority-file }}
+        PROJECT_AUTHORITY_SHA256: ${{ inputs.authority-sha256 }}
+        PROJECT_MINIMUM_SLOT: ${{ inputs.minimum-slot }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/check.sh" || exit $?
+        printf 'policy=%s\n' "$PROJECT_POLICY" >> "$GITHUB_OUTPUT"

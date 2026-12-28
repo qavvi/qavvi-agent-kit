@@ -17,6 +17,13 @@ import { test } from "node:test";
 import bs58 from "bs58";
 
 const signature = bs58.encode(Buffer.alloc(64, 12));
+const otherSignature = bs58.encode(Buffer.alloc(64, 17));
+const recordLimit = 5 * 1024 * 1024;
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const record = {
+  version: "qavvi-public-payment-record-v1",
+  transaction: { slot: 123, transaction: "raw-evidence" },
+};
 const audit = {
   version: "qavvi-public-payment-audit-v1",
   signature,
@@ -31,6 +38,7 @@ const uri = (source) => "data:text/javascript," + encodeURIComponent(source);
 // Only the CLI boundary is mocked. The child cannot reach a live RPC or
 // worker, and the real parser, file handling and command dispatcher all run.
 const sdk = uri(`
+  import {createHash} from "node:crypto";
   import {writeFileSync} from "node:fs";
   const fixture = ${JSON.stringify(audit)};
   function check(signature) {
@@ -52,6 +60,34 @@ const sdk = uri(`
     if (JSON.stringify(audit) !== JSON.stringify(fixture))
       throw Error("sensitive-failure");
     return {slot:audit.slot, hardwareVerified:true};
+  }
+  export async function capturePublicPaymentRecord({ signature }) {
+    if (process.env.TEST_NO_CAPTURE) process.exit(84);
+    check(signature);
+    if (process.env.TEST_RACE) writeFileSync(process.argv[4], "other writer");
+    if (process.env.TEST_OVERSIZE) return {transaction:"é".repeat(${recordLimit / 2})};
+    return ${JSON.stringify(record)};
+  }
+  function digest(bytes) {
+    if (!(bytes instanceof Uint8Array)) throw Error("sensitive-failure");
+    return createHash("sha256").update(bytes).digest("hex");
+  }
+  export function replayPublicPaymentRecord(input) {
+    check(input.expectedSignature);
+    const recordSha256 = digest(input.record);
+    const digestChecked = Object.hasOwn(input, "expectedSha256");
+    if (digestChecked && input.expectedSha256 !== recordSha256)
+      throw Error("sensitive-failure");
+    return {recordSha256, digestChecked};
+  }
+  export function comparePublicPaymentRecords({ expectedSignature, record, reference }) {
+    check(expectedSignature);
+    const slot = bytes => JSON.parse(Buffer.from(bytes)).transaction.slot;
+    return {
+      record:{recordSha256:digest(record)},
+      reference:{recordSha256:digest(reference)},
+      matches:slot(record) === slot(reference),
+    };
   }
 `);
 const offline = uri(`
@@ -81,12 +117,13 @@ function run(args, status = 0, env = {}) {
     { encoding: "utf8", timeout: 15000, env: { ...process.env, ...env } },
   );
   assert.ifError(result.error);
-  assert.equal(result.status, status, result.stderr);
+  const mismatch = status === "mismatch";
+  assert.equal(result.status, mismatch ? 1 : status, result.stderr);
   assert.doesNotMatch(
     result.stdout + result.stderr,
     /sensitive-failure|raw-evidence|private-path|passphrase-value|Error:|\n +at /,
   );
-  if (status) {
+  if (status && !mismatch) {
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /^[^\n]+\n$/);
     return result.stderr;
@@ -100,6 +137,9 @@ test("public payment help and invalid arguments never load the SDK", () => {
   const help = run(["--help"], 0, env);
   assert.match(help.audit, /cannot establish a review before signing/);
   assert.match(help.inspect, /RPC supplies finality/);
+  assert.match(help.capture, /SHA-256/);
+  assert.match(help.replay, /offline/);
+  assert.match(help.compare, /does not prove consensus/);
   for (const args of [
     [],
     ["send", signature, "file"],
@@ -109,6 +149,15 @@ test("public payment help and invalid arguments never load the SDK", () => {
     ["verify", signature, "-"],
     ["audit", signature, "https://example.invalid"],
     ["verify", signature, "file", "--passphrase", "passphrase-value"],
+    ["capture", signature],
+    ["capture", signature, "https://example.invalid"],
+    ["replay", signature, "file", "--sha256"],
+    ["replay", signature, "file", "--sha256", "A".repeat(64)],
+    ["replay", signature, "file", "--sha256", "a".repeat(63)],
+    ["replay", signature, "file", "--hash", "a".repeat(64)],
+    ["compare", signature, "file"],
+    ["compare", signature, "file", "https://example.invalid"],
+    ["compare", signature, "file", "reference", "--sha256", "a".repeat(64)],
   ])
     run(args, 2, env);
 });
@@ -124,14 +173,14 @@ test("public audit verifies with a separate signature and never prints raw evide
   assert.deepEqual(JSON.parse(bytes), audit);
   assert.deepEqual(saved, {
     saved: true,
-    sha256: createHash("sha256").update(bytes).digest("hex"),
+    sha256: sha256(bytes),
   });
   assert.equal(statSync(file).mode & 0o077, 0);
   assert.deepEqual(run(["verify", signature, file]), {
     slot: 123,
     hardwareVerified: true,
   });
-  run(["verify", bs58.encode(Buffer.alloc(64, 17)), file], 1);
+  run(["verify", otherSignature, file], 1);
   run(["audit", signature, file], 1, { TEST_NO_AUDIT: "1" });
   assert.deepEqual(readFileSync(file), bytes);
   const pretty = JSON.stringify(audit, null, 2);
@@ -173,4 +222,95 @@ test("a concurrent writer wins and an oversized audit leaves no output", (t) => 
   run(args, 1, { TEST_RACE: "1" });
   assert.equal(readFileSync(file, "utf8"), "other writer");
   assert.deepEqual(readdirSync(dirname(file)), ["private-path.json"]);
+});
+
+test("capture restricts file permissions and replay checks the digest of the exact bytes", (t) => {
+  const file = scratch(t);
+  const saved = run(["capture", signature, file]);
+  const bytes = readFileSync(file);
+  assert.deepEqual(JSON.parse(bytes), record);
+  assert.deepEqual(saved, { saved: true, sha256: sha256(bytes) });
+  assert.equal(statSync(file).mode & 0o077, 0);
+
+  const replay = ["replay", signature, file];
+  const pinned = [...replay, "--sha256", saved.sha256];
+  assert.deepEqual(run(pinned), {
+    recordSha256: saved.sha256,
+    digestChecked: true,
+  });
+  const pretty = JSON.stringify(record, null, 2) + "\n";
+  writeFileSync(file, pretty);
+  assert.deepEqual(run(replay), {
+    recordSha256: sha256(pretty),
+    digestChecked: false,
+  });
+  assert.match(run(pinned, 1), /Could not replay/);
+  assert.match(run(["replay", otherSignature, file], 1), /Could not replay/);
+  assert.equal(readFileSync(file, "utf8"), pretty);
+});
+
+test("capture rejects oversize records and never overwrites an existing or racing file", (t) => {
+  const file = scratch(t);
+  const capture = ["capture", signature, file];
+  assert.match(run(["capture", otherSignature, file], 1), /Could not capture/);
+  assert.match(run(capture, 1, { TEST_OVERSIZE: "1" }), /Could not capture/);
+  assert.deepEqual(readdirSync(dirname(file)), []);
+  assert.match(run(capture, 1, { TEST_RACE: "1" }), /Could not save/);
+  assert.match(run(capture, 1, { TEST_NO_CAPTURE: "1" }), /Choose a new file/);
+  assert.equal(readFileSync(file, "utf8"), "other writer");
+  assert.deepEqual(readdirSync(dirname(file)), ["private-path.json"]);
+});
+
+test("compare passes both files in order and reports a mismatch on stdout with exit 1", (t) => {
+  const file = scratch(t);
+  const reference = file + ".reference";
+  const compare = ["compare", signature, file, reference];
+  const text = JSON.stringify(record);
+  const pretty = JSON.stringify(record, null, 2);
+  writeFileSync(file, text);
+  writeFileSync(reference, pretty);
+  assert.deepEqual(run(compare), {
+    record: { recordSha256: sha256(text) },
+    reference: { recordSha256: sha256(pretty) },
+    matches: true,
+  });
+  const different = JSON.stringify({
+    ...record,
+    transaction: { ...record.transaction, slot: 124 },
+  });
+  writeFileSync(reference, different);
+  assert.deepEqual(run(compare, "mismatch"), {
+    record: { recordSha256: sha256(text) },
+    reference: { recordSha256: sha256(different) },
+    matches: false,
+  });
+  assert.match(
+    run(["compare", otherSignature, file, reference], 1),
+    /Could not compare/,
+  );
+});
+
+test("replay and compare require nonempty regular files of at most 5 MiB each", (t) => {
+  const file = scratch(t);
+  const reference = file + ".reference";
+  const link = file + ".link";
+  const text = JSON.stringify(record).padEnd(recordLimit);
+  writeFileSync(file, text);
+  writeFileSync(reference, text);
+  symlinkSync(file, link);
+  assert.equal(run(["replay", signature, file]).recordSha256, sha256(text));
+  assert.equal(run(["compare", signature, file, reference]).matches, true);
+  run(["capture", signature, link], 1, { TEST_NO_CAPTURE: "1" });
+
+  const reject = (path) => {
+    const limit = /Could not read .*5 MiB/;
+    assert.match(run(["replay", signature, path], 1), limit);
+    assert.match(run(["compare", signature, file, path], 1), limit);
+  };
+  reject(link);
+  reject(dirname(file));
+  writeFileSync(reference, "");
+  reject(reference);
+  writeFileSync(reference, text + " ");
+  reject(reference);
 });

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.0
+
+- [Capture, replay and compare completed SOL payments](examples/solana/public-payment/README.md) using the SDK or `qavvi-public-payment`. The SDK can also import original RPC result bytes. Two bundled mainnet records let you compare the wallet signature, balances, fee and position in the reported block offline. Finality still relies on RPC.
+- [Check project authority or a signed 90/10 allocation](docs/project-history.md) against a pinned account snapshot using the CLI or GitHub Action. The result applies to the archived slot. It cannot establish a payout.
+- Reject conflicting transaction IDs in settlement checks and public audits. Integrations that supply transaction IDs should use the signed transaction's first signature.
+- [Launch Guard](docs/launch-guard.md) adds `reportedBlockTimeStatus` to snapshot reports. A missing block time returns `unavailable`. A conflicting time fails the check.
+- The Agent Kit repository adds [JavaScript and Rust vote delivery tests](tests/fixtures/simd0772/peer/README.md) for 162 delivery orders and a one-vote buffer. Its MCP server reports the installed package version.
+
 ## 0.35.0
 
 - [Plan a staged migration](docs/readiness.md#plan-a-signer-migration-in-stages) with `--signer-plan`. Use `--require-ml-payer` to check the current fee payer independently of the projection.

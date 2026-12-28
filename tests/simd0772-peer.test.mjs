@@ -7,6 +7,7 @@ import bs58 from "bs58";
 import { votePeerRevision } from "qavvi-agent-kit/solana/vote-peer";
 import { replayPeerCases } from "./fixtures/simd0772/peer/replay.mjs";
 import { checkPacketOrders, packetOrders } from "./fixtures/simd0772/peer/packet-orders.mjs";
+import { checkPendingLimit, pendingLimit } from "./fixtures/simd0772/peer/pending-limit.mjs";
 
 const dir = new URL("./fixtures/simd0772/", import.meta.url);
 const load = name => JSON.parse(readFileSync(new URL(name, dir)));
@@ -176,4 +177,50 @@ test("all packet orders isolate voters, recover on retry and never add stake twi
   split.direct = false;
   retry.next[0] *= 2;
   assert.throws(() => checkPacketOrders(result), /201-AUB step 2/);
+});
+
+test("the one-vote limit replays B's repeats and retries in order", () => {
+  const [{ maxPending, steps }] = pendingLimit.cases;
+  assert.equal(maxPending, 1);
+  assert.deepEqual(steps.map(({ vote, arrivals }) => {
+    for (const { identity } of arrivals) assert.equal(identity, peer.votes[vote].identity);
+    return [vote, arrivals.map(a => a.packet)];
+  }), [
+    [10, [0, 1, 2]], [12, [0, 1, 2]], [12, [2]], [11, [0, 1]],
+    [12, [0, 1]], [11, [2]], [11, [0, 1]],
+  ]);
+});
+
+test("the one-vote replay rejects invalid limits and implicit packet arrivals", () => {
+  const inputs = structuredClone(pendingLimit);
+  const [scenario] = inputs.cases;
+  for (const limit of [0, 2, "1", null]) {
+    scenario.maxPending = limit;
+    assert.throws(() => replayPeerCases(inputs), /Expected maxPending of 1/);
+  }
+  scenario.maxPending = 1;
+  delete scenario.steps[0].arrivals;
+  assert.throws(() => replayPeerCases(inputs), /maxPending requires arrivals/);
+});
+
+test("the pending limit checker pins each client's counters and gap recovery", () => {
+  const js = replayPeerCases(pendingLimit);
+  const { rust: steps } = load("peer/pending-limit.json");
+  const rust = { revision: votePeerRevision, cases: [{ name: "repeat-at-pending-limit", steps }] };
+  checkPendingLimit(js, rust);
+
+  const observed = js.cases[0].steps;
+  assert.deepEqual(steps.map(s => s.vote), observed.map(s => s.vote));
+  assert.deepEqual(observed.map(s => s.pending), [0, 0, 0, 1, 1, 0, 0]);
+  assert.deepEqual(steps.map(s => s.pending), [0, 0, 1, 1, 0, 1, 0]);
+  assert.deepEqual(steps.map(s => s.refused), [0, 0, 0, 2, 0, 0, 0]);
+  assert.ok([...observed, ...steps].every(s => s.unknownPeers === 0));
+  assert.deepEqual(observed.slice(-2).map(s => [s.lastSlot, s.gap]), [["1204", null], ["1204", null]]);
+  assert.deepEqual(steps.slice(-2).map(s => [s.lastSlot, s.gap]), [["1050", "11"], ["1204", null]]);
+
+  observed[2].pending = 1;
+  assert.throws(() => checkPendingLimit(js, rust), /JavaScript pending limit trace/);
+  observed[2].pending = 0;
+  steps[3].refused = 1;
+  assert.throws(() => checkPendingLimit(js, rust), /Rust pending limit trace/);
 });

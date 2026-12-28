@@ -102,6 +102,15 @@ function decodeUniqueJson(bytes, limit, { fields, arrays, maxStructure } = {}) {
   return record;
 }
 
+// The archived transaction, signature status and signatures-only block use
+// the same numeric fields as the live transaction reader, including slots.
+export function decodePublicRecord(bytes) {
+  return decodeUniqueJson(bytes, 5 * 1024 * 1024, {
+    ...transactionNumbers,
+    maxStructure: 70_000,
+  });
+}
+
 // Check the entire response before an ordinary parse can discard a repeated
 // id or result. Each transport still checks its own request ID and errors.
 export function decodeRpcJson(method, bytes) {
