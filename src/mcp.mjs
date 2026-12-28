@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import agentKit from '../package.json' with { type: 'json' };
 import { createClient } from './client.mjs';
 import { createWorkflow } from './workflow.mjs';
 import { readFile } from 'node:fs/promises';
@@ -13,7 +14,7 @@ import { createPurchaseSnapshotReader, guardOrderInput } from './guarded-snapsho
 
 export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
-  const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.17.0' });
+  const server = new McpServer({ name: agentKit.name, version: agentKit.version });
   const wrap = fn => async args => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }; }
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
