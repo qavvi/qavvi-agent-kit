@@ -1,13 +1,13 @@
 # Budget post-quantum transactions on Solana
 
-Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify signed transactions, measure program compute units (CU) and choose a limit before release. Capsules 0.34.0 supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
+Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify signed transactions, measure program compute units (CU) and choose a limit before release. Capsules 0.35.0 supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
 
 ## Run the included records
 
 Install [Capsules from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project with Node.js 24. The package includes the public transaction records used below. These checks run without a wallet, credentials or network access after installation.
 
 ```sh
-npm install @qavvi/capsules@0.34.0
+npm install @qavvi/capsules@0.35.0
 sdk=node_modules/@qavvi/capsules
 q=node_modules/.bin/qavvi-quantum
 data="$sdk/examples/quantum-readiness"
@@ -46,9 +46,9 @@ The workload fingerprint groups similar transaction versions, signer schemes, pr
 
 ## Check your own transaction
 
-In this source revision, `measure`, `verify`, both sides of `compare` and the JSON input to `simulate` use the [saved record checks](readiness.md#read-a-saved-result-without-losing-precision). The CLI rejects repeated fields, inexact execution numbers and transaction labels that disagree with the signed bytes. It checks the file before making a simulation request. The published 0.34.0 CLI predates these checks.
+`measure`, `verify`, both sides of `compare` and the JSON input to `simulate` use the [saved record checks](readiness.md#read-a-saved-result-without-losing-precision). The CLI rejects repeated fields, inexact execution numbers and transaction labels that disagree with the signed bytes. It checks the file before making a simulation request.
 
-For Vector transactions, the source CLI also checks the original [state and policy files](vector.md#supply-your-own-trusted-inputs) supplied to `verify`. Repeated nonce or swap limit fields fail with exit code 2. Keep each file within 64 KiB.
+For Vector transactions, the CLI also checks the original [state and policy files](vector.md#supply-your-own-trusted-inputs) supplied to `verify`. Repeated nonce or swap limit fields fail with exit code 2. Keep each file within 64 KiB.
 
 Pass the `result` object from a successful base64 `getTransaction` response, with metadata, explicit signed compute limit and complete Vector runtime logs. Use one file per record. The CLI accepts up to 128 records per group, 512 KiB per record and 32 MiB in total. Pass your original signed binary to `verify --wire signed.bin` to require an exact byte match. Keep keys and recovery phrases out of these files.
 
@@ -69,7 +69,7 @@ This command accepts a signed v2 binary or a base64 RPC record with a `.json` ex
 
 ## Use the SDK
 
-When reading a file with the source SDK, pass the original bytes to `parseReadinessRecord` from `@qavvi/capsules/readiness`. Pass the returned `record` to the measurement functions. Supply your own signed bytes as `expectedWire` to check that the record matches the transaction you intended to measure.
+When reading a file with the SDK, pass the original bytes to `parseReadinessRecord` from `@qavvi/capsules/readiness`. Pass the returned `record` to the measurement functions. Supply your own signed bytes as `expectedWire` to check that the record matches the transaction you intended to measure.
 
 ```js
 import {

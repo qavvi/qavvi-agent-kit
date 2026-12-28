@@ -17,7 +17,7 @@ A wallet sent **0.047729801 SOL** in a public transfer selected from a finalized
 Use Node.js 24.22.1 on macOS or Linux in a clean directory.
 
 ```sh
-npm install --ignore-scripts @qavvi/capsules@0.34.0
+npm install --ignore-scripts @qavvi/capsules@0.35.0
 sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
 npx --no-install qavvi-public-payment inspect "$sig"
 npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules/examples/solana/public-payment/audit.json
@@ -35,7 +35,7 @@ Run `node node_modules/@qavvi/capsules/examples/solana/public-payment/corroborat
 
 ## Check the RPC reader offline
 
-The published 0.34.0 package predates these response checks. In an Agent Kit checkout at this revision with dependencies installed, run the following tests without contacting either provider.
+Capsules 0.35.0 checks the original RPC responses. Run these tests from the full Agent Kit checkout with dependencies installed to exercise the checks without contacting either provider.
 
 ```sh
 node --test tests/capsule-transaction-rpc.test.mjs tests/capsule-public-block.test.mjs tests/capsule-public-corroborate.test.mjs

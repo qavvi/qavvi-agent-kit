@@ -6,10 +6,10 @@ The wallet authorized the instructions with Falcon-512. The Solana v1 fee payer 
 
 ## Replay the record
 
-Install Capsules 0.34.0 from npm. Run the following check offline after installation. It uses [public prior state](../tests/fixtures/vector/06-swap-prior.json) and [a swap policy](../tests/fixtures/vector/06-swap-policy.json) stored separately from the RPC record.
+Install Capsules 0.35.0 from npm. Run the following check offline after installation. It uses [public prior state](../tests/fixtures/vector/06-swap-prior.json) and [a swap policy](../tests/fixtures/vector/06-swap-policy.json) stored separately from the RPC record.
 
 ```sh
-npm install @qavvi/capsules@0.34.0
+npm install @qavvi/capsules@0.35.0
 sdk=node_modules/@qavvi/capsules
 d="$sdk/tests/fixtures/vector"
 record="$sdk/examples/quantum-readiness/evidence/rpc/06-swap.json"
@@ -23,9 +23,9 @@ Replace `--record FILE` with `--live-devnet` for a fresh read. The verifier chec
 
 The CLI returns a JSON report on success. Exit code 2 means an input, RPC call or reconciliation check failed. Exit code 3 means the transaction result was null. Devnet can prune history.
 
-The source CLI checks the [original JSON](readiness.md#read-a-saved-result-without-losing-precision) of both the signed input and the separate `--record` file, each up to 32 KiB. The published 0.34.0 CLI predates these checks. Duplicate keys, fractional instruction indexes and conflicting transaction IDs fail before the CLI reports a match. For an independent comparison, use your own saved signed binary as the first argument. The example above reads both inputs from the same public archive.
+The CLI checks the [original JSON](readiness.md#read-a-saved-result-without-losing-precision) of both the signed input and the separate `--record` file, each up to 32 KiB. Duplicate keys, fractional instruction indexes and conflicting transaction IDs fail before the CLI reports a match. For an independent comparison, use your own saved signed binary as the first argument. The example above reads both inputs from the same public archive.
 
-The same source CLI checks [prior state and policy](vector.md#supply-your-own-trusted-inputs) separately before any devnet request. Each file has a 32 KiB limit. A repeated field such as `minOutputUnits` fails even if one value matches the signed minimum.
+The same CLI checks [prior state and policy](vector.md#supply-your-own-trusted-inputs) separately before any devnet request. Each file has a 32 KiB limit. A repeated field such as `minOutputUnits` fails even if one value matches the signed minimum.
 
 ## Read the amounts
 

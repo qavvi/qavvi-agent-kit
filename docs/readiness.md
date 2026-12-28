@@ -8,14 +8,14 @@ Use a serialized **signed** Solana transaction or a base64 `getTransaction` resu
 
 ## Verify a v1 transaction
 
-Capsules 0.34.0 supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, install `@qavvi/capsules@0.34.0` and run `npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. Use the [compute toolkit](quantum.md) to measure CU and compare builds offline.
+Capsules 0.35.0 supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, install `@qavvi/capsules@0.35.0` and run `npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. Use the [compute toolkit](quantum.md) to measure CU and compare builds offline.
 
 ### Check an archived v1 result
 
-The source version can also read the original decimal strings in saved v1 results. Run this offline from the Agent Kit checkout after installing dependencies. The published 0.34.0 readiness CLI needs `--wire-only` for this archive.
+Capsules 0.35.0 reads the original decimal strings in saved v1 results. Omit `--wire-only` to check the archived balances offline.
 
 ```sh
-node cli/readiness.mjs examples/quantum-readiness/evidence/rpc/06-swap.json
+npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json
 ```
 
 The devnet swap reports a fee of 5,000 lamports and 233,797 compute units at slot 535,977,736. The CLI verifies the envelope signature and checks that the reported lamport changes reconcile with the fee. It leaves `embeddedAuthorizationsChecked` and `rpcFinalized` false. The Vector program result stays `reported-only`, so adding `--require-replay` exits 1.
@@ -24,7 +24,7 @@ For v1 snapshots, `verifyReadinessExecution` accepts safe integers or canonical 
 
 ### Read a saved result without losing precision
 
-This source revision adds `parseReadinessRecord` and uses it for JSON files and `--record`. The published 0.34.0 package predates this reader. Pass the original UTF-8 bytes to the reader. Calling `JSON.parse` first can discard a repeated key or round a fraction to an integer. An object passed directly to `verifyReadinessExecution` cannot reveal those changes.
+The CLI uses `parseReadinessRecord` for JSON files and `--record`. Pass the original UTF-8 bytes to the reader. Calling `JSON.parse` first can discard a repeated key or round a fraction to an integer. An object passed directly to `verifyReadinessExecution` cannot reveal those changes.
 
 Save the base64 `getTransaction` result without the JSON-RPC envelope. Files may contain up to 512 KiB and 32 levels of objects and arrays. Each object must have unique keys after decoding escapes.
 
@@ -38,7 +38,7 @@ The reader returns `{ wire, record }`. Decoding alone verifies no signatures. Co
 
 Use Node 22.13 or later. In a browser, checking numeric fields requires a JSON parser that provides the original number token through the reviver's `context.source`. The reader rejects numeric execution fields if the runtime omits this information.
 
-In this source revision, the SDK's built-in `getTransaction` readers apply the same key and number checks to the full JSON-RPC response. The 32 KiB limit and 32 nesting levels include the envelope. A repeated `id` or `result` fails even when the last value matches the request. A single `result: null` still means the provider returned no record. Custom readers that return parsed objects must check the original response bytes themselves.
+The SDK's built-in `getTransaction` readers apply the same key and number checks to the full JSON-RPC response. The 32 KiB limit and 32 nesting levels include the envelope. A repeated `id` or `result` fails even when the last value matches the request. A single `result: null` still means the provider returned no record. Custom readers that return parsed objects must check the original response bytes themselves.
 
 ## Check a transaction in GitHub Actions
 
@@ -68,10 +68,10 @@ Replace `fixtures/signed.bin` with a path inside your checkout. To test the migr
 
 ## Plan a signer migration in stages
 
-A service can migrate its fee payer before every customer migrates their wallet. To check the service today and budget for the next step, run the following command from this source checkout with a signed two-signer transaction. The published 0.34.0 CLI predates these flags.
+A service can migrate its fee payer before every customer migrates their wallet. To check the service today and budget for the next step, run the following command with a signed two-signer transaction after installing Capsules 0.35.0.
 
 ```sh
-node cli/readiness.mjs signed.bin --require-ml-payer --signer-plan ML-DSA-44,Ed25519 --min-free 528
+npx --no-install qavvi-readiness signed.bin --require-ml-payer --signer-plan ML-DSA-44,Ed25519 --min-free 528
 ```
 
 * `--require-ml-payer` checks the actual fee payer. An Ed25519 payer fails with `payer-not-ml`, even if the plan upgrades it. The stricter `--require-ml` checks all current signatures and reports `ed25519-present` for any Ed25519 signer.
@@ -146,13 +146,13 @@ npx --no-install qavvi-readiness transfer.json --simulate 5
 
 The SDK verifies the original transaction locally and removes transaction signatures from a copy before [simulation](https://solana.com/docs/rpc/http/simulatetransaction). The public Edgenet endpoint sees account keys, instruction data and any signatures embedded in instructions. The RPC replaces the blockhash and skips signature checks. This measures client round trips and reported compute units against current Edgenet state. Programs, accounts and balances from other networks may be absent. Historical transactions can fail on current balances. Failed trials are counted and excluded from latency and compute percentiles. There is no settlement or finality measurement in simulation.
 
-In this source revision, a conflicting network ID or simulation result stops the entire benchmark. For example, a reply containing both `"err":"AccountNotFound"` and `"err":null` cannot count as a success. The readiness and quantum CLIs exit 2 without printing a partial report. A single, well-formed execution failure still counts as a failed trial.
+A conflicting network ID or simulation result stops the entire benchmark. For example, a reply containing both `"err":"AccountNotFound"` and `"err":null` cannot count as a success. The readiness and quantum CLIs exit 2 without printing a partial report. A single, well-formed execution failure still counts as a failed trial.
 
 The benchmark checks the original JSON for duplicate keys, including escaped names, within 4 KiB for network identity and 64 KiB for simulation. Both allow up to 32 levels. Numeric `slot`, `unitsConsumed`, `fee`, `Custom` and numeric entries in `InstructionError` must be unsigned safe integers written without fractions or exponents. The Edgenet rehearsal and devnet payment command also check simulation replies before submission. These checks cannot establish whether the provider reported the true result.
 
-Run the offline regressions from the Agent Kit checkout with `node --test tests/readiness-simulate.test.mjs tests/readiness-rehearsal.test.mjs tests/capsule-devnet-run.test.mjs`. The published 0.34.0 package predates these checks.
+Run the offline regressions from the Agent Kit checkout with `node --test tests/readiness-simulate.test.mjs tests/readiness-rehearsal.test.mjs tests/capsule-devnet-run.test.mjs`.
 
-The following example uses the [byte reader in this source revision](#read-a-saved-result-without-losing-precision). Install a local Capsules build from this checkout to run it.
+The following example uses the [byte reader](#read-a-saved-result-without-losing-precision) in Capsules 0.35.0.
 
 ```js
 import { readFileSync } from "node:fs";

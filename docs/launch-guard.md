@@ -14,7 +14,7 @@ node cli/launch-guard.mjs --demo
 npm run test:launch-guard
 ```
 
-The first command after installation measures actual signed packets. The second builds the [Solana program](../programs/launch-guard/src/lib.rs), runs host tests, loads the compiled program in Mollusk and checks the SDK output independently in Rust. Capsules 0.34.0 includes `@qavvi/capsules/launch-guard` and the packet demo. Run `npx --no-install qavvi-launch-guard --demo` after installing the SDK. The Rust tests require the repository checkout.
+The first command after installation measures actual signed packets. The second builds the [Solana program](../programs/launch-guard/src/lib.rs), runs host tests, loads the compiled program in Mollusk and checks the SDK output independently in Rust. Capsules 0.35.0 includes `@qavvi/capsules/launch-guard` and the packet demo. Run `npx --no-install qavvi-launch-guard --demo` after installing the SDK. The Rust tests require the repository checkout.
 
 ## Replay a guarded purchase
 
@@ -106,7 +106,7 @@ The agent gets the two file digests, version, slot, quantities, fee and verifica
 
 To check how much stays locked through the buyer’s deadline, use `verify_guarded_purchase_snapshot`. It takes the same `orderSha256` as above. The operator chooses the evidence before the bridge starts. The agent cannot supply files, change the expected hashes or approve a purchase.
 
-From an Agent Kit checkout, try the archived local VM recording with the following MCP server command. This tool is disabled by default and independent of `QAVVI_GUARD_INBOX`. Leave that setting unset if your agent should only see the snapshot tool for Launch Guard.
+The MCP server requires the full Agent Kit. From that checkout, try the archived local VM recording with the following command. This tool is disabled by default and independent of `QAVVI_GUARD_INBOX`. Leave that setting unset if your agent should only see the snapshot tool for Launch Guard.
 
 ```sh
 QAVVI_GUARD_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" node bin/qavvi.mjs mcp

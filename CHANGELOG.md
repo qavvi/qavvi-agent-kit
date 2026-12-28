@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.0
+
+- [Plan a staged migration](docs/readiness.md#plan-a-signer-migration-in-stages) with `--signer-plan`. Use `--require-ml-payer` to check the current fee payer independently of the projection.
+- [Verify a signed validator key removal](docs/vote-registration.md) and its refund recipient with `verifyVoteUnregistrationTransaction`. The offline check cannot establish current withdrawal authority, execution or a refund.
+- Read [saved Solana records](docs/readiness.md#read-a-saved-result-without-losing-precision) with `parseReadinessRecord`. Payment audits, simulations, benchmarks and Vector checks reject ambiguous inputs that older versions could accept. Preserve original JSON bytes and use exact integers for slots, amounts and instruction positions.
+- In the full Agent Kit, [compare eight simulated peer vote cases](tests/fixtures/simd0772/peer/README.md) across JavaScript and Rust and [check a Launch Guard lock](docs/launch-guard.md#check-a-pinned-lock-with-an-agent) through MCP with operator-approved evidence. The peer comparison and MCP server require the repository checkout. Neither proves mainnet finality.
+
 ## 0.34.0
 
 - [Import a signed project history and checkpoint](docs/project-history.md#import-history-and-checkpoint-files) from bounded UTF-8 files with `parseProjectHistory` and `parseProjectCheckpoint`. Call `verifyProjectHistory` to check the signatures and record order.

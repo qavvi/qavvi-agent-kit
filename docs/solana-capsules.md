@@ -9,7 +9,7 @@ Check a Solana payment before your app asks a wallet to sign. The SDK encrypts t
 Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules@0.34.0
+npm install @qavvi/capsules@0.35.0
 ```
 
 Check your installed version and run a live SOL review.
@@ -34,7 +34,13 @@ npx --no-install qavvi-public-payment verify "$sig" node_modules/@qavvi/capsules
 
 Check the wallet signature, balances and transaction position against fresh Solana RPC data. The CLI verifies the Intel TDX report and ML-DSA-65 signature on the [audit created after settlement](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md). The wallet signed with Ed25519. Finality comes from the RPC.
 
-## Verify signed project records in 0.34.0
+## New in 0.35.0
+
+- [Plan a signer migration](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/readiness.md#plan-a-signer-migration-in-stages). Check whether the current fee payer uses ML-DSA-44 and estimate the size of a transaction as other signers migrate.
+- Pass original UTF-8 transaction records to `parseReadinessRecord` from `@qavvi/capsules/readiness`. It rejects repeated fields and ambiguous integers before they can change a result. Check the signatures and reported execution separately.
+- [Check a validator key removal request](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/vote-registration.md) against an independently approved refund recipient. Try `npx --no-install qavvi-vote-registration --demo-unregister` with six synthetic transactions. The check verifies signed intent. It cannot establish current authority or payment of the refund.
+
+## Verify signed project records
 
 Import a history file and a saved checkpoint with `@qavvi/capsules/project-history`. Verify the signatures, see which fields conflict with your checkpoint and review the signed network fee on treasury approvals. The SDK reports differences in sponsored balances separately from signed records.
 

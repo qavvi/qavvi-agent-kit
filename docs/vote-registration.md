@@ -4,21 +4,21 @@ When a validator unregisters its post-quantum finalization key, the transaction 
 
 This offline verifier targets [SIMD-0772 instruction 22](https://github.com/solana-foundation/solana-improvement-documents/blob/22a89cbdb526db9f08ec05e5cc3f813ade5e5568/proposals/0772-post-quantum-consensus-safety.md#unregistering-an-ml-dsa-44-public-key) and the [Solana SDK vote interface at 939e824](https://github.com/anza-xyz/solana-sdk/blob/939e8246440cd3ea9544f4df40f06d1f6dfa9ea9/vote-interface/src/instruction.rs). The proposal is a draft. The [Agave implementation](https://github.com/anza-xyz/agave/pull/17677) is under review. See [registration and proof of possession](simd-0772.md) for instruction 21.
 
-## Run this revision
+## Run the offline demo
 
-Use a checkout of this revision with Node.js 24.22.1 and the locked dependencies installed. These commands do not require a wallet, RPC or network access. The new commands are separate from the published 0.34.0 release.
+Use Node.js 24.22.1. After installation, the demo runs offline without a wallet or RPC.
 
 ```sh
-node cli/vote-registration.mjs --demo-unregister
-node --test tests/vote-unregistration.test.mjs
+npm install @qavvi/capsules@0.35.0
+npx --no-install qavvi-vote-registration --demo-unregister
 ```
 
-The demo generates six signed synthetic packets. The [Solana Kit test](../tests/interop/solana-kit/protocol.test.mjs) independently derives the program address, checks signer and writable privileges, and re-encodes each packet byte for byte. The largest packet includes two ML-DSA-44 signatures and measures 7,722 bytes. This only measures the signed wire format.
+The demo generates six signed synthetic packets. To run the regression tests with the full Agent Kit installed, use `node --test tests/vote-unregistration.test.mjs` from the checkout. The [Solana Kit test](../tests/interop/solana-kit/protocol.test.mjs) independently derives the program address, checks signer and writable privileges, and re-encodes each packet byte for byte. The largest packet includes two ML-DSA-44 signatures and measures 7,722 bytes. This only measures the signed wire format.
 
 ## Check an existing packet
 
 ```sh
-node cli/vote-registration.mjs verify-unregister signed.bin policy.json
+npx --no-install qavvi-vote-registration verify-unregister signed.bin policy.json
 ```
 
 Use raw signed transaction bytes. Supply the following seven JSON fields from an independent source. Never build the approval policy from the packet under review.
@@ -33,10 +33,10 @@ Use raw signed transaction bytes. Supply the following seven JSON fields from an
 | `computeUnitLimit` | Integer from 1 to 1,400,000 |
 | `loadedAccountsDataSizeLimit` | Integer from 1 to 67,108,864 |
 
-Use base58 for the addresses and blockhash. The CLI exits with 0 on a match and 1 on failure. The JavaScript API throws on failure. In a Capsules package built from this revision, use the same export from `@qavvi/capsules/vote-registration`.
+Use base58 for the addresses and blockhash. The CLI exits with 0 on a match and 1 on failure. The JavaScript API throws on failure.
 
 ```js
-import { verifyVoteUnregistrationTransaction } from "qavvi-agent-kit/solana/vote-registration";
+import { verifyVoteUnregistrationTransaction } from "@qavvi/capsules/vote-registration";
 
 const report = verifyVoteUnregistrationTransaction(signedBytes, approvedPolicy);
 console.log(report.voteAccount, report.registration, report.recipient);

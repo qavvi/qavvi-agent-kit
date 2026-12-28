@@ -10,10 +10,10 @@ Use the [One-Time Vault and Q-Day Audit records](https://github.com/qavvi/qavvi-
 
 ## Run the checks
 
-Capsules 0.34.0 includes the experimental Vector devnet verifier. Install the SDK with Node.js 24 and replay the included swap offline. The commands require no signing keys and submit nothing.
+Capsules 0.35.0 includes the experimental Vector devnet verifier. Install the SDK with Node.js 24 and replay the included swap offline. The commands require no signing keys and submit nothing.
 
 ```sh
-npm install @qavvi/capsules@0.34.0
+npm install @qavvi/capsules@0.35.0
 sdk=node_modules/@qavvi/capsules
 record="$sdk/examples/quantum-readiness/evidence/rpc/06-swap.json"
 pins="$sdk/tests/fixtures/vector"
@@ -90,7 +90,7 @@ node cli/vector.mjs checkpoint "$VECTOR_ADDRESS" account.json
 
 The reader validates account owner, address derivation, bumps, layout and initialization. It trusts the RPC observation and does not authenticate the RPC server, capture time or membership. Save it before another authorization changes the nonce.
 
-The source CLI accepts a bare account result or one response containing `result`. An RPC error or a second top-level `context` or `value` beside `result` makes the file invalid. Use a positive integer for `context.slot`. If present, `value.space` must exactly match the byte length as an integer or decimal string. The reader ignores `rentEpoch` when extracting the checkpoint.
+The CLI accepts a bare account result or one response containing `result`. An RPC error or a second top-level `context` or `value` beside `result` makes the file invalid. Use a positive integer for `context.slot`. If present, `value.space` must exactly match the byte length as an integer or decimal string. The reader ignores `rentEpoch` when extracting the checkpoint.
 
 The public devnet archive lacks the two pre-payment snapshots for the rotating member. [Vector initialization and migration](https://github.com/tiago18c/vector/blob/01ff26a2e534227039ebb5707552da252cf146d4/programs/vector/src/instructions/mod.rs) use the account seed and a [parent bank hash from SlotHashes](https://solana.com/developers/docs/core/accounts/account-types) for a fresh nonce. A transaction blockhash cannot substitute. Qavvi’s [later snapshot](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/quantum-readiness/evidence/10-snapshot.json) already contains the second payment’s digest. Use the narrower comparison above for these historical records.
 
@@ -111,11 +111,11 @@ Pass a binary transaction or a `.json` base64 Solana transaction record to the C
 
 ## Supply your own trusted inputs
 
-The source CLI applies the [saved record checks](readiness.md#read-a-saved-result-without-losing-precision) to each transaction JSON file, including `compute` and each input to `history`. If present, `signature` and `transactionId` must each match the signed transaction. These checks postdate 0.34.0. Account checkpoints, key lists, prior state and policy use separate formats.
+The CLI applies the [saved record checks](readiness.md#read-a-saved-result-without-losing-precision) to each transaction JSON file, including `compute` and each input to `history`. If present, `signature` and `transactionId` must each match the signed transaction. Account checkpoints, key lists, prior state and policy use separate formats.
 
 Use an independent record of the wallet’s public keys and state. Never let an untrusted transaction supply its own expected keys, account addresses or spending limits. Keep private keys and seed phrases out of these files.
 
-In this source revision, each key, state or policy file can contain up to 32 KiB in `qavvi-vector` and `qavvi-vector-settlement`. The `checkpoint` account file and each `qavvi-quantum verify` state or policy file can contain up to 64 KiB. Use regular UTF-8 JSON files with at most 32 nested objects or arrays.
+Each key, state or policy file can contain up to 32 KiB in `qavvi-vector` and `qavvi-vector-settlement`. The `checkpoint` account file and each `qavvi-quantum verify` state or policy file can contain up to 64 KiB. Use regular UTF-8 JSON files with at most 32 nested objects or arrays.
 
 Each object must have unique field names after JSON escapes are decoded. Two values for the same spending limit make the file invalid even if the last one matches the transaction. Write numeric `minimumLeaf`, `slot` and `space` values as unsigned safe integers without a sign, exponent or fraction. The CLI checks the original bytes. An SDK call with an already parsed object cannot detect discarded fields or rounded numbers.
 

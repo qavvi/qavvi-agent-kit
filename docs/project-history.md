@@ -2,7 +2,7 @@
 
 A project changes its links or rotates its signing key. How can a holder tell whether its earlier records still match the ones they saw? Save a small checkpoint locally. On the next visit, verify a fresh export against that checkpoint. You need no wallet or access to a private key.
 
-Capsules 0.34.0 includes `@qavvi/capsules/project-history` and `qavvi-project-history`. The examples below use the Agent Kit checkout. With npm, import from `@qavvi/capsules/project-history` in place of `qavvi-agent-kit/solana/project-history`, replace `node cli/project-history.mjs` with `npx --no-install qavvi-project-history` and use `node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json` for the registration.
+Capsules 0.35.0 includes `@qavvi/capsules/project-history` and `qavvi-project-history`. The examples below use the Agent Kit checkout. With npm, import from `@qavvi/capsules/project-history` in place of `qavvi-agent-kit/solana/project-history`, replace `node cli/project-history.mjs` with `npx --no-install qavvi-project-history` and use `node_modules/@qavvi/capsules/tests/fixtures/project-qavvi.json` for the registration.
 
 ## Check Qavvi's registration
 

@@ -8,7 +8,7 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 
 [Replay a mainnet transfer and its public hardware audit](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md) from the Agent Kit source. The audit was created after settlement. It has no payment authority and cannot replace a private pre-signing review or an order record.
 
-This source revision checks the [original transaction response](readiness.md) from the primary RPC and the optional [second provider](settlement-witness.md) before comparing payment details. Duplicate fields and fractional fees or balances that would round to whole lamports stop verification. These checks still rely on the providers for finality. The published 0.34.0 package predates these checks.
+Capsules 0.35.0 checks the [original transaction response](readiness.md) from the primary RPC and the optional [second provider](settlement-witness.md) before comparing payment details. Duplicate fields and fractional fees or balances that would round to whole lamports stop verification. These checks still rely on the providers for finality.
 
 The [public audit](../examples/solana/public-payment/README.md#check-the-rpc-reader-offline) also rejects conflicting network, status and block responses. A repeated field such as `confirmationStatus` stops the audit even if its last value says `finalized`. A failed check leaves the payment unconfirmed by this tool. It does not establish that the transfer failed.
 

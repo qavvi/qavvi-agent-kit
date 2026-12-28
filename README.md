@@ -15,7 +15,7 @@ Add encrypted payment reviews to your Solana app. Sealed hardware checks your re
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in a new project with Node.js 24.22.1 or later on macOS or Linux.
 
 ```sh
-npm install @qavvi/capsules@0.34.0
+npm install @qavvi/capsules@0.35.0
 npx --no-install qavvi-check-payment
 ```
 
@@ -33,7 +33,7 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
 - [Compare JavaScript and Rust on eight peer vote cases](tests/fixtures/simd0772/peer/README.md), [verify a signed key removal request](docs/vote-registration.md) or [plan a staged signer migration](docs/readiness.md#plan-a-signer-migration-in-stages). These checks run offline from this checkout.
 
-Capsules 0.34.0 can [import a signed project history](docs/project-history.md#import-history-and-checkpoint-files), identify which checkpoint fields changed and show the network fee a treasury approved. The receipt memo and Launch Guard program run in local VMs. These experiments leave the deployed Launchpad and Solana mainnet consensus unchanged.
+Capsules 0.35.0 checks the actual fee payer before projecting a signer migration and [reads saved Solana records](docs/readiness.md#read-a-saved-result-without-losing-precision) before JSON parsing can hide duplicate fields or round amounts. The full Agent Kit also lets an agent [check a token lock through a buyer’s deadline](docs/launch-guard.md#check-a-pinned-lock-with-an-agent) using a local VM recording. These checks leave the deployed Launchpad and Solana mainnet consensus unchanged.
 
 ## Measure post-quantum transactions
 
