@@ -12,6 +12,11 @@ const integerFields = new Set([
 ]);
 const integerArrays = new Set(["preBalances", "postBalances", "accounts"]);
 const transactionNumbers = { fields: integerFields, arrays: integerArrays };
+// The benchmark also reports instruction failures. Preflight checks the fee.
+const simulationNumbers = {
+  fields: new Set(["slot", "unitsConsumed", "fee", "Custom"]),
+  arrays: new Set(["InstructionError"]),
+};
 const vectorIntegers = new Set(["minimumLeaf", "slot", "space"]);
 const slotFields = new Set(["slot"]);
 
@@ -103,6 +108,8 @@ export function decodeRpcJson(method, bytes) {
   try {
     if (method === "getTransaction")
       return decodeUniqueJson(bytes, 32 * 1024, transactionNumbers);
+    if (method === "simulateTransaction")
+      return decodeUniqueJson(bytes, 64 * 1024, simulationNumbers);
     if (method === "getGenesisHash") return decodeUniqueJson(bytes, 32 * 1024);
     if (method === "getSignatureStatuses")
       return decodeUniqueJson(bytes, 32 * 1024, { fields: slotFields });

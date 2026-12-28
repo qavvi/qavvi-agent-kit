@@ -113,6 +113,12 @@ npx --no-install qavvi-readiness transfer.json --simulate 5
 
 The SDK verifies the original transaction locally and removes transaction signatures from a copy before [simulation](https://solana.com/docs/rpc/http/simulatetransaction). The public Edgenet endpoint sees account keys, instruction data and any signatures embedded in instructions. The RPC replaces the blockhash and skips signature checks. This measures client round trips and reported compute units against current Edgenet state. Programs, accounts and balances from other networks may be absent. Historical transactions can fail on current balances. Failed trials are counted and excluded from latency and compute percentiles. There is no settlement or finality measurement in simulation.
 
+In this source revision, a conflicting network ID or simulation result stops the entire benchmark. For example, a reply containing both `"err":"AccountNotFound"` and `"err":null` cannot count as a success. The readiness and quantum CLIs exit 2 without printing a partial report. A single, well-formed execution failure still counts as a failed trial.
+
+The benchmark checks the original JSON for duplicate keys, including escaped names, within 4 KiB for network identity and 64 KiB for simulation. Both allow up to 32 levels. Numeric `slot`, `unitsConsumed`, `fee`, `Custom` and numeric entries in `InstructionError` must be unsigned safe integers written without fractions or exponents. The Edgenet rehearsal and devnet payment command also check simulation replies before submission. These checks cannot establish whether the provider reported the true result.
+
+Run the offline regressions from the Agent Kit checkout with `node --test tests/readiness-simulate.test.mjs tests/readiness-rehearsal.test.mjs tests/capsule-devnet-run.test.mjs`. The published 0.34.0 package predates these checks.
+
 The following example uses the [byte reader in this source revision](#read-a-saved-result-without-losing-precision). Install a local Capsules build from this checkout to run it.
 
 ```js

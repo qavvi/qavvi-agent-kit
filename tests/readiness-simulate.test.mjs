@@ -34,15 +34,16 @@ beforeEach((t) => {
     assert.fail("Unexpected network request"),
   );
 });
-function respond(serve) {
+function respond(serve, edit) {
   const calls = [];
   globalThis.fetch.mock.mockImplementation(async (url, init) => {
     const { id, jsonrpc, method, params } = JSON.parse(init.body);
     calls.push({ url, init, method, params });
     const result = await serve(method, params, init.signal);
-    return result instanceof Response
-      ? result
-      : Response.json({ id, jsonrpc, result });
+    if (result instanceof Response) return result;
+    const envelope = { id, jsonrpc, result };
+    if (edit) return new Response(edit(method, JSON.stringify(envelope)));
+    return Response.json(envelope);
   });
   return calls;
 }
@@ -214,6 +215,89 @@ test("rejects a changed network, mismatched response ID or malformed success", a
       benchmarkEdgenet(legacy, { samples: 1 }),
       /Invalid Edgenet|Missing Edgenet/,
     );
+  }
+});
+
+const validReply = (method) =>
+  method === "getGenesisHash" ? edgenetGenesis : success();
+const invalid = { message: "Invalid Edgenet RPC response." };
+
+test("conflicting genesis stops the benchmark before sending a simulation", async () => {
+  const calls = respond(validReply, (_, text) =>
+    text.replace('"result":', '"res\\u0075lt":"wrong network",$&'),
+  );
+  await assert.rejects(benchmarkEdgenet(legacy, { samples: 1 }), invalid);
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ["getGenesisHash"],
+  );
+});
+
+test("ambiguous or rounded RPC values cannot become successful samples", async () => {
+  for (const [match, replacement] of [
+    ['"id":', '"\\u0069d":"stale",$&'],
+    ['"result":', '"result":null,$&'],
+    ['"err":', '"\\u0065rr":"AccountNotFound",$&'],
+    ['"unitsConsumed":', '"unitsConsumed":1000,$&'],
+    ['"blockhash":', '"blockhash":"",$&'],
+    ['"slot":42', "$&.00000000000000001"],
+    ['"unitsConsumed":150', "$&.00000000000000001"],
+    ['"unitsConsumed":150', '"unitsConsumed":15e1'],
+  ]) {
+    const original = JSON.stringify({ id: "a", result: success() });
+    const changed = original.replace(match, replacement);
+    assert.notEqual(changed, original);
+    assert.deepEqual(JSON.parse(changed), JSON.parse(original));
+    const calls = respond(validReply, (method, text) =>
+      method === "simulateTransaction" ? text.replace(match, replacement) : text,
+    );
+    await assert.rejects(benchmarkEdgenet(legacy, { samples: 1 }), invalid);
+    assert.equal(calls.length, 2);
+  }
+});
+
+test("a malformed second reply stops the run without reporting partial results", async () => {
+  const progress = [];
+  const calls = respond(validReply, (method, text) =>
+    method === "simulateTransaction" && progress.length
+      ? text.replace('"err":', '"err":"sensitive payload",$&')
+      : text,
+  );
+  await assert.rejects(
+    benchmarkEdgenet(legacy, { onProgress: (n) => progress.push(n) }),
+    invalid,
+  );
+  assert.deepEqual(progress, [1]);
+  assert.equal(calls.length, 4);
+});
+
+test("instruction failures cannot report a rounded index or program error", async () => {
+  for (const detail of ["1e-500,{}", '0,{"Custom":1.00000000000000001}']) {
+    respond(validReply, (_, text) =>
+      text.replace('"err":null', '"err":{"InstructionError":[' + detail + "]}"),
+    );
+    await assert.rejects(benchmarkEdgenet(legacy, { samples: 1 }), invalid);
+  }
+});
+
+test("response limits still allow display fractions, large rent epochs and optional units", async () => {
+  for (const units of [null, 0, 150]) {
+    respond(
+      (method) =>
+        method === "getGenesisHash" ? edgenetGenesis : success(units),
+      (method, text) =>
+        method === "getGenesisHash"
+          ? text.padEnd(4096)
+          : text
+              .replace(
+                '"err":',
+                '"uiAmount":0.5,"rentEpoch":18446744073709551615,$&',
+              )
+              .padEnd(65536),
+    );
+    const report = await benchmarkEdgenet(legacy, { samples: 1 });
+    assert.equal(report.succeeded, 1);
+    assert.equal(report.computeUnitsConsumed.median, units);
   }
 });
 

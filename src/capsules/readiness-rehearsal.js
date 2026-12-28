@@ -12,6 +12,7 @@ import {
 } from "./edgenet.js";
 import { inspectEdgenetSettlement } from "./edgenet-settlement.js";
 import { edgenetReadRpc } from "./devnet-rpc.js";
+import { decodeRpcJson } from "./readiness-archive.js";
 
 const finalized = { commitment: "finalized" };
 const encode = (v) => btoa(String.fromCharCode(...v));
@@ -62,14 +63,7 @@ async function request(method, params) {
     data.set(chunk, size);
     size += chunk.length;
   }
-  let result;
-  try {
-    result = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, size)),
-    );
-  } catch {
-    throw Error("Malformed Edgenet response.");
-  }
+  const result = decodeRpcJson(method, data.subarray(0, size));
   check(
     result?.id === id &&
       result.jsonrpc === "2.0" &&

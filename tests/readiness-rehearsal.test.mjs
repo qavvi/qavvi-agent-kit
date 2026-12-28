@@ -23,7 +23,7 @@ beforeEach((t) => {
 
 // Only the two disposable addresses and signature vary. The mocked ledger,
 // blockhash, slots, amounts and failure stages are deterministic.
-function fixture({ mode, amount = lamports } = {}) {
+function fixture({ mode, amount = lamports, editSimulation } = {}) {
   const funding = 2 * (amount + 5000) + 1_000_000;
   const calls = [],
     stages = [];
@@ -147,6 +147,10 @@ function fixture({ mode, amount = lamports } = {}) {
     const { jsonrpc, id, method, params } = JSON.parse(init.body);
     assert.equal(jsonrpc, "2.0");
     const result = reply(method, params);
+    if (method === "simulateTransaction" && editSimulation)
+      return new Response(
+        editSimulation(JSON.stringify({ jsonrpc, id, result })),
+      );
     if (mode === "rejected" && method === "sendTransaction") {
       return Response.json({
         jsonrpc,
@@ -249,6 +253,23 @@ test("unexpected funding, fee, stale slot or rejected simulation prevents submis
       ["funds", "fee"].includes(mode) ? 0 : 1,
     );
     assert.equal(count("sendTransaction"), 0);
+  }
+});
+
+test("ambiguous simulation evidence stops the rehearsal before submission", async () => {
+  for (const editSimulation of [
+    (s) => s.replace('"err":', '"err":"untrusted provider text",$&'),
+    (s) => s.replace('"slot":45', "$&.00000000000000001"),
+    (s) => s.replace('"unitsConsumed":150', "$&.00000000000000001"),
+    (s) => s.replace('"fee":5000', '"fee":5e3'),
+  ]) {
+    const { count, stages, run } = fixture({ editSimulation });
+    await assert.rejects(run(), {
+      message: "Could not confirm Edgenet simulateTransaction.",
+    });
+    assert.equal(count("simulateTransaction"), 1);
+    assert.equal(count("sendTransaction"), 0);
+    assert.ok(!stages.some(([stage]) => stage === "sending"));
   }
 });
 

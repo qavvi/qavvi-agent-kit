@@ -109,6 +109,11 @@ async function session(t, opts = {}) {
         );
         assert.equal(params[1].replaceRecentBlockhash, false);
         assert.equal(params[1].encoding, "base64");
+        if (opts.editSimulation) {
+          const result = { value: { err: null, fee: 5000 } };
+          const text = JSON.stringify({ jsonrpc, id, result });
+          return new Response(opts.editSimulation(text));
+        }
         return reply({ value: opts.simulation ?? { err: null, fee: 5000 } });
       case "sendTransaction":
         assert.ok(record);
@@ -283,6 +288,21 @@ test("wallet edits, failed simulation, changed fee or refused reservation block 
     await assert.rejects(runDevnet(args), error);
     if (opts.simulation) assert.ok(!events.includes("sign"));
     assert.ok(!events.includes("sendTransaction"));
+  }
+});
+
+test("conflicting simulation errors and rounded fees stop before devnet signing", async (t) => {
+  for (const editSimulation of [
+    (s) => s.replace('"err":', '"\\u0065rr":"untrusted provider text",$&'),
+    (s) => s.replace('"fee":5000', "$&.00000000000000001"),
+  ]) {
+    const { args, events } = await session(t, { editSimulation });
+    await assert.rejects(runDevnet(args), {
+      message: "Could not verify the Solana RPC record.",
+    });
+    assert.equal(events.at(-1), "simulateTransaction");
+    for (const event of ["sign", "reserve", "sendTransaction"])
+      assert.ok(!events.includes(event));
   }
 });
 

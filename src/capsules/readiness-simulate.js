@@ -1,6 +1,7 @@
 // Only local signature checks and the two read-only RPC methods below.
 // Every transaction signature is removed before the first network request.
 import { edgenetGenesis } from "./edgenet.js";
+import { decodeRpcJson } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 
 const rpc = "https://edgenet.solana.com";
@@ -150,13 +151,10 @@ async function request(wire, signal) {
     );
   }
   active(signal);
+  // Malformed evidence stops the benchmark even after a successful sample.
   let envelope;
   try {
-    envelope = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        bytes.subarray(0, length),
-      ),
-    );
+    envelope = decodeRpcJson(method, bytes.subarray(0, length));
   } catch {
     throw Error("Invalid Edgenet RPC response.");
   }
