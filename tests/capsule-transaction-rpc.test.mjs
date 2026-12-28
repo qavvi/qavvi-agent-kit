@@ -12,6 +12,7 @@ import {
 import { createSettlementReader } from "../src/capsules/settlement-reader.js";
 import audit from "../examples/solana/public-payment/audit.json" with { type: "json" };
 import saved from "../examples/solana/public-payment/transaction.json" with { type: "json" };
+import demo from "../examples/solana/settlement-demo/expected.json" with { type: "json" };
 
 const { signature } = audit;
 const invalid = { message: "Could not verify the Solana RPC record." };
@@ -66,6 +67,31 @@ test("a public payment cannot hide conflicting fields or rounded numbers in a su
     mock.calls.length = 0;
     await assert.rejects(readPublicTransfer(signature), invalid, replacement);
     assert.deepEqual(mock.calls, ["getGenesisHash", "getTransaction"]);
+  }
+});
+
+test("public transfers reject conflicting transaction labels and nested RPC envelopes", async (t) => {
+  const mock = transport(t);
+  const expected = checkPublicTransfer(signature, saved);
+  const labeled = { ...saved, signature, transactionId: signature };
+  mock.result = labeled;
+  assert.deepEqual(checkPublicTransfer(signature, labeled), expected);
+  assert.deepEqual(await readPublicTransfer(signature), expected);
+
+  const other = demo.intent.transactionId;
+  assert.notEqual(other, signature);
+  for (const [field, value] of [
+    ["signature", other],
+    ["transactionId", other],
+    ["jsonrpc", "2.0"],
+    ["result", saved],
+    ["error", null],
+  ]) {
+    await t.test(field, async () => {
+      mock.result = { ...labeled, [field]: value };
+      assert.throws(() => checkPublicTransfer(signature, mock.result));
+      await assert.rejects(readPublicTransfer(signature));
+    });
   }
 });
 

@@ -701,6 +701,33 @@ test("invalid witness settings fail before creating a SQLite ledger", (t) => {
 });
 
 for (const asset of ["SOL", "USDC"]) {
+  test(asset + " stays pending on a wrong witness transaction ID", async (t) => {
+    const witness = witnessFixture();
+    const { db, path, connect, sol, usdc, rpc, evidence } = fixture(t, {
+      settlementWitness: witness.config,
+    });
+    const order = await db.create(asset === "SOL" ? sol : usdc);
+    const input = await evidence(order);
+    assert.ok(db.consume(approval(order, input)));
+    const initial = readFileSync(path);
+    witness.record = {
+      ...rpc.record,
+      signature: input.signature,
+      transactionId: bs58.encode(randomBytes(64)),
+    };
+    await assert.rejects(db.verifyAndClaim(input), {
+      code: "QAVVI_SETTLEMENT_DISAGREEMENT",
+    });
+    assert.deepEqual(readFileSync(path), initial);
+    db.close();
+    const reopened = connect();
+    assert.equal(reopened.status(order.id).state, "pending");
+    witness.record.transactionId = input.signature;
+    await reopened.verifyAndClaim(input);
+    assert.equal(reopened.status(order.id).state, "paid");
+    await assert.rejects(reopened.verifyAndClaim(input), /pending/);
+  });
+
   test(
     asset + " SQLite credit and read-only reconciliation require both sources",
     async (t) => {

@@ -10,6 +10,8 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 
 Capsules 0.35.0 checks the [original transaction response](readiness.md) from the primary RPC and the optional [second provider](settlement-witness.md) before comparing payment details. Duplicate fields and fractional fees or balances that would round to whole lamports stop verification. These checks still rely on the providers for finality.
 
+This source revision also checks transaction IDs in the public audit and payment readers. A standard Solana result can omit `signature` and `transactionId`. If a provider adds either field, each supplied value must match the first signature in the signed bytes. An extra RPC envelope inside the result also stops verification.
+
 The [public audit](../examples/solana/public-payment/README.md#check-the-rpc-reader-offline) also rejects conflicting network, status and block responses. A repeated field such as `confirmationStatus` stops the audit even if its last value says `finalized`. A failed check leaves the payment unconfirmed by this tool. It does not establish that the transfer failed.
 
 ## Check the integration

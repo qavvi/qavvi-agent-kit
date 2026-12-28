@@ -1,6 +1,7 @@
 // Internal accounting for an already authenticated candidate. These routines
 // alone cannot authenticate signatures, hardware, the RPC or chain finality.
 import bs58 from "bs58";
+import { checkResult } from "./readiness-archive.js";
 import { TOKEN_PROGRAM_ID } from "./token.js";
 
 const rpcError = "Could not verify the finalized Solana RPC record.";
@@ -271,6 +272,9 @@ export function checkFinalizedRecord(confirmed, candidate, transfer, feeCap) {
       transaction[0] === btoa(String.fromCharCode(...candidate)),
     "The finalized transaction differs from the signed review.",
   );
+  // Each supported transfer has one verified signature. An optional label
+  // on the RPC result must identify those same 64 bytes.
+  checkResult(confirmed, bs58.encode(candidate.subarray(1, 65)));
   requireValue(
     meta?.err === null &&
       (!Object.hasOwn(meta, "status") ||

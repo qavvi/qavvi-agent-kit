@@ -161,6 +161,30 @@ for (const format of ["legacy", "v0"]) {
       ]);
     },
   );
+
+  test(
+    format + " mainnet settlement rejects relabeling and nested results",
+    async (t) => {
+      const f = await setup(format, true, mainnet);
+      const options = mainnetOptions(f);
+      const { signature } = f.args;
+      const labeled = { ...f.receipt, signature, transactionId: signature };
+      const net = t.mock.method(globalThis, "fetch", f.rpc(labeled));
+      assert.equal((await verifyMainnetSettlement(options)).signature, signature);
+
+      const other = bs58.encode(randomBytes(64));
+      const mismatch = /Transaction ID label mismatch/;
+      for (const [patch, error] of [
+        [{ transactionId: other }, mismatch],
+        [{ signature: other }, mismatch],
+        [{ transactionId: other, signature: other }, mismatch],
+        [{ result: f.receipt }, /RPC envelope/],
+      ]) {
+        net.mock.mockImplementation(f.rpc({ ...labeled, ...patch }));
+        await assert.rejects(verifyMainnetSettlement(options), error);
+      }
+    },
+  );
 }
 
 test("wrong chain, endpoint overrides, software reviews and tampering fail before mainnet lookup", async (t) => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { Socket } from "node:net";
 import { beforeEach, test } from "node:test";
+import bs58 from "bs58";
 import { createTokenTransferMessage, createTransferMessage } from "qavvi-agent-kit/solana";
 import { fixture, selectFixture } from "../scripts/order-contention/fixtures.mjs";
 import { createSettlementWitness } from "../src/capsules/settlement-witness.js";
@@ -99,6 +100,29 @@ for (const asset of ["SOL", "USDC"]) {
       ["getTransaction", [input.verified.signature,
         { commitment: "finalized", encoding: "base64", maxSupportedTransactionVersion: 0 }]],
     ]);
+  });
+
+  test(asset + " checks the second reader's transaction labels and rejects RPC envelope fields", async t => {
+    const { input, record } = await checkout(t, asset);
+    const { signature } = input.verified;
+    const other = bs58.encode(new Uint8Array(64).fill(1));
+    const matching = { ...record, signature, transactionId: signature };
+    const observe = response => createSettlementWitness({ origin, read(method) {
+      return method === "getGenesisHash" ? mainnetGenesis : response;
+    } })(input);
+
+    assert.deepEqual(await observe(matching), {
+      state: "matched", asset, slot: record.slot, feeLamports: String(record.meta.fee),
+      authorizesCredit: false,
+    });
+    for (const update of [
+      { transactionId: other }, { signature: other },
+      { jsonrpc: "2.0" }, { result: record }, { error: null },
+    ]) {
+      const result = await observe({ ...matching, ...update });
+      assert.ok(Object.isFrozen(result));
+      assert.deepEqual(result, stopped("disagreement"), Object.keys(update)[0]);
+    }
   });
 
   test(asset + " checks primary bindings and exact shape before disclosing a signature", async t => {
