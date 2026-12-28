@@ -57,6 +57,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+      - name: Check PQ402 signing policy and local Bridge lab
+        working-directory: examples/pq402
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+          npm run demo
       - name: Stage the archived registration as untrusted input
         run: cp tests/fixtures/project-qavvi.json project-history.json
       - name: Test the history action against an independent fixed checkpoint

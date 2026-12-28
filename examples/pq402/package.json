@@ -1,0 +1,14 @@
+{
+  "name": "qavvi-pq402-interop",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "demo": "node demo.mjs",
+    "test": "node --test *.test.mjs",
+    "benchmark": "node benchmark.mjs"
+  },
+  "dependencies": {
+    "@pq402xyz/sdk": "0.9.1"
+  }
+}
