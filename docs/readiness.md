@@ -134,6 +134,23 @@ Use the first signature in base58 for legacy, v0 and v1, or the lowercase hexade
 
 The CLI checks the ID even with `--wire-only`, which ignores record labels and execution. A mismatch exits 2 before any RPC read, simulation or file write. Combining the flag with `--id` is invalid because that option looks up a transaction on Edgenet instead of checking a local file.
 
+## Keep the same fee payer across transactions
+
+For an app that sponsors fees, each request has its own transaction ID. Two transfers can have valid ML-DSA-44 signatures and the same size while using different sponsors. Use `--expect-fee-payer` to require a particular account in the first signed position. A second signer, an unsigned label or a planned signer cannot satisfy this check.
+
+Run from this checkout with `REVIEWED_SPONSOR` set to the public base58 address from your own configuration. Keep that configuration independent of the submitted file. The flag is newer than Capsules 0.37.0.
+
+```sh
+node cli/readiness.mjs benchmarks/readiness-transfer.json \
+  --expect-fee-payer "$REVIEWED_SPONSOR" --require-ml-payer --require-replay
+```
+
+The archived Edgenet transfer passes with its original sponsor. The CLI reports `policy.feePayerMatched: true` and uses labels such as `account[0]` for addresses in execution and VM results. The transaction ID remains visible. Arguments, raw files saved with `--save-record` and optional network requests can still reveal addresses. Omitting the flag preserves the usual report.
+
+Use a local file, including with `--wire-only`. A missing, malformed or mismatched pin exits 2 before any optional RPC call, simulation or write. Combining this flag with the network lookup `--id` is invalid. Add `--expect-id` when only one specific transaction should pass.
+
+In the SDK, `assessReadiness(wire, { expectedFeePayer })` throws on a mismatch or an explicitly supplied `undefined`. Keep SDK results out of logs because the inspection and returned policy contain addresses. A match identifies the signer of those bytes. Check the payment terms, current authority and settlement separately.
+
 ## Check your own application
 
 Export the complete signed transaction bytes from your wallet integration. Pair them with a separate result to check what you actually signed. A self-contained snapshot alone cannot establish this relationship to your application.

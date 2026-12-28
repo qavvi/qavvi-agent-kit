@@ -12,6 +12,9 @@ export interface ReadinessPolicy {
   /** Independently obtained ID. Throws on mismatch, including an explicitly
    * undefined value. Matching the signed envelope does not verify execution. */
   expectedTransactionId?: string;
+  /** Match the verified first signer to an independent base58 address.
+   * Throws on a mismatch or an explicitly missing value. No authority lookup. */
+  expectedFeePayer?: string;
   /** One scheme per verified position, payer first. ML-DSA-44 cannot downgrade. */
   signerPlan?: readonly ReadinessInspection["feePayerScheme"][];
 }

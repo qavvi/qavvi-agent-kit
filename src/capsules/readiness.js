@@ -1,5 +1,6 @@
 // Read-only entry point. Live faucet rehearsals require a separate import.
 import { inspectReadiness } from "./readiness-inspect.js";
+import { address } from "./wire.js";
 import { planSignerBudget } from "./benchmark.js";
 export { inspectReadiness } from "./readiness-inspect.js";
 export { benchmarkEdgenet } from "./readiness-simulate.js";
@@ -51,18 +52,25 @@ export function assessReadiness(wire, policy = {}) {
           "requireMlDsa44",
           "requireMlDsa44Payer",
           "expectedTransactionId",
+          "expectedFeePayer",
           "signerPlan",
         ].includes(key),
     )
   )
     throw Error("Unknown readiness policy.");
-  // Capture the pin before reading other policy values. An explicitly
+  // Capture both pins before reading other policy values. An explicitly
   // missing pin (e.g. an unset environment variable) must not disable it.
-  const pinned = "expectedTransactionId" in policy;
-  const expected = Object.getOwnPropertyDescriptor(
+  const idPinned = "expectedTransactionId" in policy;
+  const expectedId = Object.getOwnPropertyDescriptor(
     policy,
     "expectedTransactionId",
   );
+  const expectedFeePayer =
+    "expectedFeePayer" in policy
+      ? address(
+          Object.getOwnPropertyDescriptor(policy, "expectedFeePayer")?.value,
+        )
+      : undefined;
   const {
     minFreeBytes = 0,
     requireMlDsa44 = false,
@@ -79,8 +87,15 @@ export function assessReadiness(wire, policy = {}) {
   )
     throw Error("Invalid readiness policy.");
   const inspection = inspectReadiness(wire);
-  if (pinned && expected?.value !== inspection.transactionId)
-    throw Error("Signed transaction does not match the expected transaction ID.");
+  if (idPinned && expectedId?.value !== inspection.transactionId)
+    throw Error(
+      "Signed transaction does not match the expected transaction ID.",
+    );
+  if (
+    expectedFeePayer !== undefined &&
+    inspection.feePayer !== expectedFeePayer
+  )
+    throw Error("Signed transaction does not match the expected fee payer.");
   const issues = [];
   if (!inspection.projection) issues.push("projection-unavailable");
   else if (!inspection.projection.fitsSizeLimit) issues.push("over-limit");
@@ -98,7 +113,9 @@ export function assessReadiness(wire, policy = {}) {
   };
   if (requireMlDsa44Payer !== undefined)
     result.policy.requireMlDsa44Payer = requireMlDsa44Payer;
-  if (pinned) result.policy.expectedTransactionId = inspection.transactionId;
+  if (idPinned) result.policy.expectedTransactionId = inspection.transactionId;
+  if (expectedFeePayer !== undefined)
+    result.policy.expectedFeePayer = expectedFeePayer;
   // A planned signer never satisfies a signature or full-size requirement.
   if (signerPlan !== undefined) {
     const { schemes, ...estimate } = projectSigners(inspection, signerPlan);

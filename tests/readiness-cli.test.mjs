@@ -323,6 +323,156 @@ test("CLI rejects missing, conflicting or repeated ID pins before disclosure or 
   assert.equal(verified.execution.source, "edgenet");
 });
 
+test("fee payer pins match the verified first signer across all four formats", () => {
+  for (const record of [
+    legacy.record,
+    load("examples/solana/public-payment/transaction.json"),
+    load("examples/quantum-readiness/evidence/rpc/06-swap.json"),
+    native.record,
+    swap.record,
+  ]) {
+    const wire = bytes(record);
+    const original = sdk.inspectReadiness(wire);
+    const expectedFeePayer = original.signers[0].address;
+    const pins = {
+      expectedFeePayer,
+      expectedTransactionId: original.transactionId,
+    };
+    const result = sdk.assessReadiness(wire, pins);
+    assert.equal(result.policy.expectedFeePayer, expectedFeePayer);
+    assert.deepEqual(result.inspection, original);
+    assert.throws(() =>
+      sdk.assessReadiness(wire, { ...pins, expectedTransactionId: "wrong" }),
+    );
+    // In the two-signer swap the other key really signed with ML-DSA-44.
+    assert.throws(
+      () =>
+        sdk.assessReadiness(wire, {
+          ...pins,
+          expectedFeePayer: original.accountKeys[1],
+        }),
+      /expected fee payer/i,
+    );
+  }
+  const wire = bytes(native.record);
+  const expectedFeePayer = sdk.inspectReadiness(wire).feePayer;
+  wire[wire.length - 1] ^= 1;
+  assert.throws(() => sdk.assessReadiness(wire, { expectedFeePayer }));
+});
+
+test("a sponsor can sign new transactions while a different ML payer fails", () => {
+  const policy = { expectedFeePayer: native.sender, requireMlDsa44Payer: true };
+  const next = run.attempts[2];
+  assert.notEqual(native.transactionId, next.transactionId);
+  for (const row of [native, next])
+    assert.ok(sdk.assessReadiness(bytes(row.record), policy).passesPolicy);
+  const other = load("examples/solana/edgenet-ml-dsa-transfer.json");
+  const wire = bytes(other.record);
+  assert.ok(
+    sdk.assessReadiness(wire, { requireMlDsa44Payer: true }).passesPolicy,
+  );
+  assert.throws(() => sdk.assessReadiness(wire, policy), /expected fee payer/i);
+});
+
+test("fee payer pins reject unset values, accessors and edits during policy reads", () => {
+  const wire = bytes(swap.record);
+  const { feePayer, signers } = sdk.inspectReadiness(wire);
+  for (const expectedFeePayer of [
+    undefined,
+    null,
+    "",
+    feePayer + " ",
+    feePayer.toLowerCase(),
+    [feePayer],
+    "1".repeat(32),
+    "0".repeat(44),
+  ])
+    assert.throws(() => sdk.assessReadiness(wire, { expectedFeePayer }));
+  let reads = 0;
+  for (const policy of [
+    Object.create({ expectedFeePayer: feePayer }),
+    {
+      get expectedFeePayer() {
+        reads++;
+        return feePayer;
+      },
+    },
+    {
+      expectedFeePayer: signers[1].address,
+      get signerPlan() {
+        this.expectedFeePayer = feePayer;
+        return undefined;
+      },
+    },
+  ])
+    assert.throws(() => sdk.assessReadiness(wire, policy));
+  assert.equal(reads, 0);
+});
+
+test("CLI checks a sponsor independently of the scheme, record labels and replay", (t) => {
+  const { invoke, put } = directory(t);
+  assert.match(invoke(["--help"], 0), /--expect-fee-payer/);
+  const { feePayer, signers, accountKeys } = sdk.inspectReadiness(
+    bytes(swap.record),
+  );
+  const pin = ["--expect-fee-payer", feePayer];
+  const args = ["swap.json", "--require-ml-payer", "--require-replay"];
+  const prior = invoke(args, 0);
+  assert.equal(prior.policy.feePayerMatched, undefined);
+  assert.equal(prior.execution.transfers[0].sender, feePayer);
+  const checked = invoke([...args, ...pin], 0);
+  assert.equal(checked.policy.feePayerMatched, true);
+  assert.equal(checked.execution.rpcFinalized, false);
+  assert.equal(checked.execution.transfers[0].sender, "account[0]");
+  assert.equal(checked.execution.transfers[0].recipient, "account[1]");
+  for (const key of accountKeys)
+    assert.equal(JSON.stringify(checked).includes(key), false);
+  invoke([...args, "--expect-fee-payer", signers[1].address], 2);
+  put("edited.json", { ...swap.record, feePayer: signers[1].address });
+  invoke(
+    ["edited.json", "--wire-only", "--expect-fee-payer", signers[1].address],
+    2,
+  );
+  const payer = sdk.inspectReadiness(bytes(legacy.record)).feePayer;
+  const ed = invoke(
+    ["legacy.bin", "--require-ml-payer", "--expect-fee-payer", payer],
+    1,
+  );
+  assert.deepEqual(ed.issues, ["payer-not-ml"]);
+});
+
+test("CLI rejects invalid payer pins before optional network reads, simulation or writes", (t) => {
+  const { cwd, invoke } = directory(t);
+  const { feePayer, accountKeys } = sdk.inspectReadiness(bytes(native.record));
+  const wrong = ["native.bin", "--expect-fee-payer", accountKeys[1]];
+  for (const args of [
+    [...wrong, "--rpc", "--save-record", "saved.json"],
+    [...wrong, "--simulate", "1"],
+    [...wrong, "--expect-id", native.transactionId],
+    ["native.bin", "--expect-fee-payer="],
+    ["native.bin", "--expect-fee-payer", "sentinel", "--rpc"],
+    [...wrong, "--expect-fee-payer", feePayer],
+    ["--id", native.transactionId, "--expect-fee-payer", feePayer],
+  ])
+    invoke(args, 2);
+  assert.throws(() => statSync(join(cwd, "saved.json")), { code: "ENOENT" });
+  const checked = invoke(
+    [
+      "native.bin",
+      "--expect-id",
+      native.transactionId,
+      "--expect-fee-payer",
+      feePayer,
+      "--rpc",
+    ],
+    0,
+    mock,
+  );
+  assert.equal(checked.execution.source, "edgenet");
+  assert.equal(checked.policy.expectedTransactionId, native.transactionId);
+  assert.equal(JSON.stringify(checked).includes(feePayer), false);
+});
+
 test("CLI separates the actual payer, proposed signers and the full-size requirement", (t) => {
   const { invoke, put } = directory(t);
   const fixture = load("tests/interop/solana-kit/fixtures/mixed.json");

@@ -18,6 +18,9 @@ qavvi-readiness --id EDGENET_ID [--save-record new.json]
 
 Optional flags
   --expect-id ID     Match a local file to a known transaction ID before any network read
+  --expect-fee-payer ADDRESS
+                     Require this signer to pay fees in a local transaction.
+                     Print account indices in place of addresses in the report.
   --wire-only        Inspect only signed bytes in a JSON record, ignoring execution data
   --min-free N       Require N free bytes after migrating all signers (default 0)
   --require-ml       Require all current signatures to be ML-DSA-44
@@ -75,6 +78,7 @@ async function run() {
       replay: flag,
       id: str,
       "expect-id": str,
+      "expect-fee-payer": str,
       "save-record": str,
     },
   });
@@ -89,8 +93,9 @@ async function run() {
     valid(/^(?:ML-DSA-44|Ed25519)(?:,(?:ML-DSA-44|Ed25519)){0,11}$/.test(plan));
   const samples = v.simulate === undefined ? 0 : count(v.simulate, 10, 1);
   const expectedTransactionId = v["expect-id"];
-  if (expectedTransactionId !== undefined)
-    valid(v.id === undefined && !!expectedTransactionId);
+  const expectedFeePayer = v["expect-fee-payer"];
+  for (const pin of [expectedTransactionId, expectedFeePayer])
+    if (pin !== undefined) valid(v.id === undefined && !!pin);
   valid(
     v.id !== undefined
       ? p.length === 0 && !!v.id && !v.rpc && v.record === undefined
@@ -130,6 +135,7 @@ async function run() {
   phase = expectedTransactionId
     ? "verify signed transaction bytes against the expected transaction ID"
     : "verify signed transaction bytes";
+  if (expectedFeePayer) phase += " and check the expected fee payer";
   const {
     inspection: tx,
     signerPlan,
@@ -141,6 +147,7 @@ async function run() {
     requireMlDsa44: !!v["require-ml"],
     requireMlDsa44Payer: v["require-ml-payer"],
     ...(expectedTransactionId !== undefined ? { expectedTransactionId } : {}),
+    ...(expectedFeePayer !== undefined ? { expectedFeePayer } : {}),
     signerPlan: plan?.split(","),
   });
   if (v.rpc) {
@@ -174,6 +181,20 @@ async function run() {
     (!v["require-replay"] || !!report?.balanceReplayVerified) &&
     report?.execution !== "failed" &&
     !simulation?.failed;
+  // A sponsor may appear in multiple roles, including as a transfer sender.
+  // Use the reconciled account indices in pinned reports. Keep the original
+  // addresses in the SDK result and in explicitly saved RPC evidence.
+  const { expectedFeePayer: payer, ...publicPolicy } = policy;
+  let accounts;
+  if (payer !== undefined) {
+    publicPolicy.feePayerMatched = true;
+    accounts = new Map(
+      report?.accountDeltas.map(({ address, accountIndex }) => [
+        address,
+        `account[${accountIndex}]`,
+      ]),
+    );
+  }
   console.log(
     JSON.stringify(
       {
@@ -196,13 +217,13 @@ async function run() {
         projection: tx.projection,
         projectionUnavailableReason: tx.projectionUnavailableReason,
         signerPlan,
-        policy,
+        policy: publicPolicy,
         issues,
         execution: report,
         vm,
         simulation,
       },
-      null,
+      accounts ? (_, value) => accounts.get(value) ?? value : null,
       2,
     ),
   );
