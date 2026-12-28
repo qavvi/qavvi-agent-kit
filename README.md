@@ -58,6 +58,7 @@ The SDK verifies the ML-DSA-44 fee payer signature. The archived RPC record repo
 | Merchant orders | Reserve one signing attempt and recover a timed-out checkout without asking the customer to pay twice. | [SQLite](docs/order-store.md) · [PostgreSQL](docs/postgres-store.md) · [Merchant handlers](examples/solana/merchant) |
 | Two-provider settlement | Hold credit until a second RPC agrees on the signed payment, slot, fee and balance changes. | [Configure a second reader](docs/settlement-witness.md) |
 | Wallet approval screen | Stop before asking for approval if the transaction bytes changed after review. | [React hook](docs/react.md) · [Wallet Standard](docs/capsule-wallet.md) |
+| PQPay receipts | Match a PQ402 receipt to a signed Solana Edgenet transfer and replay its reported balances. Inspect a live mainnet quote without paying. | [Run the PQPay checks](examples/pqpay/README.md) |
 | Agent payment controls | Require a trusted recipient and spending limit even when an agent prepares the payment. | [Agent example with simulated consent](docs/agent-guard.md) |
 | Mainnet monitoring | Catch changes to mint roles, multisig members and program code at any recorded slot, even if the latest slot looks normal. | [Pin a baseline](docs/authority-lock.md) · [Replay saved checks](scripts/authority-replay) |
 | Release approvals | Require ML-DSA-65 signatures from designated reviewers before accepting new program or mint permissions. | [Signer policy](docs/authority-approval.md) · [Enforce in CI](docs/authority-checks.md) |
