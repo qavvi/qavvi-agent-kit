@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
@@ -102,12 +101,8 @@ export function createPublicAuditReader(directory) {
       const bundle = readPacket(join(root, bundleSha256 + ".json"), 8 * 1024 * 1024);
       const input = { expectedSignature: signature, expectedSha256: bundleSha256, bundle };
       if (referenceSha256 !== undefined) {
-        // SDK comparison permits a different RPC context slot and formatting.
-        // Also bind the exact bytes of this operator-selected reference.
-        const reference = readPacket(join(root, referenceSha256 + ".json"), recordLimit);
-        if (createHash("sha256").update(reference).digest("hex") !== referenceSha256)
-          throw Error();
-        input.reference = reference;
+        input.reference = readPacket(join(root, referenceSha256 + ".json"), recordLimit);
+        input.expectedReferenceSha256 = referenceSha256;
       }
       // Load the hardware verifier only for this tool. Recheck the bundle
       // against the local clock every time, with no network or replay fallback.
@@ -121,8 +116,9 @@ export function createPublicAuditReader(directory) {
         issuedAt: report.issuedAt,
         referenceChecked: report.referenceChecked,
         ...(report.referenceChecked && {
-          referenceSha256,
-          referenceIdenticalBytes: report.recordSha256 === referenceSha256,
+          referenceSha256: report.referenceSha256,
+          referenceDigestChecked: report.referenceDigestChecked,
+          referenceIdenticalBytes: report.referenceIdenticalBytes,
         }),
         independentSourcesVerified: report.independentSourcesVerified,
       };

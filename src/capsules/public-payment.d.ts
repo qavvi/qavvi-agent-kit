@@ -160,6 +160,12 @@ export interface VerifiedPublicPaymentBundle extends Omit<PublicPaymentReplay,
   readonly auditSha256: string;
   readonly collateralSha256: string;
   readonly referenceChecked: boolean;
+  /** Present only when a second record was compared. */
+  readonly referenceSha256?: string;
+  /** True when the original reference bytes matched a caller-supplied digest. */
+  readonly referenceDigestChecked?: boolean;
+  /** Different bytes do not establish independent sources. */
+  readonly referenceIdenticalBytes?: boolean;
   readonly independentSourcesVerified: false;
 }
 
@@ -175,5 +181,7 @@ export function verifyPublicPaymentBundle(options: {
   readonly expectedSignature: string;
   readonly bundle: Uint8Array;
   readonly expectedSha256: string;
-  readonly reference?: Uint8Array;
-}): Promise<VerifiedPublicPaymentBundle>;
+} & (
+  | { readonly reference?: Uint8Array; readonly expectedReferenceSha256?: never }
+  | { readonly reference: Uint8Array; readonly expectedReferenceSha256?: string }
+)): Promise<VerifiedPublicPaymentBundle>;

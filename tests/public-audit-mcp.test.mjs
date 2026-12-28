@@ -123,6 +123,7 @@ test("audit MCP accepts only a signature and reports a post-settlement audit sep
   assert.equal(report.auditSha256, hash(audit));
   assert.equal(report.recordSha256, hash(record));
   assert.equal(report.referenceSha256, pins.referenceSha256);
+  assert.equal(report.referenceDigestChecked, true);
   assert.equal(report.referenceChecked, true);
   assert.equal(report.referenceIdenticalBytes, false);
   assert.equal(report.finalitySource, "archived-solana-rpc");
@@ -160,6 +161,7 @@ test("the agent cannot drop the reference, replace its bytes or repin an active 
   const noRef = await result(await connect(t, dir));
   assert.equal(noRef.referenceChecked, false);
   assert.ok(!Object.hasOwn(noRef, "referenceSha256"));
+  assert.ok(!Object.hasOwn(noRef, "referenceDigestChecked"));
   assert.ok(!Object.hasOwn(noRef, "referenceIdenticalBytes"));
   unlinkSync(second);
   writeFileSync(second, reference);

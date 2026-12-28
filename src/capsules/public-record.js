@@ -153,8 +153,12 @@ export function comparePublicPaymentRecords(options) {
   const { expectedSignature, record, reference } = fields(options, [
     "expectedSignature", "record", "reference",
   ]);
+  return compareEvidence(expectedSignature, record, reference);
+}
+
+export function compareEvidence(expectedSignature, record, reference, referencePin) {
   const current = replay(expectedSignature, record);
-  const prior = replay(expectedSignature, reference);
+  const prior = replay(expectedSignature, reference, referencePin);
   // Independent queries can observe the same transfer at different context
   // slots. Report both read heights without treating that as a payment change.
   const differences = [

@@ -102,7 +102,21 @@ for (const path of Object.keys(sdk.exports)) {
 const dir = mkdtempSync(join(root, "sdk-types-"));
 try {
   const file = join(dir, "exports.mts");
-  writeFileSync(file, declarations.join("\n"));
+  writeFileSync(file, declarations.join("\n") + `
+    import { verifyPublicPaymentBundle } from "@qavvi/capsules/public-payment";
+    declare const input: { expectedSignature: string; expectedSha256: string; bundle: Uint8Array };
+    declare const optional: { reference?: Uint8Array };
+    declare const reference: Uint8Array;
+    declare const expectedReferenceSha256: string;
+    verifyPublicPaymentBundle(input);
+    verifyPublicPaymentBundle({ ...input, ...optional });
+    const result = await verifyPublicPaymentBundle({ ...input, reference, expectedReferenceSha256 });
+    const digest: string | undefined = result.referenceSha256;
+    const pinned: boolean | undefined = result.referenceDigestChecked;
+    const identical: boolean | undefined = result.referenceIdenticalBytes;
+    // @ts-expect-error A reference digest cannot be used without a reference file.
+    verifyPublicPaymentBundle({ ...input, expectedReferenceSha256 });
+  `);
   execFileSync(process.execPath, [
     join(modules, "typescript/bin/tsc"), "--noEmit", "--strict", "--module",
     "NodeNext", "--target", "ES2022", file,

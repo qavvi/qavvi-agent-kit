@@ -17,7 +17,7 @@ const help = {
     "qavvi-public-payment replay SIGNATURE FILE [--sha256 HEX]",
     "qavvi-public-payment compare SIGNATURE FILE REFERENCE",
     "qavvi-public-payment bundle SIGNATURE RECORD AUDIT NEWFILE",
-    "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE]",
+    "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE [--reference-sha256 HEX]]",
   ],
   inspect:
     "Check a finalized mainnet v0 SOL transfer, its wallet signature, balances and position in the block. Solana RPC supplies finality.",
@@ -34,7 +34,7 @@ const help = {
   bundle:
     "Check a saved record and public audit together. Fetch fresh Intel collateral, save a new bundle and keep its SHA-256 separately.",
   "verify-bundle":
-    "Check the bundle offline with an independently obtained signature and trusted lowercase SHA-256 digest. Intel collateral must still be valid. An optional reference record must agree. This does not prove consensus or authorize credit.",
+    "Check the bundle offline with an independently obtained signature and trusted lowercase SHA-256 digest. Intel collateral must still be valid. An optional reference record must agree. Use --reference-sha256 to also check its exact bytes. This does not prove consensus or authorize credit.",
   files:
     "Use regular UTF-8 JSON files in a trusted local directory. Each audit is limited to 64 KiB, each record to 5 MiB and each bundle to 8 MiB. Existing files are never replaced. Never supply keys, passphrases or private recovery files.",
   scope:
@@ -62,10 +62,12 @@ function validArguments([command, signature, ...args]) {
     return ["audit", "verify", "capture", "replay"].includes(command);
   if (args[1] !== "--sha256" || !/^[0-9a-f]{64}$/.test(args[2])) return false;
   if (command === "replay") return args.length === 3;
+  if (command !== "verify-bundle") return false;
+  if (args.length === 3) return true;
+  if (args[3] !== "--reference" || !validPath(args[4])) return false;
   return (
-    command === "verify-bundle" &&
-    (args.length === 3 ||
-      (args.length === 5 && args[3] === "--reference" && validPath(args[4])))
+    args.length === 5 ||
+    (args.length === 7 && args[5] === "--reference-sha256" && /^[0-9a-f]{64}$/.test(args[6]))
   );
 }
 
@@ -163,11 +165,13 @@ async function main(args) {
     });
     report = await save(file, bundle, bundleLimit, "payment bundle");
   } else if (command === "verify-bundle") {
-    const [, expectedSha256, , referencePath] = options;
+    const [, expectedSha256, , referencePath, , expectedReferenceSha256] = options;
     failure = "Could not read a public payment bundle within the 8 MiB limit.";
     const bundle = readPacket(localFile(path, false), bundleLimit);
     const input = { expectedSignature: signature, bundle, expectedSha256 };
     if (referencePath !== undefined) input.reference = readRecord(referencePath);
+    if (expectedReferenceSha256 !== undefined)
+      input.expectedReferenceSha256 = expectedReferenceSha256;
     failure = "Could not verify the public payment bundle.";
     report = await verifyPublicPaymentBundle(input);
   } else {

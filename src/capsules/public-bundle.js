@@ -15,10 +15,7 @@ import {
   decodeEnvelope,
   encodeEnvelope,
 } from "./public-envelope.js";
-import {
-  comparePublicPaymentRecords,
-  replayEvidence,
-} from "./public-record.js";
+import { compareEvidence, replayEvidence } from "./public-record.js";
 import { fields } from "./wire.js";
 
 const digest = (bytes) => bytesToHex(sha256(bytes));
@@ -107,24 +104,28 @@ export async function verifyPublicPaymentBundle(options) {
   try {
     const names = ["expectedSignature", "bundle", "expectedSha256"];
     const compare = Object.hasOwn(options, "reference");
+    const pinned = Object.hasOwn(options, "expectedReferenceSha256");
     if (compare) names.push("reference");
-    const { expectedSignature, bundle, expectedSha256, reference } = fields(
-      options,
-      names,
-    );
+    if (pinned) names.push("expectedReferenceSha256");
+    const input = fields(options, names);
+    const { expectedSignature, bundle, expectedSha256 } = input;
+    const referencePin = pinned ? input.expectedReferenceSha256 : undefined;
+    if (pinned && (!compare || typeof referencePin !== "string")) throw Error(invalid);
     const { record, audit, collateral } = decodeEnvelope(
       bundle,
       expectedSha256,
     );
+    let referenceInfo;
     if (compare) {
-      const second = copyEvidence(reference, recordLimit);
+      const second = copyEvidence(input.reference, recordLimit);
       rejectBom(second);
-      const result = comparePublicPaymentRecords({
-        expectedSignature,
-        record,
-        reference: second,
-      });
+      const result = compareEvidence(expectedSignature, record, second, referencePin);
       if (!result.matches) throw Error(invalid);
+      referenceInfo = {
+        referenceSha256: result.reference.recordSha256,
+        referenceDigestChecked: result.reference.digestChecked,
+        referenceIdenticalBytes: result.identicalBytes,
+      };
     }
     // No network fallback and no caller-selected clock, key or measurement.
     const { summary, checked } = await check(
@@ -145,6 +146,7 @@ export async function verifyPublicPaymentBundle(options) {
       auditSha256: digest(audit),
       collateralSha256: digest(collateral),
       referenceChecked: compare,
+      ...referenceInfo,
       independentSourcesVerified: false,
     });
   } catch {

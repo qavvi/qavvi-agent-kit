@@ -78,6 +78,20 @@ The result includes `hardwareVerified: true`, `auditSignature: "ML-DSA-65"` and 
 
 The verifier uses the current system clock, the SDK's pinned worker and measurements, and the Intel certificate chain. Offline checks cannot learn about newer revocations. When the Intel verification data expires, run `bundle` again online with the original public files and a new filename. If verification succeeds, distribute the new digest. This refreshes the verification data while preserving the original time of the audit.
 
+### Pin the exact reference file
+
+The CLI flag, SDK option and result fields in this section require the updated source checkout. They are unavailable in the 0.37.0 release. Run this command from the checkout root with the same `sig`, `payment.json` and trusted bundle `pin` as above. Use a separately trusted SHA-256 for the reference. This one belongs to the example [reference.json](reference.json).
+
+```sh
+refPin=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b
+node cli/public-payment.mjs verify-bundle "$sig" payment.json --sha256 "$pin" \
+  --reference examples/solana/public-payment/reference.json --reference-sha256 "$refPin"
+```
+
+The bundle digest covers only the bundle. With `--reference` alone, a second file can agree on the transfer even if its formatting or RPC read height differs. Adding `--reference-sha256` also requires an exact byte match, including any final newline. In the SDK, pass `expectedReferenceSha256` alongside `reference` to `verifyPublicPaymentBundle`.
+
+When a reference is present, `referenceSha256` identifies its bytes and `referenceDigestChecked` tells you whether a caller-supplied digest matched. If `referenceIdenticalBytes` is true, you compared a copy of the bundled record. Different bytes alone cannot prove independent sources.
+
 ### Use the SDK
 
 `createPublicPaymentBundle({ expectedSignature, record, audit })` takes the original file bytes as `Uint8Array` values. Serialize the returned object once with `JSON.stringify` and keep the SHA-256 of the exact UTF-8 bytes you save. Preserve field order, whitespace and any final newline. The limits are 5 MiB per record, 64 KiB for the audit, 512 KiB for Intel data and 8 MiB total.

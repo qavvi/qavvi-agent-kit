@@ -80,7 +80,7 @@ Call `verify_public_payment_audit` with the public signature alone.
 {"signature":"4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF"}
 ```
 
-For this example, expect `scope` of `archived-post-settlement-audit`, `hardwareVerified` and `referenceChecked` both true, and `referenceIdenticalBytes` false. The second record has a different RPC context slot. Both observations agree about the transfer. The tool cannot establish that the two sources are independent. The audit time (`issuedAt`, Unix milliseconds) is separate from transaction time. Finality remains RPC-reported. The result cannot establish pre-signing review or authorize signing, payment or credit.
+For this example, expect `scope` of `archived-post-settlement-audit` and `hardwareVerified` true. The second record agrees about the transfer (`referenceChecked`) and matches the operator's [reference digest](../examples/solana/public-payment/README.md#pin-the-exact-reference-file) (`referenceDigestChecked`). Its RPC context slot differs, so `referenceIdenticalBytes` is false. The tool cannot establish that the two sources are independent. The audit time (`issuedAt`, Unix milliseconds) is separate from transaction time. Finality remains RPC-reported. The result cannot establish pre-signing review or authorize signing, payment or credit.
 
 For other payments, use an absolute directory controlled by the operator. Protect it and its parents from agent and provider writes. Include only public evidence. Any caller with a matching signature can see the amount, fee, slot, audit time and evidence hashes.
 

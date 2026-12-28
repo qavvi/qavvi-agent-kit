@@ -53,6 +53,10 @@ const sdk = uri(`
     if (Object.hasOwn(input, "reference")) {
       check(JSON.parse(Buffer.from(input.reference)).slot === 123);
       report.referenceSha256 = digest(input.reference);
+      if (Object.hasOwn(input, "expectedReferenceSha256")) {
+        check(input.expectedReferenceSha256 === report.referenceSha256);
+        report.referenceDigestChecked = true;
+      }
     }
     return report;
   }
@@ -125,7 +129,7 @@ test("bundle help and invalid arguments never load the SDK", () => {
   const help = run(["--help"], 0, "no-sdk");
   assert.ok(help.usage.includes("qavvi-public-payment bundle SIGNATURE RECORD AUDIT NEWFILE"));
   assert.ok(help.usage.includes(
-    "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE]",
+    "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE [--reference-sha256 HEX]]",
   ));
   assert.match(help.bundle, /Intel collateral/);
   assert.match(help["verify-bundle"], /offline/);
@@ -152,8 +156,24 @@ test("bundle help and invalid arguments never load the SDK", () => {
     [...pinned, "--reference", "--sha256"],
     [...pinned, "--sha256", digest],
     [...pinned, "--reference", "record", "--reference", "extra"],
+    [...pinned, "--reference-sha256", digest],
+    [...pinned, "--reference", "record", "--reference-sha256"],
+    [...pinned, "--reference", "record", "--reference-sha256", digest.slice(1)],
+    [...pinned, "--reference", "record", "--reference-sha256", digest.toUpperCase()],
+    [...pinned, "--reference", "record", "--reference-sha256", digest, "--reference-sha256", digest],
   ])
     run(args, 2, "no-sdk");
+});
+
+test("verify-bundle forwards a separate digest for the exact reference file", (t) => {
+  const { source, output, create } = files(t);
+  const saved = run(create);
+  const args = [...verify(output, saved.sha256), "--reference", source, "--reference-sha256", sha256(record)];
+  assert.deepEqual(run(args), {
+    bundleSha256: saved.sha256, referenceSha256: sha256(record), referenceDigestChecked: true,
+  });
+  writeFileSync(source, record + "\n");
+  assert.match(run(args, 1), /Could not verify/);
 });
 
 test("bundle creation and verification preserve exact bytes and redact failures", (t) => {
@@ -248,7 +268,12 @@ if (process.env.QAVVI_TEST_COLLATERAL) {
     );
     assert.deepEqual(saved, { saved: true, sha256: sha256(readFileSync(output)) });
     const pinned = ["verify-bundle", expected, output, "--sha256", saved.sha256];
-    const report = run([...pinned, "--reference", example("reference")], 0, "real");
+    const ref = example("reference");
+    const args = [...pinned, "--reference", ref, "--reference-sha256"];
+    const report = run([...args, sha256(readFileSync(ref))], 0, "real");
+    assert.match(run([...args, sha256(readFileSync(example("record")))], 1, "real"), /Could not verify/);
+    assert.equal(report.referenceDigestChecked, true);
+    assert.equal(report.referenceIdenticalBytes, false);
     assert.equal(report.signature, expected);
     assert.equal(report.hardwareVerified, true);
     assert.equal(report.referenceChecked, true);
