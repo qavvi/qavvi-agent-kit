@@ -2,8 +2,11 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-const [mode, filter, ...extra] = process.argv.slice(2);
-const load = file => JSON.parse(readFileSync(new URL(file, import.meta.url)));
+const args = process.argv.slice(2);
+const peer = args[0] === "--peer";
+const [mode, filter, ...extra] = peer ? args.slice(1) : args;
+const dir = new URL(peer ? "./peer/" : "./", import.meta.url);
+const load = file => JSON.parse(readFileSync(new URL(file, dir)));
 const inputs = load("inputs.json");
 const cases = load("cases.json").filter(c => filter === undefined || c.name === filter);
 const print = value => console.log(JSON.stringify(value, null, 2));
@@ -13,17 +16,20 @@ function fail(message) {
   process.exit(1);
 }
 
-if (!cases.length || extra.length || !["input", "expected", "check"].includes(mode)) {
-  fail("Usage: node compare.mjs input|expected|check [case-name]");
+const replay = peer && mode === "replay";
+if (!cases.length || extra.length || (!replay && !["input", "expected", "check"].includes(mode))) {
+  fail("Usage: node compare.mjs [--peer] input|expected|check [case-name], or --peer replay [case-name]");
 }
 
-if (mode === "input") {
-  print({
+if (mode === "input" || replay) {
+  const vectors = {
     ...inputs,
-    cases: cases.map(({ name, records, steps }) => ({
-      name, records, steps: steps.map(({ vote }) => ({ vote })),
+    cases: cases.map(({ name, records, peers, steps }) => ({
+      name, records, ...(peer ? { peers } : {}), steps: steps.map(({ vote }) => ({ vote })),
     })),
-  });
+  };
+  // Other clients can export inputs and compare traces without installing the SDK.
+  print(replay ? (await import("./peer/replay.mjs")).replayPeerCases(vectors) : vectors);
 } else if (mode === "expected") {
   print({ revision: inputs.revision, cases: cases.map(({ name, steps }) => ({ name, steps })) });
 } else {

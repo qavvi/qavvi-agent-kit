@@ -1,5 +1,7 @@
 # SIMD-0772 verifier test cases
 
+For the merged proposal at `22a89cb`, use the [44-byte peer fixtures and Rust adapter](peer/README.md). This directory preserves the original 76-byte vectors and comparison command.
+
 Can two clients agree on which block to report when a validator rotates its
 key and a proof arrives late? These seven synthetic cases target the
 [proposed rules at 2d40958](https://github.com/solana-foundation/solana-improvement-documents/blob/2d40958ce17c733d52a230d374ba1961734c3844/proposals/0772-post-quantum-consensus-safety.md#verifying-a-direct-post-quantum-proof)

@@ -3,6 +3,36 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  peer-votes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: 0xNyk/simd-0772-verifier
+          ref: ec45f9b6b1d9b7ea670bc88217e86e234e1f1847
+          path: rust-verifier
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Check the same SIMD-0772 peer votes in JavaScript and Rust
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          vectors=tests/fixtures/simd0772
+          mkdir -p rust-verifier/examples
+          cp "$vectors/peer/qavvi_peer.rs" rust-verifier/examples/
+          cargo fetch --locked --manifest-path rust-verifier/Cargo.toml
+          node "$vectors/compare.mjs" --peer input > "$RUNNER_TEMP/input.json"
+          node "$vectors/compare.mjs" --peer replay > "$RUNNER_TEMP/js.json"
+          cargo run --locked --offline --manifest-path rust-verifier/Cargo.toml --example qavvi_peer \
+            < "$RUNNER_TEMP/input.json" > "$RUNNER_TEMP/rust.json"
+          node "$vectors/compare.mjs" --peer check < "$RUNNER_TEMP/js.json"
+          node "$vectors/compare.mjs" --peer check < "$RUNNER_TEMP/rust.json"
   test:
     strategy:
       matrix:
