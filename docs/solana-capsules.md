@@ -9,7 +9,7 @@ Check a Solana payment before your app asks a wallet to sign. The SDK encrypts t
 Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules@0.36.0
+npm install @qavvi/capsules@0.37.0
 ```
 
 Check your installed version and run a live SOL review.
@@ -35,7 +35,13 @@ npx --no-install qavvi-public-payment replay "$sig" "$dir/record.json" --sha256 
 
 The file reports slot 485853042 and index 7. The payer’s Ed25519 signature covers the transfer instructions. The block position, balance changes and finality are RPC observations. To check a separate hardware audit made after settlement against fresh mainnet data, run `npx --no-install qavvi-public-payment verify "$sig" "$dir/audit.json"`.
 
-## New in 0.36.0
+## New in 0.37.0
+
+[Verify a mainnet transfer and its signed hardware audit offline](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md#verify-the-hardware-audit-offline). Use `qavvi-public-payment bundle` online to package the original public record and audit with current Intel verification data. Run `verify-bundle` offline with a separately trusted transaction signature and SHA-256. Add `--reference` to require agreement with a second record.
+
+The SDK also exports `createPublicPaymentBundle` and `verifyPublicPaymentBundle` from `@qavvi/capsules/public-payment`. Verification stops if the Intel data expires. The hardware signed the audit after settlement. The wallet used Ed25519 and finality still comes from RPC.
+
+## More payment and project checks
 
 - [Capture and compare payment records](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md#capture-and-compare-records). Bring your provider’s original result bytes or use the CLI to save a public transfer. Replay checks the evidence without authorizing a credit.
 - [Check the creator and fee allocation](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/project-history.md#replay-an-archived-account-file-in-the-cli) against pinned account data. The CLI can require the signed split to match.

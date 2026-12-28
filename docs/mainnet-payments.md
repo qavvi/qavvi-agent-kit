@@ -6,9 +6,9 @@ The Intel TDX worker signs the review with ML-DSA-65. The connected wallet autho
 
 ## Check a completed public transfer
 
-With Capsules 0.36.0, [replay a bundled 0.047729801 SOL transfer offline](../examples/solana/public-payment/README.md#replay-the-record-offline) using the CLI or SDK. Check the wallet signature and exact file digest without a wallet or funds. You can also [capture a fresh record online and compare both files offline](../examples/solana/public-payment/README.md#capture-and-compare-records).
+With Capsules 0.37.0, [replay a bundled 0.047729801 SOL transfer offline](../examples/solana/public-payment/README.md#replay-the-record-offline) using the CLI or SDK. Check the wallet signature and exact file digest without a wallet or funds. You can also [capture a fresh record online and compare both files offline](../examples/solana/public-payment/README.md#capture-and-compare-records).
 
-These records contain selected, normalized RPC fields. The wallet signature authenticates the message. Agreement cannot establish the source of either record, Solana consensus or a hardware review. [Verify the separate public hardware audit online](../examples/solana/public-payment/README.md#replay-the-checks). Qavvi created it after settlement. Neither the record nor the audit can replace the private pre-signing review and order checks below.
+These records contain selected, normalized RPC fields. The wallet signature authenticates the message. Agreement cannot establish the source of either record, Solana consensus or a hardware review. [Verify the public hardware audit offline](../examples/solana/public-payment/README.md#verify-the-hardware-audit-offline) or [check it online](../examples/solana/public-payment/README.md#replay-the-checks). Qavvi created it after settlement. Neither the record nor the audit can replace the private pre-signing review and order checks below.
 
 The payment readers check the [original transaction response](readiness.md) from the primary RPC and the optional [second provider](settlement-witness.md) before comparing payment details. Duplicate fields, nested RPC envelopes and fractional fees or balances that would round to whole lamports stop verification. If the result includes `signature` or `transactionId`, each supplied value must match the first signature in the signed bytes.
 

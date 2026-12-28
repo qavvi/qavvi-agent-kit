@@ -2,12 +2,12 @@
 
 A project changes its links or rotates its signing key. How can a holder tell whether its earlier records still match the ones they saw? Save a small checkpoint locally. On the next visit, verify a fresh export against that checkpoint. You need no wallet or access to a private key.
 
-Capsules 0.36.0 includes the `qavvi-project-history` CLI, the `@qavvi/capsules/project-history` SDK and four public sample files. You can [check an archived creator](#replay-an-archived-account-file-in-the-cli) or [require a signed fee allocation](#require-the-signed-fee-allocation-in-ci) offline.
+Capsules 0.37.0 includes the `qavvi-project-history` CLI, the `@qavvi/capsules/project-history` SDK and four public sample files. You can [check an archived creator](#replay-an-archived-account-file-in-the-cli) or [require a signed fee allocation](#require-the-signed-fee-allocation-in-ci) offline.
 
 Use Node.js 22.13 or newer on macOS or Linux. Install the package in a trusted project directory and run the examples there.
 
 ```sh
-npm install --save-exact @qavvi/capsules@0.36.0
+npm install --save-exact @qavvi/capsules@0.37.0
 ```
 
 In an Agent Kit checkout with dependencies installed, use `node cli/project-history.mjs` in place of `npx --no-install qavvi-project-history`, import from `qavvi-agent-kit/solana/project-history` and remove the `node_modules/@qavvi/capsules/` prefix from file paths.

@@ -140,3 +140,40 @@ export function comparePublicPaymentRecords(options: {
   readonly record: Uint8Array;
   readonly reference: Uint8Array;
 }): PublicPaymentComparison;
+
+/** Compact JSON envelope. Preserve the exact bytes and pin their SHA-256 separately. */
+export interface PublicPaymentBundle {
+  readonly version: "qavvi-public-payment-bundle-v1";
+  readonly record: string;
+  readonly audit: string;
+  readonly collateral: string;
+}
+
+export interface VerifiedPublicPaymentBundle extends Omit<PublicPaymentReplay,
+  "scope" | "hardwareVerified" | "digestChecked"> {
+  readonly scope: "archived-post-settlement-audit";
+  readonly hardwareVerified: true;
+  readonly auditSignature: "ML-DSA-65";
+  readonly issuedAt: number;
+  readonly commitment: string;
+  readonly bundleSha256: string;
+  readonly auditSha256: string;
+  readonly collateralSha256: string;
+  readonly referenceChecked: boolean;
+  readonly independentSourcesVerified: false;
+}
+
+/** Checks original public files and retrieves current Intel verification data only. */
+export function createPublicPaymentBundle(options: {
+  readonly expectedSignature: string;
+  readonly record: Uint8Array;
+  readonly audit: Uint8Array;
+}): Promise<PublicPaymentBundle>;
+
+/** Replays an archived public audit offline using the current clock and SDK trust pins. */
+export function verifyPublicPaymentBundle(options: {
+  readonly expectedSignature: string;
+  readonly bundle: Uint8Array;
+  readonly expectedSha256: string;
+  readonly reference?: Uint8Array;
+}): Promise<VerifiedPublicPaymentBundle>;

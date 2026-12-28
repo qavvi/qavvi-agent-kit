@@ -30,8 +30,10 @@ for (const bin of Object.keys(sdk.bin)) {
 // Stop on any RPC fetch, even if the verifier catches the error.
 const offline = "data:text/javascript,globalThis.fetch=()=>process.exit(81)";
 await import(offline);
-const { replayPublicPaymentRecord, comparePublicPaymentRecords } =
+const { replayPublicPaymentRecord, comparePublicPaymentRecords, createPublicPaymentBundle, verifyPublicPaymentBundle } =
   await import("@qavvi/capsules/public-payment");
+assert.equal(typeof createPublicPaymentBundle, "function");
+assert.equal(typeof verifyPublicPaymentBundle, "function");
 const installed = join(modules, sdk.name);
 const { inspectTypedTransaction } = await import("@qavvi/capsules/typed-signers");
 const pair = inspectTypedTransaction(readFileSync(join(installed, "examples/solana/edgenet-two-signers.bin")));
@@ -68,6 +70,11 @@ assert.partialDeepStrictEqual(comparison, {
     recordSha256: "92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b" },
   consensusVerified: false, authorizesSigning: false, authorizesCredit: false,
 });
+// A valid record by itself can never pass as a hardware audit bundle.
+await assert.rejects(verifyPublicPaymentBundle({
+  expectedSignature, bundle: input.record, expectedSha256,
+}));
+assert.throws(() => payment("verify-bundle", "--sha256", expectedSha256), { status: 1, stdout: "" });
 const wrongDigest = "0".repeat(64);
 assert.throws(() => replayPublicPaymentRecord({ ...input, expectedSha256: wrongDigest }));
 assert.throws(() => payment("replay", "--sha256", wrongDigest), { status: 1, stdout: "" });

@@ -17,7 +17,7 @@ A wallet sent **0.047729801 SOL** in a public transfer selected from a finalized
 Install Capsules once in a clean directory with Node.js 24.22.1 on macOS or Linux.
 
 ```sh
-npm install --ignore-scripts @qavvi/capsules@0.36.0
+npm install --ignore-scripts @qavvi/capsules@0.37.0
 ```
 
 You can now disconnect. Replay the bundled [record.json](record.json) against the expected wallet signature and file SHA-256. For your own checks, obtain the signature and any trusted digest separately from the file.
@@ -50,6 +50,49 @@ import { replayPublicPaymentRecord } from "@qavvi/capsules/public-payment"
 const [expectedSignature, path, expectedSha256] = process.argv.slice(2)
 const record = readFileSync(path)
 console.log(replayPublicPaymentRecord({ expectedSignature, record, expectedSha256 }))
+JS
+```
+
+## Verify the hardware audit offline
+
+A colleague can check the recorded transfer and Qavvi's signed audit together, even on a disconnected machine. Use public audits only. The file contains readable transaction data. Keep wallet backups, private reviews and order information out of it.
+
+After installing Capsules, run this step online. The CLI reads the two public files locally and requests Intel verification data from Qavvi. It sends neither file. It checks the audit before saving a new file and refuses to overwrite an existing one.
+
+```sh
+sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
+dir=node_modules/@qavvi/capsules/examples/solana/public-payment
+npx --no-install qavvi-public-payment bundle "$sig" "$dir/record.json" "$dir/audit.json" payment.json
+```
+
+Save the printed `sha256` separately. Give the recipient the expected transaction signature and the digest through a trusted channel. Computing the digest from a file someone just sent you cannot tell you whether they sent the intended file.
+
+Disconnect and run this in the same shell. Replace the placeholder with the 64 lowercase hex characters from the trusted digest. The optional `--reference` checks a second record and stops on disagreement.
+
+```sh
+pin='REPLACE_WITH_TRUSTED_BUNDLE_SHA256'
+npx --offline --no-install qavvi-public-payment verify-bundle "$sig" payment.json --sha256 "$pin" --reference "$dir/reference.json"
+```
+
+The result includes `hardwareVerified: true`, `auditSignature: "ML-DSA-65"` and `referenceChecked: true`. The signed audit binds the transfer message, policy and reported block position. The wallet signed the transfer with Ed25519. The saved RPC observations supply balances, the fee and finality. A successful check cannot establish consensus, independent providers, a pre-signing review or permission to credit an order.
+
+The verifier uses the current system clock, the SDK's pinned worker and measurements, and the Intel certificate chain. Offline checks cannot learn about newer revocations. When the Intel verification data expires, run `bundle` again online with the original public files and a new filename. If verification succeeds, distribute the new digest. This refreshes the verification data while preserving the original time of the audit.
+
+### Use the SDK
+
+`createPublicPaymentBundle({ expectedSignature, record, audit })` takes the original file bytes as `Uint8Array` values. Serialize the returned object once with `JSON.stringify` and keep the SHA-256 of the exact UTF-8 bytes you save. Preserve field order, whitespace and any final newline. The limits are 5 MiB per record, 64 KiB for the audit, 512 KiB for Intel data and 8 MiB total.
+
+```sh
+node --input-type=module - "$sig" "$pin" "$dir/reference.json" <<'JS'
+import { readFileSync } from "node:fs"
+import { verifyPublicPaymentBundle } from "@qavvi/capsules/public-payment"
+
+const [expectedSignature, expectedSha256, reference] = process.argv.slice(2)
+console.log(await verifyPublicPaymentBundle({
+  expectedSignature, expectedSha256,
+  bundle: readFileSync("payment.json"),
+  reference: readFileSync(reference)
+}))
 JS
 ```
 

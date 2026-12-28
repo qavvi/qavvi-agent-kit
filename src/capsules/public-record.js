@@ -96,7 +96,7 @@ function checkShape(snapshot) {
 
 // Use one owned byte snapshot for the digest and parser, including for
 // offset Buffer views. Never hash a stringification of the supplied object.
-function replay(expectedSignature, input, pin) {
+export function replayEvidence(expectedSignature, input, pin) {
   try {
     if (tag.call(input) !== "Uint8Array" || size.call(input) > 5 * 1024 * 1024)
       throw Error();
@@ -111,7 +111,7 @@ function replay(expectedSignature, input, pin) {
     const position = checkPublicBlock(
       expectedSignature, transfer.slot, transfer.transactionIndex, block,
     );
-    return Object.freeze({
+    const summary = Object.freeze({
       ...transfer,
       ...position,
       scope: "archived-public-transfer",
@@ -131,9 +131,14 @@ function replay(expectedSignature, input, pin) {
       authorizesSigning: false,
       authorizesCredit: false,
     });
+    return { summary, message };
   } catch {
     throw Error(invalid);
   }
+}
+
+function replay(expectedSignature, input, pin) {
+  return replayEvidence(expectedSignature, input, pin).summary;
 }
 
 export function replayPublicPaymentRecord(options) {

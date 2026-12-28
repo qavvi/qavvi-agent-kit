@@ -49,7 +49,7 @@ Omitting `settlementWitness` selects the original single-reader policy. Passing 
 3. The SDK checks the signed bytes, execution result, slot, fee and required balance changes. For USDC it also checks the token accounts, owners, mint, decimals and exact units.
 4. Only a match proceeds to the usual database checks. The store reads the order again, enforces the deadline and guards against duplicate credits. It holds no database transaction across either network read. `reconcile` also requires a match and never creates a credit.
 
-In Capsules 0.36.0, both payment readers reject conflicting `signature` or `transactionId` fields even if the signed transaction and balances match. A provider can omit both fields. A second reader that returns a conflicting label or an extra RPC envelope inside the result triggers `QAVVI_SETTLEMENT_DISAGREEMENT`.
+In Capsules 0.37.0, both payment readers reject conflicting `signature` or `transactionId` fields even if the signed transaction and balances match. A provider can omit both fields. A second reader that returns a conflicting label or an extra RPC envelope inside the result triggers `QAVVI_SETTLEMENT_DISAGREEMENT`.
 
 ## Handle an unresolved claim
 

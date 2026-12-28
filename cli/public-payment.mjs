@@ -7,6 +7,7 @@ import { readPacket } from "./vote-input.mjs";
 
 const auditLimit = 64 * 1024;
 const recordLimit = 5 * 1024 * 1024;
+const bundleLimit = 8 * 1024 * 1024;
 const help = {
   usage: [
     "qavvi-public-payment inspect SIGNATURE",
@@ -15,6 +16,8 @@ const help = {
     "qavvi-public-payment capture SIGNATURE NEW_FILE",
     "qavvi-public-payment replay SIGNATURE FILE [--sha256 HEX]",
     "qavvi-public-payment compare SIGNATURE FILE REFERENCE",
+    "qavvi-public-payment bundle SIGNATURE RECORD AUDIT NEWFILE",
+    "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE]",
   ],
   inspect:
     "Check a finalized mainnet v0 SOL transfer, its wallet signature, balances and position in the block. Solana RPC supplies finality.",
@@ -28,10 +31,14 @@ const help = {
     "Check a saved record offline against an independently obtained signature. Optionally check its exact bytes with a trusted lowercase SHA-256 digest.",
   compare:
     "Compare two local records offline against the same independently obtained signature. Agreement does not prove consensus.",
+  bundle:
+    "Check a saved record and public audit together. Fetch fresh Intel collateral, save a new bundle and keep its SHA-256 separately.",
+  "verify-bundle":
+    "Check the bundle offline with an independently obtained signature and trusted lowercase SHA-256 digest. Intel collateral must still be valid. An optional reference record must agree. This does not prove consensus or authorize credit.",
   files:
-    "Use regular UTF-8 JSON files in a trusted local directory. Each audit is limited to 64 KiB and each record to 5 MiB. Existing files are never replaced. Never supply keys, passphrases or private recovery files.",
+    "Use regular UTF-8 JSON files in a trusted local directory. Each audit is limited to 64 KiB, each record to 5 MiB and each bundle to 8 MiB. Existing files are never replaced. Never supply keys, passphrases or private recovery files.",
   scope:
-    "Inspect, audit, verify and capture require network access. Replay and compare run offline. These commands cannot sign or submit transactions.",
+    "Inspect, audit, verify and capture require network access. Bundle uses the network only for Intel collateral. Replay, compare and verify-bundle run offline. These commands cannot sign or submit transactions.",
   exits: "Exit 0 on success, 1 on failure or mismatch, or 2 for invalid arguments.",
 };
 
@@ -49,11 +56,16 @@ function validArguments([command, signature, ...args]) {
   if (command === "inspect") return args.length === 0;
   if (!validPath(args[0])) return false;
   if (command === "compare") return args.length === 2 && validPath(args[1]);
-  if (command === "replay" && args.length === 3)
-    return args[1] === "--sha256" && /^[0-9a-f]{64}$/.test(args[2]);
+  if (command === "bundle")
+    return args.length === 3 && validPath(args[1]) && validPath(args[2]);
+  if (args.length === 1)
+    return ["audit", "verify", "capture", "replay"].includes(command);
+  if (args[1] !== "--sha256" || !/^[0-9a-f]{64}$/.test(args[2])) return false;
+  if (command === "replay") return args.length === 3;
   return (
-    args.length === 1 &&
-    ["audit", "verify", "capture", "replay"].includes(command)
+    command === "verify-bundle" &&
+    (args.length === 3 ||
+      (args.length === 5 && args[3] === "--reference" && validPath(args[4])))
   );
 }
 
@@ -72,13 +84,32 @@ function localFile(path, creating) {
 }
 
 let failure = "Invalid arguments. See qavvi-public-payment --help.";
+
+// Preserve exact file bytes for the SDK's digest and encoding checks.
+function readRecord(path) {
+  failure = "Could not read a public payment record within the 5 MiB limit.";
+  return readPacket(localFile(path, false), recordLimit);
+}
+
+function readAudit(path) {
+  failure = "Could not read a public audit file within the 64 KiB limit.";
+  return readPacket(localFile(path, false), auditLimit);
+}
+
+async function save(file, snapshot, limit, kind) {
+  if (Buffer.byteLength(JSON.stringify(snapshot)) > limit) throw Error();
+  failure = `Could not save the public ${kind}. Existing files are never replaced.`;
+  const sha256 = await saveFinalityCheckpoint(file, snapshot);
+  return { saved: true, sha256 };
+}
+
 async function main(args) {
   if (args.length === 1 && args[0] === "--help")
     return console.log(JSON.stringify(help, null, 2));
 
   process.exitCode = 2;
   if (!validArguments(args)) throw Error();
-  const [command, signature, path, referencePath, expectedSha256] = args;
+  const [command, signature, path, ...options] = args;
 
   process.exitCode = 1;
   failure = "Could not load the public payment verifier.";
@@ -89,6 +120,8 @@ async function main(args) {
     capturePublicPaymentRecord,
     replayPublicPaymentRecord,
     comparePublicPaymentRecords,
+    createPublicPaymentBundle,
+    verifyPublicPaymentBundle,
   } = await import("../src/capsules/public-payment.js");
 
   let report;
@@ -105,35 +138,47 @@ async function main(args) {
     const snapshot = capture
       ? await capturePublicPaymentRecord({ signature })
       : await createPublicPaymentAudit({ signature });
-    const limit = capture ? recordLimit : auditLimit;
-    if (Buffer.byteLength(JSON.stringify(snapshot)) > limit) throw Error();
-    failure = capture
-      ? "Could not save the public record. Existing files are never replaced."
-      : "Could not save the public audit. Existing files are never replaced.";
-    const sha256 = await saveFinalityCheckpoint(file, snapshot);
-    report = { saved: true, sha256 };
+    report = capture
+      ? await save(file, snapshot, recordLimit, "record")
+      : await save(file, snapshot, auditLimit, "audit");
   } else if (command === "verify") {
-    failure = "Could not read a public audit file within the 64 KiB limit.";
-    const audit = parseProjectJson(
-      readPacket(localFile(path, false), auditLimit),
-      auditLimit,
-    );
+    const audit = parseProjectJson(readAudit(path), auditLimit);
     failure =
       "Could not verify the public audit against the supplied signature and mainnet.";
     report = await verifyPublicPaymentAudit({
       expectedSignature: signature,
       audit,
     });
+  } else if (command === "bundle") {
+    const [auditPath, outputPath] = options;
+    failure = "Choose a new file in a trusted local directory.";
+    const file = localFile(outputPath, true);
+    const record = readRecord(path);
+    const audit = readAudit(auditPath);
+    failure = "Could not create the public payment bundle.";
+    const bundle = await createPublicPaymentBundle({
+      expectedSignature: signature,
+      record,
+      audit,
+    });
+    report = await save(file, bundle, bundleLimit, "payment bundle");
+  } else if (command === "verify-bundle") {
+    const [, expectedSha256, , referencePath] = options;
+    failure = "Could not read a public payment bundle within the 8 MiB limit.";
+    const bundle = readPacket(localFile(path, false), bundleLimit);
+    const input = { expectedSignature: signature, bundle, expectedSha256 };
+    if (referencePath !== undefined) input.reference = readRecord(referencePath);
+    failure = "Could not verify the public payment bundle.";
+    report = await verifyPublicPaymentBundle(input);
   } else {
-    failure = "Could not read a public payment record within the 5 MiB limit.";
-    // Preserve exact file bytes for the SDK's digest and encoding checks.
-    const record = readPacket(localFile(path, false), recordLimit);
+    const record = readRecord(path);
     const input = { expectedSignature: signature, record };
     if (command === "compare") {
-      const reference = readPacket(localFile(referencePath, false), recordLimit);
+      const reference = readRecord(options[0]);
       failure = "Could not compare the public payment records.";
       report = comparePublicPaymentRecords({ ...input, reference });
     } else {
+      const [, expectedSha256] = options;
       failure = "Could not replay the public payment record.";
       if (expectedSha256 !== undefined) input.expectedSha256 = expectedSha256;
       report = replayPublicPaymentRecord(input);

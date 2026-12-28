@@ -8,11 +8,11 @@ Use a serialized **signed** Solana transaction or a base64 `getTransaction` resu
 
 ## Verify a v1 transaction
 
-Capsules 0.36.0 supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, install `@qavvi/capsules@0.36.0` and run `npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. Use the [compute toolkit](quantum.md) to measure CU and compare builds offline.
+Capsules 0.37.0 supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, install `@qavvi/capsules@0.37.0` and run `npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. Use the [compute toolkit](quantum.md) to measure CU and compare builds offline.
 
 ### Check an archived v1 result
 
-Capsules 0.36.0 reads the original decimal strings in saved v1 results. Omit `--wire-only` to check the archived balances offline.
+Capsules 0.37.0 reads the original decimal strings in saved v1 results. Omit `--wire-only` to check the archived balances offline.
 
 ```sh
 npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json
@@ -68,7 +68,7 @@ Replace `fixtures/signed.bin` with a path inside your checkout. To test the migr
 
 ## Plan a signer migration in stages
 
-A service can migrate its fee payer before every customer migrates their wallet. To check the service today and budget for the next step, run the following command with a signed two-signer transaction after installing Capsules 0.36.0.
+A service can migrate its fee payer before every customer migrates their wallet. To check the service today and budget for the next step, run the following command with a signed two-signer transaction after installing Capsules 0.37.0.
 
 ```sh
 npx --no-install qavvi-readiness signed.bin --require-ml-payer --signer-plan ML-DSA-44,Ed25519 --min-free 528
@@ -152,7 +152,7 @@ The benchmark checks the original JSON for duplicate keys, including escaped nam
 
 Run the offline regressions from the Agent Kit checkout with `node --test tests/readiness-simulate.test.mjs tests/readiness-rehearsal.test.mjs tests/capsule-devnet-run.test.mjs`.
 
-The following example uses the [byte reader](#read-a-saved-result-without-losing-precision) in Capsules 0.36.0.
+The following example uses the [byte reader](#read-a-saved-result-without-losing-precision) in Capsules 0.37.0.
 
 ```js
 import { readFileSync } from "node:fs";

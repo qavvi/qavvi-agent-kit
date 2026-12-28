@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.0
+
+- [Verify an archived mainnet SOL transfer and its hardware audit offline](examples/solana/public-payment/README.md#verify-the-hardware-audit-offline) with `qavvi-public-payment bundle` and `verify-bundle`. The SDK exposes the same flow through `createPublicPaymentBundle` and `verifyPublicPaymentBundle`.
+- Require an external transaction signature and SHA-256 digest of the exact bundle. Check the Ed25519 payment signature, ML-DSA-65 audit and Intel TDX evidence. An optional second record must agree on the transaction, balances and block position.
+- Fail closed when the Intel verification data expires. The audit covers an already completed payment. Finality relies on archived RPC data. This check cannot authorize signing or credit.
+
 ## 0.36.0
 
 - [Replay a public Edgenet transaction with two ML-DSA-44 signers](docs/typed-signers.md#check-a-public-edgenet-sample) offline. The optional live test checks exact transaction digests for each reviewed cluster. Signing and settlement keep their original network pins.

@@ -28,7 +28,7 @@ The CLI exits with code 1 on failure. On success it prints a short JSON summary 
 
 ## Check a public Edgenet sample
 
-You can verify two ML-DSA-44 signatures over the same 391-byte message offline. The [signed transaction](../examples/solana/edgenet-two-signers.bin) came from Edgenet slot `2113421`. From a project with `@qavvi/capsules@0.36.0` installed, run the following command.
+You can verify two ML-DSA-44 signatures over the same 391-byte message offline. The [signed transaction](../examples/solana/edgenet-two-signers.bin) came from Edgenet slot `2113421`. From a project with `@qavvi/capsules@0.37.0` installed, run the following command.
 
 ```sh
 samples=node_modules/@qavvi/capsules/examples/solana

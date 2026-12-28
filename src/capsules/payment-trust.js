@@ -15,7 +15,7 @@ export function paymentTransport(fetcher) {
 
 // Public verification data only. The verifier checks Intel's certificate
 // chain, validity periods and revocation data on every quote, even on reuse.
-async function collateral() {
+export async function paymentCollateralBytes() {
   // Wallet's CSP allows same-origin collateral only. Never derive this
   // destination from an arbitrary embedding page or evidence record.
   const url =
@@ -55,12 +55,20 @@ async function collateral() {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+  return buffer.slice(0, size);
+}
+
+async function collateral() {
   return JSON.parse(
-    new TextDecoder("utf8", { fatal: true }).decode(buffer.subarray(0, size)),
+    new TextDecoder("utf8", { fatal: true }).decode(await paymentCollateralBytes()),
   );
 }
 
 export function paymentTrust() {
+  return pinnedPaymentTrust(collateral);
+}
+
+export function pinnedPaymentTrust(loadCollateral) {
   // A single review may check the same attestation several times. Keep
   // verification data local to that operation, never a global success flag.
   let evidence;
@@ -68,7 +76,7 @@ export function paymentTrust() {
     workerPin,
     verifyHardware: createTdxVerifier({
       measurements: pinned,
-      loadCollateral: () => (evidence ??= collateral()),
+      loadCollateral: () => (evidence ??= loadCollateral()),
     }),
   };
 }
