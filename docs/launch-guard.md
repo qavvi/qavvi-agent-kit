@@ -62,7 +62,7 @@ Keep the order digest at approval time. Select the allowed program digest from a
 
 - Use compact UTF-8 JSON without a trailing newline for `snapshotJson`, at most 65,536 bytes. Its fields are `format` (`qavvi.launch-guard.snapshot.v1`), `wireSha256`, `program`, `programSha256`, `slot`, `now`, `guard`, `mint` and `vault`. Use lowercase hexadecimal SHA-256 digests, the signed packet's exact bytes, a numeric slot and a bank timestamp in Unix seconds.
 - Each account carries `address`, `owner`, `executable`, `lamports` as a decimal string and `data` as canonical base64. The checker validates the account addresses and owners, program ID, policy, mint precision, token supply, vault balance and lamports. It requires the report's exact slot and a matching `blockTime` when supplied and non-null.
-- The command exits with 1 on mismatch. It never falls back to the balance check. The existing `verify` command and MCP tool continue to check reported balances only.
+- The command exits with 1 on mismatch. It never falls back to the balance check. The `verify` command and `verify_guarded_purchase` tool check signatures and reported balances only.
 
 **Trust boundary.** `snapshotMatched` means these inputs agree. A file digest cannot authenticate a bank or prove the selected program ran. The checker leaves `programExecutionVerified`, `executionVerified`, `finalityVerified` and `custodyVerified` false. The result cannot authorize payment credit or release.
 
@@ -101,6 +101,31 @@ Store the order and unwrapped result as `<orderSha256>.order.json` and `<orderSh
 ```
 
 The agent gets the two file digests, version, slot, quantities, fee and verification scope. The tool excludes account addresses, signed bytes and provider logs from its response. It cannot list the directory, select a path, send a transaction or call a provider. Anyone with access to the tool and a valid order digest can see the amounts. Use a separate directory for each access group.
+
+## Check a pinned lock with an agent
+
+To check how much stays locked through the buyer’s deadline, use `verify_guarded_purchase_snapshot`. It takes the same `orderSha256` as above. The operator chooses the evidence before the bridge starts. The agent cannot supply files, change the expected hashes or approve a purchase.
+
+From an Agent Kit checkout, try the archived local VM recording with the following MCP server command. This tool is disabled by default and independent of `QAVVI_GUARD_INBOX`. Leave that setting unset if your agent should only see the snapshot tool for Launch Guard.
+
+```sh
+QAVVI_GUARD_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" node bin/qavvi.mjs mcp
+```
+
+The result matches [the CLI snapshot check](#check-the-lock-at-the-sale-slot). For this recording, `snapshotMatched` is true, `locked` is `"50000000"` raw units, `pendingAmount` is `"0"` and `horizonEnd` is `1800003600`. These are simulated values. The report stays scoped to `reported-balances`. It cannot establish program execution, settlement, finality, custody or the current lock.
+
+For your own replay, use an absolute, operator-controlled directory. Keep it and its parent directories protected from writes by the agent and evidence providers. Store `<orderSha256>.order.json`, `<orderSha256>.result.json` and `<orderSha256>.snapshot.json` as regular files beside [pins.json](../examples/solana/launch-guard/pins.json). The manifest is a nonempty JSON array with one entry per approved order and exactly four lowercase SHA-256 digests per entry.
+
+| Field | Source |
+| --- | --- |
+| `orderSha256` | Your order digest saved at approval |
+| `resultSha256` | The exact report bytes you accepted for replay, including formatting |
+| `snapshotSha256` | A trusted observer’s capture of the bank before the purchase |
+| `programSha256` | Your independent record of the allowed program build |
+
+The extra result pin prevents a different report from silently replacing the approved copy. It does not authenticate the provider. Never let a reporter choose the pins. For a fresh **local VM** rehearsal, the [test runner](../scripts/check-guard-reports.mjs) writes the SPL files and their own manifest to the new export directory supplied to `npm run test:launch-guard`.
+
+The bridge reads the manifest once at startup. Missing, ambiguous, oversized (over 64 KiB) or repeated entries stop startup. Restart to change or revoke pins. Each call rereads the three evidence files. An unknown order, changed file or failed lock check returns an error without exposing file paths or provider logs. Never substitute a balance-only result for a failed lock check or use either tool to release funds.
 
 ## What a buyer can require
 

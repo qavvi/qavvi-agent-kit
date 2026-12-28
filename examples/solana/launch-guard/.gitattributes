@@ -1,0 +1,2 @@
+# Snapshot approvals bind the exact bytes, including report line endings.
+*.json text eol=lf

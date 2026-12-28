@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { rehearseLaunchGuard } from "../cli/launch-guard.mjs";
 import { createPurchaseReader } from "../cli/guarded-report.mjs";
+import { createPurchaseSnapshotReader } from "../src/guarded-snapshot-inbox.mjs";
 import {
   prepareGuardedOrder,
   verifyGuardedOrderReport,
@@ -22,6 +23,7 @@ const hash = (data) => createHash("sha256").update(data).digest("hex");
 const programSha256 = hash(
   readFileSync(join(process.env.SBF_OUT_DIR, "qavvi_launch_guard.so")),
 );
+const inboxes = new Map();
 for (const token of ["spl", "token2022"]) {
   const {
     policy,
@@ -103,8 +105,18 @@ for (const token of ["spl", "token2022"]) {
       mode: 0o600,
     });
   write("order", order.orderJson);
-  write("result", JSON.stringify(record, null, 2) + "\n");
+  const resultJson = JSON.stringify(record, null, 2) + "\n";
+  write("result", resultJson);
   write("snapshot", JSON.stringify(snapshot));
+  // This test harness is the local VM observer. Pin these specific bytes,
+  // including the result formatting and the program used in this build.
+  if (!inboxes.has(inbox)) inboxes.set(inbox, []);
+  inboxes.get(inbox).push({
+    orderSha256,
+    resultSha256: hash(resultJson),
+    snapshotSha256: inspected.snapshotSha256,
+    programSha256,
+  });
   const report = createPurchaseReader(inbox)({ orderSha256 });
   assert.equal(report.reportedBalancesMatch, true);
   assert.equal(report.feeFreeRehearsal, true);
@@ -128,4 +140,23 @@ for (const token of ["spl", "token2022"]) {
     "snapshot SHA-256",
     inspected.snapshotSha256,
   );
+}
+
+for (const [inbox, pins] of inboxes) {
+  writeFileSync(
+    join(inbox, "pins.json"),
+    JSON.stringify(pins, null, 2) + "\n",
+    {
+      flag: "wx",
+      mode: 0o600,
+    },
+  );
+  const replay = createPurchaseSnapshotReader(inbox);
+  for (const { orderSha256 } of pins) {
+    const report = replay({ orderSha256 });
+    assert.equal(report.snapshotMatched, true);
+    assert.equal(report.locked, "50000000");
+    assert.equal(report.executionVerified, false);
+    assert.equal(report.programExecutionVerified, false);
+  }
 }

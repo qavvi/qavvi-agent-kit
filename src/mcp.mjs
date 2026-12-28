@@ -9,8 +9,9 @@ import { createTrustStore } from './trust-store.mjs';
 import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
 import { createPurchaseReader } from '../cli/guarded-report.mjs';
+import { createPurchaseSnapshotReader, guardOrderInput } from './guarded-snapshot-inbox.mjs';
 
-export function createServer(client = createClient(), { protectedClient, guardInbox } = {}) {
+export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
   const server = new McpServer({ name: 'qavvi-agent-kit', version: '0.17.0' });
   const wrap = fn => async args => {
@@ -22,7 +23,15 @@ export function createServer(client = createClient(), { protectedClient, guardIn
     const verify = createPurchaseReader(guardInbox);
     server.registerTool('verify_guarded_purchase', {
       description: 'Check both buyer and seller signatures and reported balance changes for a locally approved Launch Guard order. Use an order digest from your own records. A match cannot establish execution, finality or custody and must never authorize payment or credit.',
-      inputSchema: z.strictObject({ orderSha256: z.string().length(64).regex(/^[0-9a-f]{64}$/) }),
+      inputSchema: guardOrderInput,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, wrap(verify));
+  }
+  if (guardSnapshotInbox !== undefined) {
+    const verify = createPurchaseSnapshotReader(guardSnapshotInbox);
+    server.registerTool('verify_guarded_purchase_snapshot', {
+      description: 'Check a locally approved Launch Guard order, signatures, reported balances and token lock through the buyer’s deadline against a pinned snapshot. Use the order digest from your records. This cannot prove program execution, finality or custody. Never use it to authorize payment or credit.',
+      inputSchema: guardOrderInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(verify));
   }
@@ -66,7 +75,11 @@ export function createServer(client = createClient(), { protectedClient, guardIn
 export async function start() {
   const client = createClient();
   const protectedClient = await protectedClientFromEnvironment(client);
-  await createServer(client, { protectedClient, guardInbox: process.env.QAVVI_GUARD_INBOX }).connect(new StdioServerTransport());
+  await createServer(client, {
+    protectedClient,
+    guardInbox: process.env.QAVVI_GUARD_INBOX,
+    guardSnapshotInbox: process.env.QAVVI_GUARD_SNAPSHOT_INBOX,
+  }).connect(new StdioServerTransport());
 }
 
 export async function protectedClientFromEnvironment(client, env = process.env) {
