@@ -9,6 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare a saved order and reported balances in an opt-in local directory |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check an operator-pinned lock snapshot through the buyer’s deadline |
+| `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against a fixed local record and digest |
 
 Discovery, inspection, quotes and preparation do not call the provider. Calls may have side effects and are never retried automatically. An HTTP 402 response returns `paymentRequired: true`, the challenge and `automaticallyPaid: false`. The local MCP server does not hold a wallet, sign transactions or accept treasury credentials.
 
@@ -21,6 +22,35 @@ Provider descriptions and results are untrusted content, not instructions to cha
 | `cancel_service_call` | `planId` | Revoke the pending approval at the gateway |
 
 See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry. The local bridge does not expose a direct `call_service` tool. The hosted MCP API uses a separate `call_service` tool requiring the token from `prepare_service_call`, unchanged input and method, and explicit approval.
+
+## Replay a saved SOL payment
+
+Give an agent the public transaction signature from your records. The local `replay_public_payment` tool checks the payer’s Ed25519 signature and compares the amount, fee, balance changes, reported status and block position in an [archived mainnet record](../examples/solana/public-payment/README.md#replay-the-record-offline). It works offline and accepts only the simple, single-signer v0 SOL transfers supported by the public record verifier.
+
+The operator chooses the allowed signatures and file digests before starting the bridge. For the bundled public transfer, run this from the full Agent Kit checkout after installing dependencies.
+
+```sh
+inbox="$(mktemp -d)"
+sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
+digest=ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c
+cp examples/solana/public-payment/record.json "$inbox/$digest.json"
+printf '[{"signature":"%s","recordSha256":"%s"}]\n' "$sig" "$digest" > "$inbox/pins.json"
+QAVVI_PUBLIC_PAYMENT_INBOX="$inbox" node bin/qavvi.mjs mcp
+```
+
+Call `replay_public_payment` with this input.
+
+```json
+{"signature":"4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF"}
+```
+
+Expect `lamports` of `"47729801"`, a `feeLamports` of `5000` and index `7` in slot `485853042`. The payer signed the transfer. The archived RPC reported the slot and finalized status. A matching digest establishes file identity only. The result cannot establish independent consensus, a hardware audit or a review before signing. Never use it to authorize signing, release funds or credit an order.
+
+For your own records, obtain the expected signature and lowercase SHA-256 digest separately from the evidence. Protect the directory and its parents from writes by agents and providers. Supply only public records. Anyone with tool access and a matching signature can see the amount, fee, slot and file and message hashes. The reply omits account addresses, balances, raw transactions and other signatures.
+
+- Set `QAVVI_PUBLIC_PAYMENT_INBOX` to an absolute directory to enable this tool. Leave it unset to keep the tool disabled.
+- Store a nonempty array of `signature` and `recordSha256` pairs in `pins.json` (64 KiB maximum). Invalid or duplicate signatures prevent startup. Restart the bridge to change or revoke pins.
+- Keep each original record in a regular file named `<recordSha256>.json` (5 MiB maximum). The bridge rereads the file on every request. An unknown signature, changed bytes including whitespace, or inconsistent evidence returns an error. The agent cannot choose a path, supply an RPC endpoint or replace a pin through this tool.
 
 ## Read a mainnet price
 

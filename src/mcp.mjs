@@ -10,9 +10,10 @@ import { createTrustStore } from './trust-store.mjs';
 import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
 import { createPurchaseReader } from '../cli/guarded-report.mjs';
+import { createPublicPaymentReader, publicPaymentInput } from './public-payment-inbox.mjs';
 import { createPurchaseSnapshotReader, guardOrderInput } from './guarded-snapshot-inbox.mjs';
 
-export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox } = {}) {
+export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, publicPaymentInbox } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
   const server = new McpServer({ name: agentKit.name, version: agentKit.version });
   const wrap = fn => async args => {
@@ -20,6 +21,14 @@ export function createServer(client = createClient(), { protectedClient, guardIn
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
   };
   const readOnly = { readOnlyHint: true, openWorldHint: true };
+  if (publicPaymentInbox !== undefined) {
+    const replay = createPublicPaymentReader(publicPaymentInbox);
+    server.registerTool('replay_public_payment', {
+      description: 'Replay an operator-pinned public SOL transfer offline by transaction signature. Checks the payer signature, recorded balances and block position. Finality comes from archived RPC data. This cannot verify consensus or hardware review, or authorize signing or credit.',
+      inputSchema: publicPaymentInput,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, wrap(replay));
+  }
   if (guardInbox !== undefined) {
     const verify = createPurchaseReader(guardInbox);
     server.registerTool('verify_guarded_purchase', {
@@ -78,6 +87,7 @@ export async function start() {
   const protectedClient = await protectedClientFromEnvironment(client);
   await createServer(client, {
     protectedClient,
+    publicPaymentInbox: process.env.QAVVI_PUBLIC_PAYMENT_INBOX,
     guardInbox: process.env.QAVVI_GUARD_INBOX,
     guardSnapshotInbox: process.env.QAVVI_GUARD_SNAPSHOT_INBOX,
   }).connect(new StdioServerTransport());
