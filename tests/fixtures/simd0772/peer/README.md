@@ -30,16 +30,36 @@ node "$vectors/compare.mjs" --peer check < "$work/js.json"
 node "$vectors/compare.mjs" --peer check < "$work/rust.json"
 ```
 
-Both checks should print `Matched 8 case(s), 11 step(s) at 22a89cb.` For a single case append the same case name, such as `late-proof-across-rotation`, to each Node command. Use `--peer expected` to inspect the reference trace. The [CI job](../../../../.github/workflows/ci.yml) runs both clients.
+Both checks should print `Matched 10 case(s), 19 step(s) at 22a89cb.` For a single case append the same case name, such as `split-vote-and-retransmit`, to each Node command. Use `--peer expected` to inspect the reference trace. The [CI job](../../../../.github/workflows/ci.yml) runs both clients.
 
 ## What the cases measure
 
-The original [seven cases](../README.md) retain their signed messages, keys, stake, order and expected outcomes. [These inputs](inputs.json) contain three packets per vote, measuring 1,124, 1,124 and 304 bytes. Across eleven steps the clients process 33 packet arrivals, including repeats. The old vectors remain available without `--peer`.
+The original [seven cases](../README.md) retain their signed messages, keys, stake, order and expected outcomes. [These inputs](inputs.json) contain three packets per vote, measuring 1,124, 1,124 and 304 bytes. The ten cases cover 53 packet arrivals, including repeats. The old vectors remain available without `--peer`.
 
-Each `records[epoch]` row gives a vote account alias, a public key alias and stake. The test assumes those records and the `peers[epoch]` mapping from account aliases to base58 identities are trusted. The first listed epoch activates the verifier. Epoch N covers slots 100N through 100N + 99. Supply `votes[epoch].identity` separately for each packet in `datagrams`. Each step names the epoch whose packets arrive next. Keep state across steps within a case.
+Each `records[epoch]` row gives a vote account alias, a public key alias and stake. The test assumes those records and the `peers[epoch]` mapping from account aliases to base58 identities are trusted. The first listed epoch activates the verifier. Epoch N covers slots 100N through 100N + 99. Each step selects a packet set with `vote`. Keep state across steps within a case.
+
+* A step with only `vote` delivers all three datagrams in order from `votes[vote].identity`.
+* A step with `arrivals` delivers only the listed packets, in order. Each entry pairs a zero-based `packet` index with a base58 peer `identity`. Report `pending` as the number of incomplete votes still buffered and `unknownPeers` as the number of packets dropped for an unknown identity in that step.
 
 The eighth case, `peer-reassigned-to-different-voter`, uses the same signed packets as `rotation-at-threshold`. The peer represents A at the vote slot but represents B in the next epoch. Both accounts are eligible in both epochs. Only B's key validates the vote. The [positive control](../../../simd0772-peer.test.mjs) changes just the peer assignment and recovers 60 of 100 stake in each tally.
 
+In `split-vote-and-retransmit`, B sends packets 2 and 0, A sends packet 1 and B repeats packet 2. Both partial votes stay separate. Only B's own packet 1 brings the tally to 60 of 100. Completing A's copy with B's signature and repeating B's full vote add zero stake.
+
+In `unknown-peer-at-epoch-gap`, a peer admitted in epoch 10 sends the final packet of a vote from epoch 11. That peer is absent from the epoch 11 map. Slot 1050 stays reportable and epoch 11 remains missing until the same bytes arrive from B. The verifier can then report slot 1204.
+
 Compare the two signed and total stake pairs, direct quorum, highest reportable slot and earliest blocking epoch at every step. The Rust library makes the proof and continuity decisions. On rejection it returns only the first failed threshold, so the adapter also computes both stake pairs using the library's signature verifier and counting each common voter once.
+
+## Vary the packet order and sender
+
+Use the same checkout to test all six delivery orders and all 27 ways to assign three packets to A, B or an unknown peer. The [checker](packet-orders.mjs) runs JavaScript and checks both clients against the expected results for each delivery and retry.
+
+```sh
+node "$vectors/peer/packet-orders.mjs" input > "$work/orders.json"
+cargo run --locked --offline --manifest-path "$work/rust/Cargo.toml" \
+  --example qavvi_peer < "$work/orders.json" > "$work/observed.json"
+node "$vectors/peer/packet-orders.mjs" check < "$work/observed.json"
+```
+
+Only six of the 162 first attempts reach quorum. After a full retry from B, every case counts B exactly once. The clients agree on stake and reporting in all 324 steps. They handle one detail differently. In 48 schedules B already sent packet 2, so the retry completes before the final packet. JavaScript ignores the leftover repeats. The pinned Rust library buffers them as a new partial vote. The checker allows that one extra partial only in those schedules.
 
 These fixtures are synthetic. They exercise the vote format, key selection, stake thresholds, retransmission and reporting order. They assume authenticated transport and validator records. They establish no network activation, transaction inclusion, payment or live finality.

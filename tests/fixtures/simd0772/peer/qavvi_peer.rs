@@ -5,10 +5,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use simd_0772_verifier::{
     crypto::MlDsa44PublicKey,
-    error::VerifyError,
+    error::{ReassemblyError, VerifyError},
     reassembly::{PeerMap, VoteReassembler},
     verifier::{AdmittedValidator, CrossEpochFinalityTracker, EpochRecord},
-    wire::PqfVote,
+    wire::{PqfVote, PqfVoteChunk},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,9 +43,17 @@ struct Scenario {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Step {
-    vote: u64,
+#[serde(untagged, deny_unknown_fields)]
+enum Step {
+    Full { vote: u64 },
+    Explicit { vote: u64, arrivals: Vec<Arrival> },
+}
+
+// Untagged struct variants require JSON objects for arrivals.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Arrival {
+    Packet { packet: usize, identity: String },
 }
 
 fn address(text: &str) -> [u8; 32] {
@@ -81,26 +89,55 @@ fn run(input: &Replay, case: &Scenario) -> Value {
     }
 
     let mut collector = VoteReassembler::new(input.shred_version, 8);
-    let mut arrivals = BTreeMap::new();
+    let mut completed = BTreeMap::new();
     let mut steps = Vec::new();
     for step in &case.steps {
-        let set = &input.votes[&step.vote];
-        let peer = address(&set.identity);
+        let (&vote, packets) = match step {
+            Step::Full { vote } => (vote, None),
+            Step::Explicit { vote, arrivals } => (vote, Some(arrivals)),
+        };
+        let set = &input.votes[&vote];
         let block = address(&set.block_id);
         let slot: u64 = set.slot.parse().unwrap();
         let epoch = slot / 100;
-        assert_eq!(step.vote, epoch);
-        let votes = arrivals
+        assert_eq!(vote, epoch);
+        let votes = completed
             .entry((slot, block))
             .or_insert_with(Vec::<PqfVote>::new);
-        for (i, packet) in set.datagrams.iter().enumerate() {
-            let bytes = STANDARD.decode(packet).unwrap();
+        let explicit = packets.is_some();
+        let fresh = !explicit && collector.in_flight_len() == 0;
+        let mut unknown_peers = 0usize;
+        let mut ingest = |i: usize, peer: &[u8; 32]| {
+            let bytes = STANDARD.decode(&set.datagrams[i]).unwrap();
             assert_eq!(bytes.len(), [1124, 1124, 304][i]);
-            let result = collector.ingest_datagram(&ranks, &peer, &bytes).unwrap();
-            assert_eq!(result.is_some(), i == 2);
+            let header = PqfVoteChunk::decode(&bytes, input.shred_version).unwrap();
+            assert_eq!(usize::from(header.chunk_index), i);
+            assert_eq!((header.slot, header.block_id), (slot, block));
+            let result = match collector.ingest_datagram(&ranks, peer, &bytes) {
+                Ok(vote) => vote,
+                Err(ReassemblyError::UnknownPeer { slot: s }) if explicit && s == slot => {
+                    unknown_peers += 1;
+                    return;
+                }
+                Err(error) => panic!("unexpected packet error in {}: {error}", case.name),
+            };
+            if fresh {
+                assert_eq!(result.is_some(), i == 2);
+            }
             if let Some(vote) = result {
                 assert_eq!((vote.slot, vote.block_id), (slot, block));
                 votes.push(vote);
+            }
+        };
+        if let Some(arrivals) = packets {
+            assert!(!arrivals.is_empty());
+            for Arrival::Packet { packet, identity } in arrivals {
+                ingest(*packet, &address(identity));
+            }
+        } else {
+            let peer = address(&set.identity);
+            for i in 0..set.datagrams.len() {
+                ingest(i, &peer);
             }
         }
 
@@ -137,8 +174,13 @@ fn run(input: &Replay, case: &Scenario) -> Value {
                 .map_or(first, |n| n + 1)
                 .to_string()
         });
-        steps.push(json!({"vote": epoch, "current": current, "next": next,
-            "direct": direct, "lastSlot": last, "gap": gap}));
+        let mut trace = json!({"vote": epoch, "current": current, "next": next,
+            "direct": direct, "lastSlot": last, "gap": gap});
+        if explicit {
+            trace["pending"] = json!(collector.in_flight_len());
+            trace["unknownPeers"] = json!(unknown_peers);
+        }
+        steps.push(trace);
     }
     json!({"name":case.name, "steps":steps})
 }

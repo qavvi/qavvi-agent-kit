@@ -33,6 +33,10 @@ jobs:
             < "$RUNNER_TEMP/input.json" > "$RUNNER_TEMP/rust.json"
           node "$vectors/compare.mjs" --peer check < "$RUNNER_TEMP/js.json"
           node "$vectors/compare.mjs" --peer check < "$RUNNER_TEMP/rust.json"
+          node "$vectors/peer/packet-orders.mjs" input > "$RUNNER_TEMP/orders.json"
+          cargo run --locked --offline --manifest-path rust-verifier/Cargo.toml --example qavvi_peer \
+            < "$RUNNER_TEMP/orders.json" > "$RUNNER_TEMP/observed.json"
+          node "$vectors/peer/packet-orders.mjs" check < "$RUNNER_TEMP/observed.json"
   test:
     strategy:
       matrix:
