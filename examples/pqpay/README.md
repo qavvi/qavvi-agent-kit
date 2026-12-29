@@ -39,6 +39,18 @@ npm run quote
 * **Edgenet payment.** The first command verifies the public archive, then compares its entire transaction result with a fresh, finalized read at the fixed Edgenet RPC. It checks the expected genesis before and after the read. A cluster reset, changed record or pruned history fails the comparison. The offline command still works. An RPC match is one provider's observation.
 * **Mainnet price.** The second command makes one unpaid GET to [PQ402's Solana snapshot endpoint](https://pq402.com/api/v1/paid/mainnet/solana-snapshot). It checks the HTTP 402 header against the body, verifies the order digest and matches the recipient, 0.0001 SOL price, receipt key and signing requirements against [local policy](quote.mjs). Mainnet Bridge uses Ed25519 for the transfer and ML-DSA-65 for authorization and the receipt. The quote is unsigned. No payment is attempted, and the client never retries a paid request.
 
+## Recover a lost receipt
+
+This command spends test SOL on Edgenet. It has no mainnet option.
+
+```sh
+npm run recover
+```
+
+PQ402's faucet funds a temporary wallet. The command signs one payment for the [Edgenet snapshot](https://pq402.com/api/v1/paid/solana-snapshot), sends it once and discards the answer. [`recoverReceipt`](https://github.com/pq402/pq402/blob/27191e00e16baeab27720f4330239d9fdf06f5eb/docs/PROTOCOL.md#when-a-receipt-is-lost) then sends the same signed payment to PQ402's recovery endpoint, which settles nothing. The recovered receipt must verify under the trusted hosted key and name this transaction, buyer, recipient, amount and resource. Qavvi replays the balance changes from a finalized Edgenet read.
+
+If any check fails, the command stops without sending another payment. The wallet and signed payment exist only in memory, so a stopped run cannot be resumed. An application should save the prepared payment before sending it. A recovered receipt does not authorize a second delivery.
+
 ## Reuse the offline check
 
 ```js

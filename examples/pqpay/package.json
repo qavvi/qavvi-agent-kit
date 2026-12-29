@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test *.test.mjs",
     "proof": "node replay.mjs",
-    "quote": "node quote.mjs --live"
+    "quote": "node quote.mjs --live",
+    "recover": "node recover.mjs --live"
   },
   "dependencies": {
     "@pq402xyz/sdk": "0.10.0"
