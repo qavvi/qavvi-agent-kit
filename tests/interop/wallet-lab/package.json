@@ -1,0 +1,19 @@
+{
+  "name": "qavvi-wallet-compatibility-lab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@qavvi/capsules": "0.37.0",
+    "@solana/kit": "8.7.0-experimental-20261222145545",
+    "@solana/web3.js": "4.0.0-experimental-20261223183733"
+  },
+  "scripts": {
+    "test": "node --test *.test.mjs && node sponsors.mjs",
+    "check": "node check.mjs",
+    "matrix": "node matrix.mjs"
+  },
+  "engines": {
+    "node": ">=24.22.1"
+  }
+}

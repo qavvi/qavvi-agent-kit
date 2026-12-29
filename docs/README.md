@@ -22,7 +22,7 @@ Use the [compute toolkit](quantum.md) to compare program CU, enforce budget limi
 <a id="build-the-031-sdk"></a>
 ## Build the SDK from source
 
-To build the npm version locally, run these commands from a trusted Agent Kit checkout at tag `v0.37.0` on macOS or Linux.
+Use a trusted Agent Kit checkout on macOS or Linux. Tag `v0.37.0` reproduces the previous published SDK. The 0.38.0 checkout includes the [Wallet Compatibility Lab](../tests/interop/wallet-lab/README.md).
 
 ```sh
 npm ci --ignore-scripts &&

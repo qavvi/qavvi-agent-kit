@@ -16,7 +16,7 @@ import { fields } from "../../src/capsules/wire.js";
 import { parseProjectJson } from "../../src/project-json.mjs";
 
 // Pin this particular Edgenet generation without changing the SDK's other readers.
-const genesis = "AE5oKD8UMTERYvmqBFaUepp6YFXUHzaeZfsxm4swKqFC";
+export const genesis = "AE5oKD8UMTERYvmqBFaUepp6YFXUHzaeZfsxm4swKqFC";
 const maxBytes = 131072;
 export const publicPayment = Object.freeze({
   sha256: "9d1a1a7be05494ed49960c16795de7225ed9f77920c9cb7c29af109b0c428b8e",
@@ -26,7 +26,7 @@ export const publicPayment = Object.freeze({
   amountLamports: "1000000",
   resource: "https://pq402.com/api/v1/paid/solana-snapshot",
 });
-const txOptions = Object.freeze({
+export const txOptions = Object.freeze({
   encoding: "base64", commitment: "finalized", maxSupportedTransactionVersion: 2,
 });
 function check(ok) {
@@ -169,7 +169,7 @@ function verify(input, pins) {
       receiptVerified: true, balanceReplayVerified: true, archiveReportsFinalized: true,
       finalityVerified: false, authorizesCredit: false,
     });
-    return { summary, tx };
+    return { summary, tx, proof };
   } catch {
     throw Error("PQPay proof did not match the expected payment.");
   }
@@ -179,13 +179,17 @@ export function verifyPQPayProof(input, pins) {
   return verify(input, pins).summary;
 }
 
+export function publicRecording() {
+  const file = fileURLToPath(new URL("./fixtures/payment.json", import.meta.url));
+  return verify(readPacket(file, maxBytes), publicPayment);
+}
+
 // Only this public example can query the network. A private proof and its
 // transaction ID must never be sent to a provider by the offline verifier.
 export async function replayPublicPayment(args) {
   const live = isDeepStrictEqual(args, ["--live"]);
   if (!live && !isDeepStrictEqual(args, [])) throw Error("Usage: node replay.mjs [--live]");
-  const file = fileURLToPath(new URL("./fixtures/payment.json", import.meta.url));
-  const { summary, tx } = verify(readPacket(file, maxBytes), publicPayment);
+  const { summary, tx } = publicRecording();
   if (live) {
     const read = (method, params = []) => edgenetReadRpc(globalThis.fetch, method, params);
     check(await read("getGenesisHash") === genesis);

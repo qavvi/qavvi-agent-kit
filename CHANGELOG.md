@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.38.0
 
+- Test signed Solana v2 transactions across Capsules, Solana Kit and web3.js with [Wallet Compatibility Lab](tests/interop/wallet-lab/README.md) and the new `@qavvi/capsules/wallet-lab` entry point. The app supplies the preview libraries.
+- Match the sender, fee payer, recipient and lamports independently in signed SOL transfers. Check fee ceilings during balance replay.
+- Reproduce the [published reader checks](tests/interop/wallet-lab/solpq-result.json) on SolPQ data. The separate [Go replay](tests/interop/solana-go/README.md) covers the same 38 files as the JavaScript matrix.
+- Measure [14 metered channel layouts](tests/interop/payment-channels/README.md) and [replay a late vote across three verifiers](tests/interop/simd0772/README.md). The synthetic key rotation case produces different stake totals. These checkout tests do not establish execution or consensus.
+- [Recover a dropped receipt](examples/pqpay/README.md#recover-a-dropped-receipt-offline) in a fresh process using an archived transaction, PQ402 SDK 0.11.0 and mock transport. Adapted from [PQ402 Core's proposal](https://github.com/qavvi/qavvi-agent-kit/pull/6).
 - [Verify a simulation file offline in JavaScript](docs/quantum.md#verify-the-original-file-offline-in-javascript) with `verifyQuantumSimulationInput`. Check the original binary or JSON digest and the signed message ID before deciding whether to simulate.
 - [Check a signed Edgenet transaction before simulation](docs/quantum.md) with `--expect-id`, `--transaction-sha256` and `--require-evidence-pins`. A mismatch stops the CLI before it contacts an RPC. SDK callers can supply `expectedTransactionId`.
 - [Check readiness budgets before sending data to the network](docs/readiness.md) and run the [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/tree/6df0eb8017ae2663b79bb60874e9011e74b9acde) in CI.

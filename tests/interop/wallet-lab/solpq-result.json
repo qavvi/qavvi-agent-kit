@@ -1,0 +1,79 @@
+{
+  "revision": "ec23a4369bff09bde0d5c08e694eb86d8dc1ef7f",
+  "packageVersion": "0.37.0",
+  "wires": [
+    {
+      "format": "legacy",
+      "bytes": 215,
+      "idMatched": true,
+      "signaturesVerified": true
+    },
+    {
+      "format": "v0",
+      "bytes": 599,
+      "idMatched": true,
+      "signaturesVerified": true
+    },
+    {
+      "format": "v1",
+      "bytes": 1019,
+      "idMatched": true,
+      "signaturesVerified": true
+    },
+    {
+      "format": "v2",
+      "bytes": 3898,
+      "idMatched": true,
+      "signaturesVerified": true
+    },
+    {
+      "format": "v2",
+      "bytes": 3906,
+      "idMatched": true,
+      "signaturesVerified": true
+    },
+    {
+      "format": "v2",
+      "bytes": 4013,
+      "idMatched": true,
+      "signaturesVerified": true
+    },
+    {
+      "format": "v2",
+      "bytes": 8192,
+      "idMatched": true,
+      "signaturesVerified": true
+    }
+  ],
+  "sizes": [
+    {
+      "bytes": 8192,
+      "signers": 1,
+      "result": "verified"
+    },
+    {
+      "bytes": 8192,
+      "signers": 2,
+      "result": "verified"
+    },
+    {
+      "bytes": 12288,
+      "signers": 1,
+      "result": "outside-reader-limit"
+    },
+    {
+      "bytes": 12288,
+      "signers": 2,
+      "result": "outside-reader-limit"
+    },
+    {
+      "bytes": 12288,
+      "signers": 3,
+      "result": "outside-reader-limit"
+    }
+  ],
+  "v2Controls": {
+    "verified": 6,
+    "rejected": 18
+  }
+}

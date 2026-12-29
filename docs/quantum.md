@@ -2,6 +2,8 @@
 
 Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify signed transactions, measure program compute units (CU) and choose a limit before release. Capsules 0.37.0 supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
 
+The npm examples use Capsules 0.37.0. The **0.38.0 source candidate** adds [checks before simulation](#check-a-file-before-sharing-it-with-edgenet) and [offline file verification](#verify-the-original-file-offline-in-javascript). To compare a signed v2 transaction across Capsules, Solana Kit and web3.js, see the [Wallet Compatibility Lab](../tests/interop/wallet-lab/README.md).
+
 ## Run the included records
 
 Install [Capsules from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project with Node.js 24. The package includes the public transaction records used below. These checks run without a wallet, credentials or network access after installation.
@@ -69,7 +71,7 @@ This command accepts a signed v2 binary or a base64 RPC record with a `.json` ex
 
 ### Check a file before sharing it with Edgenet
 
-Use this checkout or a package built from it. Capsules 0.37.0 predates these options. The following command contacts Edgenet with a public example after both checks pass.
+These options require the 0.38.0 candidate. Run the command from the Agent Kit root after `npm ci`. It contacts Edgenet with a public example after the transaction ID and file digest match.
 
 ```sh
 node cli/quantum.mjs simulate --edgenet benchmarks/readiness-transfer.json \
@@ -86,7 +88,17 @@ For your own file, obtain the expected values independently from your review rec
 
 ### Verify the original file offline in JavaScript
 
-Use a Capsules package built from this checkout. The published 0.37.0 package does not include `verifyQuantumSimulationInput`. This example reads the packaged Edgenet record from an installed local build and makes no network requests.
+The 0.38.0 candidate includes `verifyQuantumSimulationInput`. To try it, build the package from the Agent Kit root and install the tarball in a temporary project.
+
+```sh
+project=$(mktemp -d)
+npm run capsules:pack -- "$project"
+cd "$project"
+npm init -y
+npm install ./qavvi-capsules-0.38.0.tgz
+```
+
+Save this example as `verify.mjs` in the temporary project and run `node verify.mjs`. It reads the packaged Edgenet record without contacting the network.
 
 ```js
 import { readFileSync } from "node:fs";

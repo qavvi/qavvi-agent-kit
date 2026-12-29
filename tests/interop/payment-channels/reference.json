@@ -1,0 +1,35 @@
+{
+  "repository": "solana-foundation/payment-channels",
+  "commit": "0187525e64ff30799a41cf7e65e5498c33711ab8",
+  "scriptSha256": "fd8f62d0b3539d2b93ea403ff018ceb9e4edf47240da0a7decfafbd1d13efed9",
+  "upstreamBytes": {
+    "inline": 8927,
+    "store": 6489,
+    "cached": 6424,
+    "close": 3920,
+    "cached_close": 6432,
+    "store_cached": 9001,
+    "store_cached_close": 9009,
+    "seal_inline": 8928,
+    "seal_cached": 6425,
+    "store_distinct_rent_payer": 10255,
+    "seal_cached_distinct_payee": 10191,
+    "seal_inline_distinct_payee": 12694
+  },
+  "fixtureSha256": {
+    "inline": "0143a97bc0b4f917a6ee4b1b39307fca21f87b86ad9c023a7dccc6d8d934461e",
+    "store": "ab8bff3800310a8e7bee5f697e99c5341e73f9ee9fa86c648b701ce1745dc16b",
+    "cached": "5237b4ac0b461f9da04763e6d924e235de430ef1eb57a043c925e04ab41b579d",
+    "close": "a14bbdbc387863cf7611a212858f9e749f7ee6bda08327967957069ff6fe6c12",
+    "cached_close": "24bd9b522a816645538ce3f6cf3d55dc1379e3821d182650620f50efc606058c",
+    "store_cached": "5a61f3e0d27c756649862be0259240cb822a71cab1a059c7f3c2e47cdb6b474c",
+    "store_cached_close": "5fb3ea8bede16777f1fa51e65712eaef4af35711e0bb7a9bfccc83096e49facf",
+    "seal_inline": "8bc281406424ed17bcb092306ae78128e1af82923a623c639266af3483edfede",
+    "seal_cached": "1105f63bf18fa5378783b0e729c2c0847379ab8ca446ce91fc7e911a693d858a",
+    "store_distinct_rent_payer": "f35b909c66b061905d16b8ddab542045b78427d5aef5e7ef27f6089d2880eb4d",
+    "seal_cached_distinct_payee": "740b749431fc62c1e874e49cfa8c9ac568a3d6f866cb0da0c77e65176c330d92",
+    "seal_inline_distinct_payee": "1683d3e145352436d340ea9f5c9ac45b7dcd4a0677285a2c60791fa3399b61e0",
+    "seal_cached_close": "29f776e050c25c2eae568e0aca4ce91fba3eeb4a4e169d8bdf3b5ca65a68438f",
+    "seal_cached_close_distinct_payee": "2093659df845bec8990b17f5146375d41a48c91642f4d214d7bd0c77481f0099"
+  }
+}

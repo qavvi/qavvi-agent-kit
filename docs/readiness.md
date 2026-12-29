@@ -6,6 +6,10 @@ Use a serialized **signed** Solana transaction or a base64 `getTransaction` resu
 
 [Verify consensus separately](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/consensus.md) if you have authenticated stake, validator votes and a block inclusion proof. The Edgenet RPC example below has no such evidence.
 
+The npm examples use Capsules 0.37.0. The **0.38.0 source candidate** adds checks for transaction IDs, fee payers, SOL orders, sender signatures, fee ceilings and file digests. It also adds `--gate-network`. Run the `node cli/readiness.mjs` examples from the Agent Kit root after `npm ci`. The same options are available in the CLI built with `npm run capsules:pack`.
+
+For a signed v2 transaction, use the [Wallet Compatibility Lab](../tests/interop/wallet-lab/README.md) to compare Capsules, Solana Kit and web3.js offline. The candidate exposes this check through `@qavvi/capsules/wallet-lab`.
+
 ## Verify a v1 transaction
 
 Capsules 0.37.0 supports [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) envelopes up to 4,096 bytes. To inspect the envelope in a base64 JSON record without checking execution, install `@qavvi/capsules@0.37.0` and run `npx --no-install qavvi-readiness node_modules/@qavvi/capsules/examples/quantum-readiness/evidence/rpc/06-swap.json --wire-only`. The fee payer is Ed25519. Use [the Vector verifier](vector.md) for the separate authorization inside the transaction. Use the [compute toolkit](quantum.md) to measure CU and compare builds offline.
@@ -75,7 +79,7 @@ npx --no-install qavvi-readiness signed.bin --require-ml-payer --signer-plan ML-
 ```
 
 * `--require-ml-payer` checks the actual fee payer. An Ed25519 payer fails with `payer-not-ml`, even if the plan upgrades it. The stricter `--require-ml` checks all current signatures and reports `ed25519-present` for any Ed25519 signer.
-* In this checkout, [check the SOL sender separately](#check-the-sol-sender-separately) when the service pays the fee for a customer's transfer.
+* With the 0.38.0 candidate, [check the SOL sender separately](#check-the-sol-sender-separately) when the service pays the fee for a customer's transfer.
 * `--signer-plan` takes one scheme per signer in signed order, payer first. Separate `Ed25519` and `ML-DSA-44` entries with commas and no spaces. Existing ML-DSA-44 signers must stay ML-DSA-44. Invalid plans exit 2.
 * `--min-free` always applies to the full migration. An unresolved lookup table leaves both projections unavailable and fails the size check.
 
@@ -105,7 +109,7 @@ The synthetic transaction uses 3,995 bytes. Migrating the sender increases the e
 Use Node 22.13 or later in a clean project. The archive is a raw [RPC transaction result](https://solana.com/docs/rpc/http/gettransaction). The public example used disposable addresses. The ML-DSA-44 signer paid 5,000 test lamports and transferred 1,000,000 test lamports in slot 851974.
 
 ```sh
-npm install @qavvi/capsules
+npm install @qavvi/capsules@0.37.0
 curl -fsSL https://qavvi.xyz/benchmarks/readiness-transfer.json -o transfer.json
 shasum -a 256 transfer.json
 npx --no-install qavvi-readiness transfer.json --require-ml --require-replay
@@ -119,9 +123,9 @@ npx --no-install qavvi-readiness --id 156bbff38a6f13cb9ca1de20ba3fafb71f2180836c
 
 ## Match a file to a known transaction ID
 
-In this checkout, `--expect-id` checks a transaction ID you saved independently, for example in a payment log. Two genuine transfers can both pass a balance check. Pinning the ID lets you reject the wrong transfer even if the entire file was replaced. Keep the expected ID outside the submitted file and outside an untrusted pull request.
+The 0.38.0 candidate’s `--expect-id` checks a transaction ID you saved independently, for example in a payment log. Two genuine transfers can both pass a balance check. Pinning the ID lets you reject the wrong transfer even if the entire file was replaced. Keep the expected ID outside the submitted file and outside an untrusted pull request.
 
-Run this offline from the repository root. The flag is newer than the published 0.37.0 CLI.
+Run this offline from the repository root.
 
 ```sh
 node cli/readiness.mjs examples/solana/public-payment/transaction.json \
@@ -139,9 +143,10 @@ The CLI checks the ID even with `--wire-only`, which ignores record labels and e
 
 For an app that sponsors fees, each request has its own transaction ID. Two transfers can have valid ML-DSA-44 signatures and the same size while using different sponsors. Use `--expect-fee-payer` to require a particular account in the first signed position. A second signer, an unsigned label or a planned signer cannot satisfy this check.
 
-Run from this checkout with `REVIEWED_SPONSOR` set to the public base58 address from your own configuration. Keep that configuration independent of the submitted file. The flag is newer than Capsules 0.37.0.
+Use the 0.38.0 candidate. The example uses the archived Edgenet payer. In your application, set `REVIEWED_SPONSOR` from your own configuration, independently of the submitted file.
 
 ```sh
+REVIEWED_SPONSOR=DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL
 node cli/readiness.mjs benchmarks/readiness-transfer.json \
   --expect-fee-payer "$REVIEWED_SPONSOR" --require-ml-payer --require-replay
 ```
@@ -154,7 +159,7 @@ In the SDK, `assessReadiness(wire, { expectedFeePayer })` throws on a mismatch o
 
 ## Match a single SOL transfer to an order
 
-A sponsor can pay fees for many unrelated orders. Check who signed as the sender, who receives the SOL and the exact number of lamports. Take those values from the approved order, independently of the submitted transaction. These flags and the SDK option are available in this checkout and are newer than the published 0.37.0 release.
+A sponsor can pay fees for many unrelated orders. Check who signed as the sender, who receives the SOL and the exact number of lamports. Take those values from the approved order, independently of the submitted transaction. These flags and the SDK option require the 0.38.0 candidate.
 
 Run the archived Edgenet example offline from the repository root.
 
@@ -175,7 +180,7 @@ Matching the signed instruction leaves fees, total debit, execution and settleme
 
 ## Check the SOL sender separately
 
-A sponsor can pay the fee with an ML-DSA-44 signature while the wallet sending SOL still signs with Ed25519. To require the wallet to migrate, add `--require-ml-sender` to the [direct transfer check](#match-a-single-sol-transfer-to-an-order). Use this source revision or a package built from it. The published 0.37.0 package predates this option.
+A sponsor can pay the fee with an ML-DSA-44 signature while the wallet sending SOL still signs with Ed25519. To require the wallet to migrate, add `--require-ml-sender` to the [direct transfer check](#match-a-single-sol-transfer-to-an-order). This option requires the 0.38.0 candidate.
 
 Try the archived Edgenet transfer from the repository root. The sender pays its own fee. The result includes `solSenderScheme: "ML-DSA-44"` and `ok: true`.
 
@@ -214,7 +219,7 @@ With `--require-ml-sender`, a local signature policy or size failure exits 1 and
 
 ## Check a SOL transfer against a fee ceiling
 
-Provide the approved fee payer, sender, recipient and amount independently of the transaction. Add an inclusive fee ceiling in lamports. The check requires a successful direct SOL transfer in the supplied record and replays all account balances, including the fee. This feature is in this source revision.
+Provide the approved fee payer, sender, recipient and amount independently of the transaction. Add an inclusive fee ceiling in lamports. The check requires a successful direct SOL transfer in the supplied record and replays all account balances, including the fee. This check requires the 0.38.0 candidate.
 
 Run this archived Edgenet example offline from the repository root.
 
@@ -242,13 +247,13 @@ const report = verifyReadinessTransferBudget(wire, record, transferBudget);
 console.log(report.transferBudget.feePayerDebitLamports);
 ```
 
-Import the verifier from `@qavvi/capsules/readiness` in a build containing this change. For an explicit Edgenet read, `fetchReadinessExecution(wire, { transferBudget })` checks the signed order before disclosing the transaction ID. Both functions throw on mismatched terms, failed replay or excess fees.
+Import the verifier from `@qavvi/capsules/readiness` in the 0.38.0 build. For an explicit Edgenet read, `fetchReadinessExecution(wire, { transferBudget })` checks the signed order before disclosing the transaction ID. Both functions throw on mismatched terms, failed replay or excess fees.
 
 The existing replay rules require 5,000 lamports per signature plus any supported signed priority fee. The ceiling can only narrow that check. A saved record cannot prove execution, finality or settlement. The Edgenet read relies on its RPC provider.
 
 ## Pin the exact transaction and record files
 
-Editing the recorded slot or balances leaves the transaction ID and fee payer unchanged. To catch those edits, keep SHA-256 digests from independently reviewed files outside the submitted change. Run this archived Edgenet example offline from the root of this checkout.
+Editing the recorded slot or balances leaves the transaction ID and fee payer unchanged. To catch those edits, keep SHA-256 digests from independently reviewed files outside the submitted change. Run this example offline from the 0.38.0 source root.
 
 ```sh
 node cli/readiness.mjs benchmarks/readiness-transfer.json \
@@ -289,7 +294,7 @@ Exit 0 passes the selected policy. Exit 1 means execution or simulation failed, 
 
 ## Check local policy before sharing a transaction
 
-Use `--gate-network` with a local file to decide whether the CLI may contact Edgenet. The flag itself makes no requests. Use this checkout or a package built from it. The published 0.37.0 package predates this flag.
+Use `--gate-network` with a local file to decide whether the CLI may contact Edgenet. The flag itself makes no requests. This flag requires the 0.38.0 candidate.
 
 Try this from the Agent Kit checkout. The archived transfer cannot leave the entire 8,192 byte budget free, so the command exits 1 with `insufficient-room`. It checks the saved balances and skips simulation.
 

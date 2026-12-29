@@ -25,6 +25,15 @@ This runs a live encrypted review with example accounts and a fresh mainnet bloc
 
 Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without moving funds. For the MCP bridge, confidential AI tools and repository examples, [install the full Agent Kit from GitHub](docs/README.md#install-the-agent-kit).
 
+## Test a wallet against Solana v2
+
+The [Wallet Compatibility Lab](tests/interop/wallet-lab/README.md) checks your signed transaction locally with Capsules, Kit and web3.js. Compare 38 signed files against [Solana Go's draft v2 reader](tests/interop/solana-go/README.md) or run eight new sponsored transfers offline. The lab checks the sender and fee payer independently, including when only one uses ML-DSA-44.
+
+- [Reproduce the stable reader results](tests/interop/wallet-lab/README.md#test-the-stable-reader-against-solpq) on SolPQ's public transactions. All seven IDs match. The reader accepts v2 files up to 8 KiB.
+- [Measure signed metered payment channels](tests/interop/payment-channels/README.md). Adding a sponsor to a seal with cleanup took the test transaction from 6,433 to 10,199 bytes.
+- [Compare three SIMD-0772 verifiers](tests/interop/simd0772/README.md). Replay a vote that arrives after a key rotation and see where the stake totals diverge.
+- [Recover a dropped PQPay receipt after restarting](examples/pqpay/README.md#recover-a-dropped-receipt-offline) with an archived payment and a mock merchant.
+
 ## Protocol research in this repository
 
 From this checkout, [check a transaction’s ID and file hash](docs/quantum.md) before Edgenet simulation or [gate network access on a local budget check](docs/readiness.md). These changes are pending the next npm release.
@@ -35,7 +44,7 @@ From this checkout, [check a transaction’s ID and file hash](docs/quantum.md) 
 - [SIMD-0772](docs/simd-0772.md) reproduces all six voting key registration sizes and checks both stake thresholds. [Replay peer votes across epochs](docs/simd-0772.md#replay-peer-votes-across-epochs) to see why a later block has to wait for a missing proof, even after a key rotation.
 - [Compare how JavaScript and Rust handle split votes and retries](tests/fixtures/simd0772/peer/README.md), [verify a signed key removal request](docs/vote-registration.md) or [plan a staged signer migration](docs/readiness.md#plan-a-signer-migration-in-stages). These checks run offline from this checkout.
 
-**New in 0.37.0.** [Verify a completed mainnet payment and its hardware audit offline](examples/solana/public-payment/README.md#verify-the-hardware-audit-offline). One file carries the public transfer record, Qavvi’s ML-DSA-65 audit and time-limited Intel verification data. Check it against a trusted transaction signature and file digest, then compare another RPC record if you have one. The audit happened after settlement. Finality still relies on RPC.
+**Available in 0.37.0.** [Verify a completed mainnet payment and its hardware audit offline](examples/solana/public-payment/README.md#verify-the-hardware-audit-offline). One file carries the public transfer record, Qavvi’s ML-DSA-65 audit and time-limited Intel verification data. Check it against a trusted transaction signature and file digest, then compare another RPC record if you have one. The audit happened after settlement. Finality still relies on RPC.
 
 You can also [check archived creator and fee accounts](docs/project-history.md#replay-an-archived-account-file-in-the-cli) and see whether [Launch Guard’s reported block time](docs/launch-guard.md#check-the-lock-at-the-sale-slot) matches the pinned VM snapshot.
 

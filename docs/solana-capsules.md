@@ -9,7 +9,7 @@ Check a Solana payment before your app asks a wallet to sign. The SDK encrypts t
 Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules@0.37.0
+npm install @qavvi/capsules
 ```
 
 Check your installed version and run a live SOL review.
@@ -35,7 +35,13 @@ npx --no-install qavvi-public-payment replay "$sig" "$dir/record.json" --sha256 
 
 The file reports slot 485853042 and index 7. The payer’s Ed25519 signature covers the transfer instructions. The block position, balance changes and finality are RPC observations. To check a separate hardware audit made after settlement against fresh mainnet data, run `npx --no-install qavvi-public-payment verify "$sig" "$dir/audit.json"`.
 
-## New in 0.37.0
+## Wallet compatibility in 0.38.0
+
+[Run the Wallet Compatibility Lab](https://github.com/qavvi/qavvi-agent-kit/tree/main/tests/interop/wallet-lab) or import `verifyWalletCompatibility` from `@qavvi/capsules/wallet-lab`. Supply the Solana Kit and web3.js previews separately. The SDK checks the signed v2 bytes, ordered signers, signatures and transaction ID offline. It leaves the transaction and addresses out of the returned report.
+
+You can also [check a saved simulation input](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/quantum.md) against both the expected file hash and the message ID. [Check sponsored SOL transfers](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/readiness.md) against the approved sender, recipient, amount and fee payer before contacting an RPC. These local checks cannot establish settlement.
+
+## Available since 0.37.0
 
 [Verify a mainnet transfer and its signed hardware audit offline](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md#verify-the-hardware-audit-offline). Use `qavvi-public-payment bundle` online to package the original public record and audit with current Intel verification data. Run `verify-bundle` offline with a separately trusted transaction signature and SHA-256. Add `--reference` to require agreement with a second record.
 

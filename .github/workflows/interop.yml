@@ -1,0 +1,77 @@
+name: Solana SDK compatibility
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  wallet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Install locked preview SDKs separately from production dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix tests/interop/wallet-lab --ignore-scripts --no-audit --no-fund
+      - name: Check signed files and both signing orders
+        working-directory: tests/interop/wallet-lab
+        run: |
+          npm test
+          node matrix.mjs > "$RUNNER_TEMP/matrix.json"
+          cmp matrix-result.json "$RUNNER_TEMP/matrix.json"
+      - name: Replay signed payment channel sizes
+        run: node --test tests/interop/payment-channels/*.test.mjs
+      - name: Check the released reader against pinned public SolPQ data
+        working-directory: tests/interop/wallet-lab
+        run: |
+          rev=ec23a4369bff09bde0d5c08e694eb86d8dc1ef7f
+          for name in wires sizes invalid; do
+            curl --fail --silent --show-error --retry 3 --max-time 30 \
+              "https://raw.githubusercontent.com/0xNyk/solana-pq-readiness/$rev/compat/$name.json" \
+              -o "$RUNNER_TEMP/$name.json"
+          done
+          node solpq.mjs "$RUNNER_TEMP" > "$RUNNER_TEMP/observed.json"
+          diff -u solpq-result.json "$RUNNER_TEMP/observed.json"
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Check IDs, signatures and exact encodings using the Go preview
+        working-directory: tests/interop/solana-go
+        run: |
+          go mod download
+          go mod verify
+          GOPROXY=off go test -mod=readonly -count=1 -v ./...
+  vote-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Reproduce the recorded divergence across three verifiers
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test tests/interop/simd0772/replay.test.mjs
+          runner=tests/interop/simd0772/replay.mjs
+          work=$(mktemp -d)
+          node "$runner" prepare "$work"
+          node "$runner" check-recording "$work" > "$work/result.json"
+          node -e 'const d=require(process.argv[1]).differences; console.log(d);require("node:assert/strict").equal(d.length,9)' "$work/result.json"
+          echo 'The registry SDK differs from the Qavvi and 0xNyk fixtures in nine fields. This job checks reproducibility, not agreement.' >> "$GITHUB_STEP_SUMMARY"

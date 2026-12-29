@@ -1,0 +1,31 @@
+{
+  "revision": "22a89cbdb526db9f08ec05e5cc3f813ade5e5568",
+  "cases": [
+    {
+      "name": "late-proof-across-rotation",
+      "steps": [
+        {"vote":10,"current":[60,100],"next":[65,100],"direct":true,"lastSlot":"1050","gap":null,"signatureValid":[true,true]},
+        {"vote":12,"current":[63,100],"next":[62,100],"direct":true,"lastSlot":"1050","gap":"11","signatureValid":[true,true]},
+        {"vote":11,"current":[0,100],"next":[0,100],"direct":false,"lastSlot":"1050","gap":"11","signatureValid":[true,false]}
+      ]
+    },
+    {
+      "name": "historical-key-only",
+      "steps": [
+        {"vote":11,"current":[0,100],"next":[0,100],"direct":false,"lastSlot":null,"gap":null,"signatureValid":[true,false]}
+      ]
+    },
+    {
+      "name": "no-rotation",
+      "steps": [
+        {"vote":11,"current":[65,100],"next":[63,100],"direct":true,"lastSlot":"1199","gap":null,"signatureValid":[true,true]}
+      ]
+    },
+    {
+      "name": "signature-only-valid-with-next-key",
+      "steps": [
+        {"vote":11,"current":[0,100],"next":[0,100],"direct":false,"lastSlot":null,"gap":null,"signatureValid":[false,true]}
+      ]
+    }
+  ]
+}
