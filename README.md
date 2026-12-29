@@ -27,6 +27,8 @@ Run `npx --no-install qavvi-check-usdc` to review a native USDC payment without 
 
 ## Protocol research in this repository
 
+From this checkout, [check a transaction’s ID and file hash](docs/quantum.md) before Edgenet simulation or [gate network access on a local budget check](docs/readiness.md). These changes are pending the next npm release.
+
 - [Bind the wallet signature to a signed receipt](examples/solana/payment-anchor/README.md). In LiteSVM, a re-signed memo edit passes simulation but fails Qavvi’s receipt check. This local experiment uses live Intel TDX hardware.
 - [Project history](docs/project-history.md) lets you save a token's signed record and see what changed. [Compare two exports](docs/project-history.md#compare-two-signed-exports) to locate the first conflicting record, or [require review in CI](docs/project-history.md#require-review-in-ci) when a project changes its links, rotates a key or signs a treasury approval. Replay [Qavvi’s registration](tests/fixtures/project-qavvi.json), [check a launch transaction](docs/project-history.md#reproduce-a-mainnet-comparison) and [compare the creator and fee split](docs/project-history.md#compare-the-creator-and-fee-split) with mainnet observations.
 - [Launch Guard](docs/launch-guard.md) checks a creator’s token lock inside a purchase in a local Solana VM. [Replay the signed order](docs/launch-guard.md#replay-a-guarded-purchase) and [check the lock at the sale slot](docs/launch-guard.md#check-the-lock-at-the-sale-slot) against a separately pinned snapshot of the guard, mint and vault.

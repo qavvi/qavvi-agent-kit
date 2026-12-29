@@ -143,7 +143,7 @@ test("reject repeated IDs, mismatched workloads, sparse arrays and ambiguous pol
     assert.throws(() => measure(input));
 });
 
-function mockEdgenet(values, genesis = edgenetGenesis) {
+function mockEdgenet(values, genesis = edgenetGenesis, redactedTail = 2420) {
   const calls = [];
   globalThis.fetch.mock.mockImplementation(async (url, init) => {
     assert.equal(url, "https://edgenet.solana.com");
@@ -153,7 +153,10 @@ function mockEdgenet(values, genesis = edgenetGenesis) {
     if (method !== "getGenesisHash") {
       assert.equal(method, "simulateTransaction");
       const copy = Buffer.from(params[0], "base64");
-      assert.deepEqual(copy.subarray(-2420), Buffer.alloc(2420));
+      assert.deepEqual(
+        copy.subarray(-redactedTail),
+        Buffer.alloc(redactedTail),
+      );
       assert.equal(params[1].sigVerify, false);
       const units = values.shift();
       result = {
@@ -185,6 +188,55 @@ test("Edgenet plans are based on all requested attempts with signature redaction
   for (let i = 0; i < 2; i++)
     assert.equal((await simulate(signed, { samples: 1 })).budget, null);
   assert.deepEqual(signed, wire(native));
+});
+
+test("simulation checks the signed v2 message ID before any Edgenet request", async () => {
+  const [original, resigned, refreshed] = json(
+    "./interop/solana-kit/fixtures/mixed.json",
+  ).map(({ wireBase64 }) => Buffer.from(wireBase64, "base64"));
+  const expectedTransactionId =
+    "fcc5f0e28d42ac273daa8d4110fa3226a5a746702313a16b23e843ffbeee9f03";
+  const options = Object.freeze({ samples: 1, expectedTransactionId });
+  const broken = Buffer.from(original);
+  broken[broken.length - 1] ^= 1;
+  await assert.rejects(simulate(broken, options));
+  await assert.rejects(simulate(refreshed, options), /expected transaction ID/);
+  for (const bad of [
+    { expectedTransactionId: undefined },
+    { expectedTransactionId: null },
+    { expectedTransactionId: expectedTransactionId.toUpperCase() },
+    Object.create(options),
+    Object.defineProperty({}, "expectedTransactionId", {
+      value: expectedTransactionId,
+    }),
+    {
+      get expectedTransactionId() {
+        assert.fail("getter");
+      },
+    },
+  ]) {
+    await assert.rejects(
+      simulate(original, bad),
+      (e) => e.code !== "ERR_ASSERTION",
+    );
+  }
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+
+  // ML-DSA-44 signature, Ed25519 type byte (zero) and Ed25519 signature.
+  const calls = mockEdgenet([150, 150, 150], edgenetGenesis, 2420 + 1 + 64);
+  for (const input of [original, resigned]) {
+    const report = await simulate(input, options);
+    assert.equal(report.transactionId, expectedTransactionId);
+    assert.ok(report.passes);
+  }
+  assert.notEqual(
+    (await simulate(refreshed, { samples: 1 })).transactionId,
+    expectedTransactionId,
+  );
+  assert.deepEqual(
+    calls,
+    Array(3).fill(["getGenesisHash", "simulateTransaction"]).flat(),
+  );
 });
 
 test("invalid policy or wire fails before network I/O and wrong genesis stops simulation", async () => {

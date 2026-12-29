@@ -1,6 +1,15 @@
 #!/usr/bin/env node
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+} from "node:fs";
 import { parseArgs } from "node:util";
+import { readPacket } from "./vote-input.mjs";
 import {
   decodeRecordJson,
   decodeVectorInput,
@@ -18,6 +27,7 @@ qavvi-quantum verify FILE [--state STATE.json] [--policy POLICY.json] [--wire si
 qavvi-quantum compare --baseline BEFORE.json AFTER.json [--max-regression-bps N]
 qavvi-quantum budget CU...
 qavvi-quantum simulate --edgenet FILE [--samples N]
+  [--expect-id ID] [--transaction-sha256 HEX] [--require-evidence-pins]
 
 All commands accept --max-cu N, --headroom-bps N and --min-samples N.
 Use raw base64 getTransaction JSON. Repeat --baseline for each earlier record.
@@ -28,6 +38,9 @@ Budget takes successful CU measurements only. It checks no signatures.
 Only simulate uses the network. It accepts signed binary or .json and sends a
 signature-redacted copy to Edgenet. The RPC sees accounts, instructions and
 embedded signatures. Nothing is signed or broadcast. No command proves finality.
+Before any request, --expect-id checks the signed v2 message ID and
+--transaction-sha256 checks the entire file, including JSON whitespace.
+Use 64 lowercase hex digits for each. --require-evidence-pins requires the file digest.
 
 Exit 0 means passed, 1 means a gate or simulation failed and 2 means invalid input.`;
 
@@ -61,6 +74,23 @@ function pin(path) {
   return decodeVectorInput(read(path, 64 * 1024));
 }
 
+function simulationWire(path, digest, required) {
+  const json = /\.json$/i.test(path);
+  const limit = json ? 512 * 1024 : 8192;
+  let bytes;
+  if (required || digest !== undefined) {
+    check(/^[0-9a-f]{64}$/.test(digest ?? ""));
+    const file = lstatSync(path, { bigint: true });
+    check(file.isFile() && file.nlink === 1n);
+    // Check and decode the same bounded read, even if the path is replaced.
+    bytes = readPacket(path, limit, file);
+    check(createHash("sha256").update(bytes).digest("hex") === digest);
+  } else {
+    bytes = read(path, limit);
+  }
+  return json ? signedWireFromJson(bytes) : bytes;
+}
+
 function records(paths) {
   check(paths.length >= 1 && paths.length <= 128);
   return paths.map((path) => decodeRecordJson(read(path, 512 * 1024)));
@@ -81,7 +111,13 @@ async function run(mode, ...args) {
   if (mode === "verify")
     Object.assign(options, { state: string, policy: string, wire: string });
   if (mode === "simulate")
-    Object.assign(options, { edgenet: { type: "boolean" }, samples: string });
+    Object.assign(options, {
+      edgenet: { type: "boolean" },
+      samples: string,
+      "expect-id": string,
+      "transaction-sha256": string,
+      "require-evidence-pins": { type: "boolean" },
+    });
   if (mode === "compare")
     Object.assign(options, {
       baseline: { type: "string", multiple: true },
@@ -143,9 +179,13 @@ async function run(mode, ...args) {
     });
   }
   check(mode === "simulate" && values.edgenet === true);
-  const wire = /\.json$/i.test(path)
-    ? signedWireFromJson(read(path, 512 * 1024))
-    : read(path, 8192);
+  if (seen.has("expect-id"))
+    settings.expectedTransactionId = values["expect-id"];
+  const wire = simulationWire(
+    path,
+    values["transaction-sha256"],
+    values["require-evidence-pins"],
+  );
   return simulateQuantumBudget(wire, settings);
 }
 

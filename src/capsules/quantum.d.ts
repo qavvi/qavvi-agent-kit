@@ -69,7 +69,10 @@ export function compareQuantumTransactions(
 
 export interface QuantumSimulationOptions
   extends QuantumBudgetOptions,
-    EdgenetSimulationOptions {}
+    EdgenetSimulationOptions {
+  /** Check the signed v2 message ID before any request. Re-signing can preserve this ID. */
+  readonly expectedTransactionId?: string;
+}
 export interface QuantumSimulation {
   readonly transactionId: string;
   readonly simulation: EdgenetSimulationReport;

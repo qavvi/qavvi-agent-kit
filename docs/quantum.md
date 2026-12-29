@@ -67,6 +67,25 @@ The planner adds headroom to the **maximum** observed CU, rounding up. Its defau
 
 This command accepts a signed v2 binary or a base64 RPC record with a `.json` extension. The SDK checks signatures locally and removes transaction signatures from an in-memory copy. The public Edgenet RPC still receives account addresses, instruction data and signatures embedded in instructions. Only use public test inputs. Each attempt checks the genesis hash before [simulation](https://solana.com/docs/rpc/http/simulatetransaction), replaces the blockhash and skips RPC signature verification. A failed or unmetered attempt suppresses the recommendation. A simulation uses current network state and may differ from an archived record.
 
+### Check a file before sharing it with Edgenet
+
+Use this checkout or a package built from it. Capsules 0.37.0 predates these options. The following command contacts Edgenet with a public example after both checks pass.
+
+```sh
+node cli/quantum.mjs simulate --edgenet benchmarks/readiness-transfer.json \
+  --expect-id 156bbff38a6f13cb9ca1de20ba3fafb71f2180836cd18a35db67d9a85e0879ea \
+  --transaction-sha256 4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5 \
+  --require-evidence-pins --samples 1
+```
+
+For your own file, obtain the expected values independently from your review records. Each value uses 64 lowercase hexadecimal digits. Missing required values or mismatches exit with code 2 before the first network request.
+
+* `--expect-id` checks the signed v2 message. Refreshing its blockhash changes the ID. Re-signing the same message can preserve it.
+* `--transaction-sha256` checks the exact binary or the entire JSON file, including whitespace. Use a regular file without symbolic or extra hard links. A changed signature or different JSON formatting changes the digest.
+* `--require-evidence-pins` makes the file digest mandatory. Keep it in CI to catch an omitted digest flag. The ID check remains optional.
+
+In the SDK, pass `simulateQuantumBudget(wire, { expectedTransactionId, samples: 1 })` to check the message before the first request. Omit the property to skip the check. An explicit `undefined` is invalid. The SDK accepts signed bytes, so check the original file digest separately before decoding it.
+
 ## Use the SDK
 
 When reading a file with the SDK, pass the original bytes to `parseReadinessRecord` from `@qavvi/capsules/readiness`. Pass the returned `record` to the measurement functions. Supply your own signed bytes as `expectedWire` to check that the record matches the transaction you intended to measure.

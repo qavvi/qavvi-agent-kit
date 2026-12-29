@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- [Check a signed Edgenet transaction before simulation](docs/quantum.md) with `--expect-id`, `--transaction-sha256` and `--require-evidence-pins`. A mismatch stops the CLI before it contacts an RPC. SDK callers can supply `expectedTransactionId`.
+- [Check readiness budgets before sending data to the network](docs/readiness.md) and run the [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/tree/6df0eb8017ae2663b79bb60874e9011e74b9acde) in CI.
+- [Verify public payment evidence](examples/solana/public-payment/README.md) against the expected order. [Launch Guard](docs/launch-guard.md) also supports checking saved review evidence before replay.
+
 ## 0.37.0
 
 - [Verify an archived mainnet SOL transfer and its hardware audit offline](examples/solana/public-payment/README.md#verify-the-hardware-audit-offline) with `qavvi-public-payment bundle` and `verify-bundle`. The SDK exposes the same flow through `createPublicPaymentBundle` and `verifyPublicPaymentBundle`.

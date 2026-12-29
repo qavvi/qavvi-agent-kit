@@ -166,6 +166,7 @@ export async function simulateQuantumBudget(input, options = {}) {
     "samples",
     "signal",
     "onProgress",
+    "expectedTransactionId",
   ]);
   if (
     !(input instanceof Uint8Array) ||
@@ -178,6 +179,14 @@ export async function simulateQuantumBudget(input, options = {}) {
   const tx = inspectReadiness(wire);
   if (tx.version !== 2 || !tx.mlDsa44 || !tx.signaturesVerified)
     throw Error("Expected a signed native ML-DSA-44 transaction.");
+  // This is a local check. Keep the pin out of the benchmark options.
+  if ("expectedTransactionId" in simulationOptions) {
+    if (read(simulationOptions, "expectedTransactionId") !== tx.transactionId)
+      throw Error(
+        "Signed transaction does not match the expected transaction ID.",
+      );
+    delete simulationOptions.expectedTransactionId;
+  }
   const simulation = await benchmarkEdgenet(wire, simulationOptions);
   const units = simulation.attempts.map((a) => a.computeUnitsConsumed);
   // Never give a recommendation based on a biased subset of successful attempts.

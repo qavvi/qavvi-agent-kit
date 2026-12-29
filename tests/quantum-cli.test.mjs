@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -60,7 +68,14 @@ function run(args, status = 0, shim = "globalThis.fetch=()=>process.exit(99)") {
 }
 
 test("CLI documents its modes and labels raw budget input", () => {
-  assert.match(run(["--help"]), /Only simulate uses the network/);
+  const help = run(["--help"]);
+  assert.match(help, /Only simulate uses the network/);
+  for (const flag of [
+    "--expect-id",
+    "--transaction-sha256",
+    "--require-evidence-pins",
+  ])
+    assert.ok(help.includes(flag));
   const budget = run(["budget", "167059"]);
   assert.equal(budget.source, "raw-cu");
   assert.equal(budget.recommendedLimit, 183765);
@@ -144,19 +159,96 @@ test("CLI rejects invalid input without echoing contents or accessing the networ
     run(args, 2);
 });
 
-test("CLI simulation requires explicit Edgenet opt-in and supports JSON or binary", (t) => {
-  const wire = temporary(t)(
-    "signed.bin",
-    Buffer.from(json(native).transaction[0], "base64"),
-  );
-  const mock = (fail) => `globalThis.fetch=async(url,opts)=>{
+const mock = (fail = false) => `globalThis.fetch=async(url,opts)=>{
     const {id,method,params}=JSON.parse(opts.body);
     if(url!=="https://edgenet.solana.com") process.exit(98);
     if(method==="getGenesisHash") return Response.json({id,jsonrpc:"2.0",result:"wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk"});
     if(method!=="simulateTransaction" || params[1].sigVerify!==false || Buffer.from(params[0],"base64").subarray(-2420).some(Boolean)) process.exit(97);
     return Response.json({id,jsonrpc:"2.0",result:{context:{slot:700000},value:{err:${fail ? '"AccountNotFound"' : "null"},unitsConsumed:150,replacementBlockhash:{blockhash:"11111111111111111111111111111111"}}}});
   }`;
+
+test("CLI simulation requires explicit Edgenet opt-in and supports JSON or binary", (t) => {
+  const wire = temporary(t)(
+    "signed.bin",
+    Buffer.from(json(native).transaction[0], "base64"),
+  );
   const args = ["simulate", "--edgenet", "--samples", "1"];
   assert.equal(run([...args, native], 0, mock(false)).budget.max, 150);
   assert.equal(run([...args, wire], 1, mock(true)).budget, null);
+});
+
+test("simulation distinguishes a re-signed transfer from a refreshed message", (t) => {
+  const save = temporary(t);
+  const mixed = json(file("./interop/solana-kit/fixtures/mixed.json"));
+  const id = "fcc5f0e28d42ac273daa8d4110fa3226a5a746702313a16b23e843ffbeee9f03";
+  const args = ["simulate", "--edgenet", "--samples", "1"];
+  const digest = ["--transaction-sha256", mixed[0].wireSha256];
+  for (const { name, wireBase64 } of mixed) {
+    const input = save(name + ".bin", Buffer.from(wireBase64, "base64"));
+    const byId = [...args, input, "--expect-id", id];
+    if (name === "refreshed") run(byId, 2);
+    else assert.equal(run(byId, 0, mock()).transactionId, id);
+    if (name === "original") {
+      const checked = run(
+        [...byId, ...digest, "--require-evidence-pins"],
+        0,
+        mock(),
+      );
+      assert.equal(checked.transactionId, id);
+    } else run([...args, input, ...digest], 2);
+  }
+});
+
+test("simulation pins the entire JSON file and rejects missing or invalid pins before RPC", (t) => {
+  const save = temporary(t);
+  const text = readFileSync(native, "utf8");
+  const input = save("transfer.json", text);
+  const sha = (data) => createHash("sha256").update(data).digest("hex");
+  const id = "156bbff38a6f13cb9ca1de20ba3fafb71f2180836cd18a35db67d9a85e0879ea";
+  const digest = ["--transaction-sha256", sha(text)];
+  const pin = ["--expect-id", id];
+  const args = ["simulate", "--edgenet", "--samples", "1"];
+  const required = "--require-evidence-pins";
+  assert.equal(
+    run([...args, input, required, ...digest], 0, mock()).transactionId,
+    id,
+  );
+  assert.equal(
+    run([...args, input, ...digest, ...pin], 1, mock(true)).budget,
+    null,
+  );
+  for (const flags of [
+    [required],
+    [required, ...pin],
+    [...pin, ...pin],
+    [...digest, ...digest],
+    ["--expect-id", ""],
+    ["--expect-id", id.toUpperCase(), ...digest],
+    ["--transaction-sha256", sha(text).toUpperCase()],
+    [
+      "--transaction-sha256",
+      sha(Buffer.from(json(input).transaction[0], "base64")),
+    ],
+  ])
+    run([...args, input, ...flags], 2);
+  run(["simulate", input, ...digest, ...pin], 2);
+  run(["verify", input, ...digest], 2);
+  run([...args, save("edited.json", text + "\n"), ...pin, ...digest], 2);
+  const mislabeled = JSON.stringify({
+    ...json(input),
+    transactionId: "private",
+  });
+  run(
+    [
+      ...args,
+      save("wrong.json", mislabeled),
+      "--transaction-sha256",
+      sha(mislabeled),
+    ],
+    2,
+  );
+  symlinkSync(input, input + ".link.json");
+  run([...args, input + ".link.json", ...digest], 2);
+  linkSync(input, input + ".hard.json");
+  run([...args, input, ...digest], 2);
 });
