@@ -151,6 +151,25 @@ Use a local file, including with `--wire-only`. A missing, malformed or mismatch
 
 In the SDK, `assessReadiness(wire, { expectedFeePayer })` throws on a mismatch or an explicitly supplied `undefined`. Keep SDK results out of logs because the inspection and returned policy contain addresses. A match identifies the signer of those bytes. Check the payment terms, current authority and settlement separately.
 
+## Pin the exact transaction and record files
+
+Editing the recorded slot or balances leaves the transaction ID and fee payer unchanged. To catch those edits, keep SHA-256 digests from independently reviewed files outside the submitted change. Run this archived Edgenet example offline from the root of this checkout.
+
+```sh
+node cli/readiness.mjs benchmarks/readiness-transfer.json \
+  --transaction-sha256 4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5 \
+  --require-evidence-pins --require-replay
+```
+
+Either digest flag or `--require-evidence-pins` requires a pin for every local input. Keep `--require-evidence-pins` in CI so missing variables cannot disable the check. Use a local transaction file. `--id` is incompatible.
+
+* Supply `--transaction-sha256` for the entire signed binary or JSON file, including whitespace. Even `--wire-only` pins the whole JSON file while ignoring execution.
+* With a binary and `--record result.json`, also supply `--record-sha256` for the separate file. Omit this flag otherwise.
+
+Use regular files with one hard link each. Pinned inputs cannot be symbolic links. Each digest must contain exactly 64 lowercase hexadecimal digits. A missing, malformed or mismatched pin exits 2 before any RPC call, simulation or file write. Pins cover only local inputs, including when using `--rpc` or `--simulate`.
+
+The example exits 0 with `policy.transactionPinned` set to `true`. A matching separate record also sets `policy.recordPinned` to `true`. Matching bytes cannot establish the source of a record, the accuracy of its balances, execution or finality.
+
 ## Check your own application
 
 Export the complete signed transaction bytes from your wallet integration. Pair them with a separate result to check what you actually signed. A self-contained snapshot alone cannot establish this relationship to your application.

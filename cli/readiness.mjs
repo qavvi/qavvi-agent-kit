@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readPacket } from "./vote-input.mjs";
 import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
 import {
   assessReadiness,
@@ -21,6 +23,13 @@ Optional flags
   --expect-fee-payer ADDRESS
                      Require this signer to pay fees in a local transaction.
                      Print account indices in place of addresses in the report.
+  --transaction-sha256 HEX
+                     Pin the entire local binary or JSON file, including with --wire-only
+  --record-sha256 HEX
+                     Also pin a separate --record file
+  --require-evidence-pins
+                     Require pins even if both digest flags are omitted. Any pin requires
+                     all local inputs to be pinned. Use 64 lowercase hex digits per file.
   --wire-only        Inspect only signed bytes in a JSON record, ignoring execution data
   --min-free N       Require N free bytes after migrating all signers (default 0)
   --require-ml       Require all current signatures to be ML-DSA-44
@@ -41,7 +50,17 @@ invalid input or a check that could not complete.`;
 const valid = (ok) => {
   if (!ok) throw Error("Invalid input.");
 };
-function read(name, limit) {
+function read(name, limit, pin, role) {
+  if (pin !== undefined) {
+    phase = "verify the " + role + " file checksum";
+    const file = lstatSync(name, { bigint: true });
+    valid(file.isFile() && file.nlink === 1n);
+    // Hash and parse the same bounded read, even if the path is replaced.
+    const bytes = readPacket(name, limit, file);
+    valid(createHash("sha256").update(bytes).digest("hex") === pin);
+    phase = "read input";
+    return bytes;
+  }
   const stat = statSync(name);
   valid(stat.isFile() && stat.size > 0 && stat.size <= limit);
   const bytes = readFileSync(name);
@@ -66,6 +85,9 @@ async function run() {
     allowPositionals: true,
     tokens: true,
     options: {
+      "transaction-sha256": str,
+      "record-sha256": str,
+      "require-evidence-pins": flag,
       "wire-only": flag,
       "min-free": str,
       "require-ml": flag,
@@ -105,6 +127,19 @@ async function run() {
   valid(
     v["save-record"] === undefined || (!!v["save-record"] && (v.id || v.rpc)),
   );
+  const transactionPin = v["transaction-sha256"];
+  const recordPin = v["record-sha256"];
+  if (
+    v["require-evidence-pins"] ||
+    transactionPin !== undefined ||
+    recordPin !== undefined
+  ) {
+    phase = "validate local evidence pins";
+    const digest = /^[a-f0-9]{64}$/;
+    valid(v.id === undefined && digest.test(transactionPin ?? ""));
+    valid(v.record ? digest.test(recordPin ?? "") : recordPin === undefined);
+    phase = "read input";
+  }
   if (v["wire-only"])
     valid(
       p.length === 1 &&
@@ -123,14 +158,16 @@ async function run() {
     ({ wire, record, report } = await lookupEdgenetExecution(v.id));
   } else if (p[0].toLowerCase().endsWith(".json")) {
     valid(v.record === undefined && !v.rpc);
-    const bytes = read(p[0], 512 * 1024);
+    const bytes = read(p[0], 512 * 1024, transactionPin, "transaction");
     if (v["wire-only"])
       wire = signedBytesFromRecord(decodeRecordJson(bytes, { wireOnly: true }));
     else ({ wire, record } = parseReadinessRecord(bytes));
   } else {
-    wire = read(p[0], 8192);
+    wire = read(p[0], 8192, transactionPin, "transaction");
     if (v.record)
-      record = parseReadinessRecord(read(v.record, 512 * 1024)).record;
+      record = parseReadinessRecord(
+        read(v.record, 512 * 1024, recordPin, "separate record"),
+      ).record;
   }
   phase = expectedTransactionId
     ? "verify signed transaction bytes against the expected transaction ID"
@@ -185,6 +222,8 @@ async function run() {
   // Use the reconciled account indices in pinned reports. Keep the original
   // addresses in the SDK result and in explicitly saved RPC evidence.
   const { expectedFeePayer: payer, ...publicPolicy } = policy;
+  if (transactionPin) publicPolicy.transactionPinned = true;
+  if (recordPin) publicPolicy.recordPinned = true;
   let accounts;
   if (payer !== undefined) {
     publicPolicy.feePayerMatched = true;

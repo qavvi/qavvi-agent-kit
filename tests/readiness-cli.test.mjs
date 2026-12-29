@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  linkSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -178,7 +181,7 @@ function directory(t) {
     if (expected === 2) {
       assert.equal(child.stdout, "");
       assert.doesNotMatch(child.stderr, /sentinel|privateKey|secretKey/);
-      return;
+      return child.stderr;
     }
     assert.equal(child.stderr, "");
     if (args[0] === "--help") return child.stdout;
@@ -188,6 +191,107 @@ function directory(t) {
   };
   return { cwd, put, invoke };
 }
+
+const digest = (input) => createHash("sha256").update(input).digest("hex");
+const wirePin = ["--transaction-sha256", digest(bytes(native.record))];
+const recordHash = digest(JSON.stringify(native.record));
+
+test("CLI evidence pins cover the whole file even when signed bytes and balance deltas match", (t) => {
+  const { invoke, put } = directory(t);
+  const { feePayer } = sdk.inspectReadiness(bytes(native.record));
+  const identity = [
+    "--expect-id",
+    native.transactionId,
+    "--expect-fee-payer",
+    feePayer,
+  ];
+  const json = ["native.json", ...identity];
+  const pair = ["native.bin", "--record", "native.json", ...identity];
+  const pinned = [...json, "--transaction-sha256", recordHash];
+  const separate = [...pair, ...wirePin, "--record-sha256", recordHash];
+  const report = invoke(
+    [...pinned, "--require-evidence-pins", "--require-replay"],
+    0,
+  );
+  assert.equal(report.policy.transactionPinned, true);
+  assert.equal("recordPinned" in report.policy, false);
+  const wireOnly = invoke([...pinned, "--wire-only"], 0);
+  assert.equal(wireOnly.policy.transactionPinned, true);
+  assert.equal(wireOnly.execution, undefined);
+  const matched = invoke([...separate, "--require-replay"], 0);
+  assert.deepEqual(matched.policy, { ...report.policy, recordPinned: true });
+  assert.deepEqual(matched.execution, report.execution);
+  for (const value of [feePayer, wirePin[1], recordHash])
+    assert.equal(JSON.stringify(matched).includes(value), false);
+  const adjusted = structuredClone(native.record);
+  adjusted.meta.preBalances[0] += 100;
+  adjusted.meta.postBalances[0] += 100;
+  for (const change of [
+    { ...native.record, slot: native.record.slot + 1 },
+    adjusted,
+    Buffer.from(JSON.stringify(native.record) + "\n"),
+  ]) {
+    put("native.json", change);
+    const unpinned = invoke([...pair, "--require-replay"], 0);
+    assert.equal("transactionPinned" in unpinned.policy, false);
+    assert.equal("recordPinned" in unpinned.policy, false);
+    assert.match(invoke(pinned, 2), /transaction file checksum/);
+    invoke([...pinned, "--wire-only"], 2);
+    assert.match(invoke(separate, 2), /separate record file checksum/);
+  }
+});
+
+test("CLI evidence pins fail before remote reads, simulation or writing a new record", (t) => {
+  const { invoke, cwd } = directory(t);
+  const file = ["native.bin", ...wirePin];
+  const pair = ["--record", "native.json"];
+  const recordPin = ["--record-sha256", recordHash];
+  for (const args of [
+    ["native.bin", "--require-evidence-pins"],
+    ["native.bin", "--transaction-sha256="],
+    ["native.bin", "--record-sha256="],
+    ["native.bin", "--transaction-sha256", wirePin[1].toUpperCase()],
+    ["native.bin", "--transaction-sha256", "sentinel"],
+    [...file, ...wirePin],
+    [...file, ...pair],
+    ["native.bin", ...pair, ...recordPin],
+    [...file, ...recordPin],
+    [...file, ...pair, "--record-sha256", wirePin[1], "--simulate", "1"],
+    ["--id", native.transactionId, ...wirePin],
+    ["legacy.bin", ...wirePin, "--simulate", "1"],
+    ["legacy.bin", ...wirePin, "--rpc", "--save-record", "saved.json"],
+  ])
+    invoke(args, 2);
+  assert.throws(() => statSync(join(cwd, "saved.json")), { code: "ENOENT" });
+  const checked = invoke([...file, "--rpc"], 0, mock);
+  assert.equal(checked.policy.transactionPinned, true);
+  assert.equal("recordPinned" in checked.policy, false);
+  assert.equal(checked.execution.source, "edgenet");
+});
+
+test("CLI evidence pins preserve signature, record correspondence and policy checks", (t) => {
+  const { invoke, put, cwd } = directory(t);
+  const damaged = bytes(native.record);
+  damaged[damaged.length - 1] ^= 1;
+  put("damaged.bin", damaged);
+  invoke(["damaged.bin", "--transaction-sha256", digest(damaged)], 2);
+  const legacyFile = [
+    "legacy.bin",
+    "--transaction-sha256",
+    digest(bytes(legacy.record)),
+  ];
+  invoke(
+    [...legacyFile, "--record", "native.json", "--record-sha256", recordHash],
+    2,
+  );
+  const failed = invoke([...legacyFile, "--require-ml"], 1);
+  assert.equal(failed.policy.transactionPinned, true);
+  assert.deepEqual(failed.issues, ["ed25519-present"]);
+  symlinkSync("native.bin", join(cwd, "link.bin"));
+  invoke(["link.bin", ...wirePin], 2);
+  linkSync(join(cwd, "native.bin"), join(cwd, "copy.bin"));
+  invoke(["native.bin", ...wirePin], 2);
+});
 
 test("CLI accepts a binary wire, a raw result or a separately matched pair offline", (t) => {
   const { invoke } = directory(t);
