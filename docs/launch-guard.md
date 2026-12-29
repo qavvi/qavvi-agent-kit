@@ -94,6 +94,28 @@ The record follows the [Solana getTransaction result](https://solana.com/docs/rp
 
 The CLI accepts an exact order of up to 16 KiB and a report of up to 128 KiB. It expects JSON.stringify formatting for strings and numbers, with optional indentation in the report. For instance, use `1` in place of `1.0` for a rounded display amount, or omit that optional display field. The checker compares raw quantities. Duplicate keys and ambiguous numeric encodings fail.
 
+### Match a fee quote exactly
+
+A ceiling of 11,000 lamports allows a reported fee of 9,999 even when the buyer expected 10,000. If the buyer approved a specific fee, save that value from an independent quote before you receive the balance report. For example, a 20,000,000 lamport purchase with a 10,000 lamport fee must debit exactly 20,010,000 lamports.
+
+```js
+const approval = {
+  policy, condition, terms, wire, publicKeys,
+  maxFeeLamports: "11000",
+  expectedFeeLamports: "10000",
+};
+const quotedOrder = prepareGuardedOrder(approval);
+// Store the digest separately. Later, supply the saved order and the report.
+const receipt = verifyGuardedOrderReport({ ...quotedOrder, record });
+if (receipt.exactFeeMatched !== true) throw Error("Missing fee check");
+```
+
+Use a positive decimal string without leading zeros, at most the ceiling. A different reported fee fails even if the buyer balance changes by the same amount. For a direct check, call `verifyGuardedSaleSettlement({ ...approval, record })`. Omit the quote for fee-free VM rehearsals.
+
+This checkout writes `qavvi.launch-guard.order.v2` for exact fees. The format works with both legacy and v2 transactions. Older readers reject it. Omitting the quote preserves the original v1 order bytes and digest. Keep each saved order intact. Passing a fee override to `verifyGuardedOrderReport` fails.
+
+Both CLI commands and both guarded purchase MCP tools apply the saved policy. Require `exactFeeMatched` to be true when a quote is mandatory. Ceiling-only reports omit it. The match checks the reported debit against your local quote. It cannot authenticate a quote, enforce fees on chain or prove settlement.
+
 ## Let an agent check a purchase
 
 Set `QAVVI_GUARD_INBOX` to an absolute, operator-controlled directory in the local Agent Kit MCP server environment. Restart the bridge. Leave the setting unset to keep the tool disabled. For the public rehearsal, use the absolute path to `examples/solana/launch-guard`.

@@ -31,7 +31,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (guardInbox !== undefined) {
     const verify = createPurchaseReader(guardInbox);
     server.registerTool('verify_guarded_purchase', {
-      description: 'Check both buyer and seller signatures and reported balance changes for a locally approved Launch Guard order. Use an order digest from your own records. A match cannot establish execution, finality or custody and must never authorize payment or credit.',
+      description: 'Check both buyer and seller signatures and reported balance changes for a locally approved Launch Guard order. Use an order digest from your own records. Require exactFeeMatched to be true for an exact fee quote. A match cannot establish execution, finality or custody and must never authorize payment or credit.',
       inputSchema: guardOrderInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(verify));
@@ -39,7 +39,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (guardSnapshotInbox !== undefined) {
     const verify = createPurchaseSnapshotReader(guardSnapshotInbox);
     server.registerTool('verify_guarded_purchase_snapshot', {
-      description: 'Check a locally approved Launch Guard order, signatures, reported balances and token lock through the buyer’s deadline against a pinned snapshot. Use the order digest from your records. This cannot prove program execution, finality or custody. Never use it to authorize payment or credit.',
+      description: 'Check a locally approved Launch Guard order, signatures, reported balances and token lock through the buyer’s deadline against a pinned snapshot. Use the order digest from your records. Require exactFeeMatched to be true for an exact fee quote. This cannot prove program execution, finality or custody. Never use it to authorize payment or credit.',
       inputSchema: guardOrderInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(verify));

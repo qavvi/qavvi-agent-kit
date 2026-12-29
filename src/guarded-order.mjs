@@ -4,12 +4,14 @@ import { amount, fields } from "./capsules/wire.js";
 import { binary } from "./capsules/finality-core.js";
 import { verifyGuardedSale, verifyGuardedSaleV2 } from "./guarded-sale.mjs";
 import {
+  guardedPurchaseInput,
   reconcileGuardedSale,
   verifyGuardedSaleSettlement,
 } from "./guarded-settlement.mjs";
 import { inspectLaunchGuard, launchGuardProgram } from "./launch-guard.mjs";
 
 const format = "qavvi.launch-guard.order.v1";
+const exactFormat = "qavvi.launch-guard.order.v2";
 const digest = (bytes) => bytesToHex(sha256(bytes));
 const jsonDigest = (json) => digest(new TextEncoder().encode(json));
 const encode = (bytes) => btoa(String.fromCharCode(...bytes));
@@ -19,21 +21,12 @@ function check(value) {
 }
 
 // Freeze a reviewed, signed purchase BEFORE taking a balance report.
-// Exact bytes bind both signatures. The fee ceiling is a separate local policy.
+// Exact bytes bind both signatures. The fee policy is local to this order.
 export function prepareGuardedOrder(input) {
-  const typed = Object.hasOwn(input, "publicKeys");
-  const { policy, condition, terms, wire, publicKeys, maxFeeLamports } = fields(
-    input,
-    [
-      "policy",
-      "condition",
-      "terms",
-      "wire",
-      "maxFeeLamports",
-      ...(typed ? ["publicKeys"] : []),
-    ],
-  );
-  if (maxFeeLamports !== "0") amount(maxFeeLamports);
+  const { purchase, expected } = guardedPurchaseInput(input, false);
+  const { policy, condition, terms, wire, publicKeys, maxFeeLamports } =
+    purchase;
+  const typed = Object.hasOwn(purchase, "publicKeys");
   check(
     wire instanceof Uint8Array &&
       wire.buffer instanceof ArrayBuffer &&
@@ -44,13 +37,16 @@ export function prepareGuardedOrder(input) {
   if (typed) verifyGuardedSaleV2(policy, condition, terms, publicKeys, packet);
   else verifyGuardedSale(policy, condition, terms, packet);
   const orderJson = JSON.stringify({
-    format,
+    format: expected === undefined ? format : exactFormat,
     version: typed ? 2 : "legacy",
     policy: { ...policy, publicKey: encode(policy.publicKey) },
     condition,
     terms,
     wireSha256: digest(packet),
     maxFeeLamports,
+    ...(expected === undefined
+      ? {}
+      : { expectedFeeLamports: String(expected) }),
     ...(typed
       ? {
           publicKeys: {
@@ -65,7 +61,13 @@ export function prepareGuardedOrder(input) {
 
 // Only caller-owned order bytes and a pin from an independent record are
 // trusted. A match is an accounting check, never approval to credit or retry.
-function readOrder({ orderJson, orderSha256, record }) {
+function readOrder(input) {
+  // Reject misplaced fee overrides. Only the saved order sets the fee policy.
+  const { orderJson, orderSha256, record } = fields(input, [
+    "orderJson",
+    "orderSha256",
+    "record",
+  ]);
   check(
     typeof orderJson === "string" &&
       orderJson.length <= 16384 &&
@@ -75,6 +77,7 @@ function readOrder({ orderJson, orderSha256, record }) {
   const original = JSON.parse(orderJson);
   check(JSON.stringify(original) === orderJson);
   const typed = original.version === 2;
+  const exact = original.format === exactFormat;
   const order = fields(original, [
     "format",
     "version",
@@ -83,9 +86,12 @@ function readOrder({ orderJson, orderSha256, record }) {
     "terms",
     "wireSha256",
     "maxFeeLamports",
+    ...(exact ? ["expectedFeeLamports"] : []),
     ...(typed ? ["publicKeys"] : []),
   ]);
-  check(order.format === format && (typed || order.version === "legacy"));
+  check(
+    (exact || order.format === format) && (typed || order.version === "legacy"),
+  );
   const policy = {
     ...order.policy,
     publicKey: binary(order.policy.publicKey, [1312]),
@@ -116,6 +122,7 @@ function readOrder({ orderJson, orderSha256, record }) {
     wire,
     record,
     maxFeeLamports: order.maxFeeLamports,
+    ...(exact ? { expectedFeeLamports: order.expectedFeeLamports } : {}),
     ...(typed ? { publicKeys } : {}),
   };
 }

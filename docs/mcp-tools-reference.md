@@ -7,8 +7,8 @@
 | `quote_service` | `serviceId` | Review price and payment details |
 | `quote_devnet_swap` | `direction`, `amountIn`, `slippageBps`, `allowPublicRpc` | Read a WSOL/USDC Raydium estimate on Solana devnet |
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
-| `verify_guarded_purchase` | `orderSha256` | Compare a saved order and reported balances in an opt-in local directory |
-| `verify_guarded_purchase_snapshot` | `orderSha256` | Check an operator-pinned lock snapshot through the buyer’s deadline |
+| `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order |
+| `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
 | `verify_transaction_readiness` | None | Verify signatures, fee payer, migration size and optional direct SOL order for one approved file |
 
 Discovery, inspection, quotes and preparation do not call the provider. Calls may have side effects and are never retried automatically. An HTTP 402 response returns `paymentRequired: true`, the challenge and `automaticallyPaid: false`. The local MCP server does not hold a wallet, sign transactions or accept treasury credentials.

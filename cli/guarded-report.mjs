@@ -62,6 +62,7 @@ function summary(verified, orderSha256, resultSha256) {
     custodyVerified: verified.custodyVerified,
     slot: verified.slot,
     feeLamports: verified.feeLamports,
+    ...(verified.exactFeeMatched === true ? { exactFeeMatched: true } : {}),
     buyerDebitLamports: verified.buyerDebitLamports,
     lamports: verified.lamports,
     amount: verified.amount,

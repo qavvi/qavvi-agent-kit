@@ -16,6 +16,9 @@ export interface GuardedSaleSettlementInput {
   readonly publicKeys?: GuardedSalePair;
   /** Decimal u64. Use "0" only for a fee-free instruction rehearsal. */
   readonly maxFeeLamports: string;
+  /** Optional independently approved, positive decimal u64 at or below the
+   * ceiling. Omit for a ceiling-only check or a fee-free rehearsal. */
+  readonly expectedFeeLamports?: string;
   /** Untrusted base64 getTransaction result, without the JSON-RPC envelope.
    * Supply version "legacy" or 2, a positive slot in the inclusive buyer window,
    * complete pre/post SOL and token balances, and an empty innerInstructions array.
@@ -48,6 +51,8 @@ export interface GuardedSaleSettlement {
   readonly decimals: number;
   readonly lamports: string;
   readonly feeLamports: string;
+  /** Present only when the reported fee matched an exact local quote. */
+  readonly exactFeeMatched?: true;
   readonly buyerDebitLamports: string;
   readonly minLocked: string;
   /** Unchanged raw vault balance. Pending withdrawals cannot be inferred. */

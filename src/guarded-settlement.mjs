@@ -126,12 +126,42 @@ function inspectRecord(record, tx, encoded, condition) {
   return { slot: Number(slot), meta, blockTime: result.blockTime ?? null };
 }
 
-function checkLamports(meta, keys, sale, limit) {
+// Approval and replay must parse the same policy. A present but invalid quote
+// cannot turn an exact check into a ceiling-only check.
+export function guardedPurchaseInput(input, withRecord) {
+  const purchase = fields(input, [
+    "policy",
+    "condition",
+    "terms",
+    "wire",
+    "maxFeeLamports",
+    ...(withRecord ? ["record"] : []),
+    ...(Object.hasOwn(input, "publicKeys") ? ["publicKeys"] : []),
+    ...(Object.hasOwn(input, "expectedFeeLamports")
+      ? ["expectedFeeLamports"]
+      : []),
+  ]);
+  const limit = units(purchase.maxFeeLamports);
+  const expected = Object.hasOwn(purchase, "expectedFeeLamports")
+    ? amount(purchase.expectedFeeLamports)
+    : undefined;
+  check(
+    expected === undefined || expected <= limit,
+    "Expected fee exceeds buyer limit.",
+  );
+  return { purchase, limit, expected };
+}
+
+function checkLamports(meta, keys, sale, limit, expected) {
   const fee = unsigned(meta.fee);
   // A zero limit explicitly selects a fee-free instruction rehearsal.
   check(
     fee <= limit && (fee > 0n || limit === 0n),
     "Reported guarded sale fee outside buyer limit.",
+  );
+  check(
+    expected === undefined || fee === expected,
+    "Reported fee differs from the approved fee.",
   );
   const before = list(meta.preBalances, keys.length).map(unsigned);
   const after = list(meta.postBalances, keys.length).map(unsigned);
@@ -161,7 +191,11 @@ function checkLamports(meta, keys, sale, limit) {
   );
   return {
     lamports,
-    payment: { feeLamports: String(fee), buyerDebitLamports: String(debit) },
+    payment: {
+      feeLamports: String(fee),
+      buyerDebitLamports: String(debit),
+      ...(expected === undefined ? {} : { exactFeeMatched: true }),
+    },
   };
 }
 
@@ -234,18 +268,9 @@ export function verifyGuardedSaleSettlement(input) {
 // Internal to the SDK. Reuse the validated values rather than reading
 // untrusted record fields a second time for the bank snapshot comparison.
 export function reconcileGuardedSale(input) {
-  const typed = Object.hasOwn(input, "publicKeys");
-  const { policy, condition, terms, wire, record, maxFeeLamports, publicKeys } =
-    fields(input, [
-      "policy",
-      "condition",
-      "terms",
-      "wire",
-      "record",
-      "maxFeeLamports",
-      ...(typed ? ["publicKeys"] : []),
-    ]);
-  const limit = units(maxFeeLamports);
+  const { purchase, limit, expected } = guardedPurchaseInput(input, true);
+  const { policy, condition, terms, wire, record, publicKeys } = purchase;
+  const typed = Object.hasOwn(purchase, "publicKeys");
   check(
     wire instanceof Uint8Array &&
       wire.buffer instanceof ArrayBuffer &&
@@ -286,7 +311,13 @@ export function reconcileGuardedSale(input) {
     encoded,
     condition,
   );
-  const { payment, lamports } = checkLamports(meta, keys, sale, limit);
+  const { payment, lamports } = checkLamports(
+    meta,
+    keys,
+    sale,
+    limit,
+    expected,
+  );
   const { vaultBalance, tokenTotal } = checkTokens(meta, keys, sale);
   const report = Object.freeze({
     evidence: "reported-balances",

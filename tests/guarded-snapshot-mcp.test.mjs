@@ -117,6 +117,71 @@ test("snapshot MCP replays the VM through the CLI verifier with no network or mo
   assert.equal(network.mock.callCount(), 0);
 });
 
+test("both MCP and CLI checks enforce the exact fee even on a newly pinned, balanced report", async (t) => {
+  const dir = inbox(t);
+  const order = JSON.stringify({
+    ...read(file(dir, "order")),
+    format: "qavvi.launch-guard.order.v2",
+    maxFeeLamports: "11000",
+    expectedFeeLamports: "10000",
+  });
+  const id = hash(order);
+  const base = join(dir, id);
+  const args = [base + ".order.json", base + ".result.json", id];
+  const capture = [base + ".snapshot.json", snapshotSha256, programSha256];
+  writeFileSync(args[0], order);
+  cpSync(file(dir, "snapshot"), capture[0]);
+
+  for (const fee of [10000, 9999]) {
+    // The VM charged zero. Adjust the buyer's debit to match each synthetic fee.
+    const record = read(file(dir, "result"));
+    record.meta.fee = fee;
+    record.meta.postBalances[0] -= fee;
+    record.meta.logMessages = ["private-provider-message"];
+    const bytes = JSON.stringify(record);
+    const resultSha256 = hash(bytes);
+    writeFileSync(args[1], bytes);
+    writeFileSync(
+      join(dir, "pins.json"),
+      JSON.stringify([{ ...pins, orderSha256: id, resultSha256 }]),
+    );
+    const client = await connect(t, dir, { guardInbox: dir });
+    for (const tool of [balance, name]) {
+      const reply = await call(client, { orderSha256: id }, tool);
+      const command = tool === name ? "verify-snapshot" : "verify";
+      const files = tool === name ? [...args, ...capture] : args;
+      const { status, stdout, stderr } = spawnSync(
+        process.execPath,
+        ["cli/launch-guard.mjs", command, ...files],
+        { encoding: "utf8" },
+      );
+      if (fee !== 10000) {
+        const text =
+          tool === name ? failure : "Could not verify the local guarded purchase.";
+        assert.equal(reply.isError, true);
+        assert.deepEqual(reply.content, [{ type: "text", text }]);
+        assert.equal(status, 1);
+        assert.equal(stdout, "");
+        assert.match(stderr, /^Could not verify the guarded purchase/);
+        assert.doesNotMatch(stderr, /private-|9999|10000|\.json/);
+        continue;
+      }
+      assert.equal(status, 0, stderr);
+      assert.ok(!reply.isError);
+      const report = JSON.parse(stdout);
+      assert.deepEqual(reply.content, [
+        { type: "text", text: JSON.stringify(report) },
+      ]);
+      assert.equal(report.resultSha256, resultSha256);
+      assert.equal(report.exactFeeMatched, true);
+      assert.equal(report.feeLamports, "10000");
+      assert.equal(report.buyerDebitLamports, "20010000");
+      assert.equal(report.snapshotMatched, tool === name ? true : undefined);
+      assert.doesNotMatch(stdout, /private-provider-message/);
+    }
+  }
+});
+
 test("only the snapshot tool compares the pinned report time with the snapshot clock", async (t) => {
   const dir = inbox(t);
   const result = file(dir, "result");

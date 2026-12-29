@@ -22,6 +22,7 @@ import {
 } from "../cli/guarded-report.mjs";
 import {
   prepareGuardedOrder,
+  verifyGuardedSaleSettlement,
   verifyGuardedOrderReport,
 } from "qavvi-agent-kit/solana/launch-guard";
 import { guardedSettlementFixture } from "./helpers/guarded-settlement.mjs";
@@ -244,5 +245,117 @@ test("the stdio bridge exposes the purchase tool only with an explicit local inb
     } finally {
       await client.close();
     }
+  }
+});
+
+test("an approved exact fee binds the buyer debit even within the ceiling", () => {
+  for (const typed of [false, true]) {
+    const { record, ...data } = guardedSettlementFixture({
+      typed,
+      extended: typed,
+    });
+    const approved = { ...data, maxFeeLamports: "11000" };
+    const exact = { ...approved, expectedFeeLamports: "10000" };
+    const original = prepareGuardedOrder(approved);
+    const pinned = prepareGuardedOrder(exact);
+    const terms = JSON.parse(pinned.orderJson);
+    assert.equal(terms.format, "qavvi.launch-guard.order.v2");
+    assert.equal(terms.expectedFeeLamports, "10000");
+    assert.equal(terms.wireSha256, JSON.parse(original.orderJson).wireSha256);
+    assert.notEqual(pinned.orderSha256, original.orderSha256);
+    assert.throws(() =>
+      verifyGuardedOrderReport({
+        ...pinned,
+        orderJson: original.orderJson,
+        record,
+      }),
+    );
+    const direct = () => verifyGuardedSaleSettlement({ ...exact, record });
+    const replay = () => verifyGuardedOrderReport({ ...pinned, record });
+    const ceiling = () => verifyGuardedOrderReport({ ...original, record });
+    record.meta.fee = "10000";
+    assert.deepEqual(replay(), { ...ceiling(), exactFeeMatched: true });
+    assert.deepEqual(direct(), replay());
+    assert.equal(replay().buyerDebitLamports, "20010000");
+    const remaining = record.meta.postBalances[0];
+    for (const delta of [-1, 1]) {
+      // The provider changes both fields. The transfer still balances.
+      record.meta.fee = 10000 + delta;
+      record.meta.postBalances[0] = remaining - delta;
+      assert.equal(ceiling().feeLamports, String(10000 + delta));
+      assert.equal(Object.hasOwn(ceiling(), "exactFeeMatched"), false);
+      assert.throws(direct, /fee/);
+      assert.throws(replay, /fee/);
+    }
+  }
+});
+
+test("a guarded fee quote must be positive, canonical and within the local limit", () => {
+  const { record, ...approval } = guardedSettlementFixture();
+  for (const expectedFeeLamports of [
+    undefined,
+    null,
+    0,
+    10000,
+    "0",
+    "",
+    " 10000",
+    "010000",
+    "10001",
+    "1e4",
+    "18446744073709551616",
+  ]) {
+    const invalid = { ...approval, expectedFeeLamports };
+    assert.throws(() => prepareGuardedOrder(invalid));
+    assert.throws(() => verifyGuardedSaleSettlement({ ...invalid, record }));
+  }
+  assert.throws(() =>
+    prepareGuardedOrder({
+      ...approval,
+      maxFeeLamports: "0",
+      expectedFeeLamports: "1",
+    }),
+  );
+  let read = false;
+  const accessor = {
+    ...approval,
+    get expectedFeeLamports() {
+      read = true;
+      return "10000";
+    },
+  };
+  assert.throws(() => prepareGuardedOrder(accessor));
+  assert.equal(read, false);
+  const boundary = { ...approval, expectedFeeLamports: "10000" };
+  assert.equal(
+    verifyGuardedSaleSettlement({ ...boundary, record }).exactFeeMatched,
+    true,
+  );
+});
+
+test("a caller cannot retrofit an exact fee onto an earlier order or strip one from v2", () => {
+  const { record, ...approval } = guardedSettlementFixture();
+  const old = prepareGuardedOrder(approval);
+  const stored = JSON.parse(old.orderJson);
+  assert.equal(stored.format, "qavvi.launch-guard.order.v1");
+  assert.throws(() =>
+    verifyGuardedOrderReport({ ...old, record, expectedFeeLamports: "9999" }),
+  );
+  // Recompute pins to test the reader's schema and policy checks separately.
+  const format = "qavvi.launch-guard.order.v2";
+  for (const patch of [
+    { expectedFeeLamports: "10000" },
+    { format },
+    { format, expectedFeeLamports: null },
+    { format, expectedFeeLamports: "10000", maxFeeLamports: "9999" },
+  ]) {
+    const orderJson = JSON.stringify({ ...stored, ...patch });
+    assert.throws(() =>
+      verifyGuardedOrderReport({
+        orderJson,
+        orderSha256: hash(orderJson),
+        record,
+      }),
+    );
   }
 });
