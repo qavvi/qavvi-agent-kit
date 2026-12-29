@@ -49,17 +49,15 @@ export function createPurchaseSnapshotReader(directory) {
       const pins = approved.get(orderSha256);
       if (!pins || directoryId(root) !== identity) throw Error();
       const base = join(root, pins.orderSha256);
-      const report = verifyPurchaseSnapshotFiles(
+      return verifyPurchaseSnapshotFiles(
         base + ".order.json",
         base + ".result.json",
         pins.orderSha256,
         base + ".snapshot.json",
         pins.snapshotSha256,
         pins.programSha256,
+        pins.resultSha256,
       );
-      // Compare the bytes the CLI verifier actually read, without reopening.
-      if (report.resultSha256 !== pins.resultSha256) throw Error();
-      return report;
     } catch {
       throw Error("Could not verify the local guarded purchase snapshot.");
     }

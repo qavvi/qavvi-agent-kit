@@ -15,9 +15,9 @@ const help = {
     "qavvi-public-payment verify SIGNATURE FILE",
     "qavvi-public-payment capture SIGNATURE NEW_FILE",
     "qavvi-public-payment replay SIGNATURE FILE [--sha256 HEX]",
-    "qavvi-public-payment compare SIGNATURE FILE REFERENCE",
+    "qavvi-public-payment compare SIGNATURE FILE REFERENCE [--sha256 HEX --reference-sha256 HEX]",
     "qavvi-public-payment bundle SIGNATURE RECORD AUDIT NEWFILE",
-    "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE]",
+    "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE [--reference-sha256 HEX]]",
   ],
   inspect:
     "Check a finalized mainnet v0 SOL transfer, its wallet signature, balances and position in the block. Solana RPC supplies finality.",
@@ -30,11 +30,13 @@ const help = {
   replay:
     "Check a saved record offline against an independently obtained signature. Optionally check its exact bytes with a trusted lowercase SHA-256 digest.",
   compare:
-    "Compare two local records offline against the same independently obtained signature. Agreement does not prove consensus.",
+    "Compare two local records offline against the same independently obtained signature. Supply both file digests in order or neither. Agreement does not prove consensus.",
   bundle:
     "Check a saved record and public audit together. Fetch fresh Intel collateral, save a new bundle and keep its SHA-256 separately.",
   "verify-bundle":
-    "Check the bundle offline with an independently obtained signature and trusted lowercase SHA-256 digest. Intel collateral must still be valid. An optional reference record must agree. This does not prove consensus or authorize credit.",
+    "Check the bundle offline with an independently obtained signature and trusted lowercase SHA-256 digest. Intel collateral must still be valid. An optional reference record must agree. Use --reference-sha256 to also check its exact bytes. This does not prove consensus or authorize credit.",
+  order:
+    "For replay, compare and verify-bundle, append --expect-sender ADDRESS --expect-recipient ADDRESS --expect-lamports DECIMAL to check an independently approved order. All three flags must come last in this order. Use a positive whole number of lamports without leading zeros. Require solTransferMatched to be true. A match does not authorize credit.",
   files:
     "Use regular UTF-8 JSON files in a trusted local directory. Each audit is limited to 64 KiB, each record to 5 MiB and each bundle to 8 MiB. Existing files are never replaced. Never supply keys, passphrases or private recovery files.",
   scope:
@@ -55,17 +57,26 @@ function validArguments([command, signature, ...args]) {
   if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)) return false;
   if (command === "inspect") return args.length === 0;
   if (!validPath(args[0])) return false;
-  if (command === "compare") return args.length === 2 && validPath(args[1]);
+  if (command === "compare") {
+    if (!validPath(args[1])) return false;
+    return args.length === 2 || (
+      args.length === 6 &&
+      args[2] === "--sha256" && /^[0-9a-f]{64}$/.test(args[3]) &&
+      args[4] === "--reference-sha256" && /^[0-9a-f]{64}$/.test(args[5])
+    );
+  }
   if (command === "bundle")
     return args.length === 3 && validPath(args[1]) && validPath(args[2]);
   if (args.length === 1)
     return ["audit", "verify", "capture", "replay"].includes(command);
   if (args[1] !== "--sha256" || !/^[0-9a-f]{64}$/.test(args[2])) return false;
   if (command === "replay") return args.length === 3;
+  if (command !== "verify-bundle") return false;
+  if (args.length === 3) return true;
+  if (args[3] !== "--reference" || !validPath(args[4])) return false;
   return (
-    command === "verify-bundle" &&
-    (args.length === 3 ||
-      (args.length === 5 && args[3] === "--reference" && validPath(args[4])))
+    args.length === 5 ||
+    (args.length === 7 && args[5] === "--reference-sha256" && /^[0-9a-f]{64}$/.test(args[6]))
   );
 }
 
@@ -108,6 +119,16 @@ async function main(args) {
     return console.log(JSON.stringify(help, null, 2));
 
   process.exitCode = 2;
+  let expectedSolTransfer;
+  if (args.at(-6) === "--expect-sender") {
+    const [, sender, recipientFlag, recipient, lamportsFlag, lamports] = args.splice(-6);
+    if (
+      !["replay", "compare", "verify-bundle"].includes(args[0]) ||
+      recipientFlag !== "--expect-recipient" || lamportsFlag !== "--expect-lamports" ||
+      [sender, recipient, lamports].some((value) => value.startsWith("--"))
+    ) throw Error();
+    expectedSolTransfer = { sender, recipient, lamports };
+  }
   if (!validArguments(args)) throw Error();
   const [command, signature, path, ...options] = args;
 
@@ -163,20 +184,28 @@ async function main(args) {
     });
     report = await save(file, bundle, bundleLimit, "payment bundle");
   } else if (command === "verify-bundle") {
-    const [, expectedSha256, , referencePath] = options;
+    const [, expectedSha256, , referencePath, , expectedReferenceSha256] = options;
     failure = "Could not read a public payment bundle within the 8 MiB limit.";
     const bundle = readPacket(localFile(path, false), bundleLimit);
     const input = { expectedSignature: signature, bundle, expectedSha256 };
+    if (expectedSolTransfer) input.expectedSolTransfer = expectedSolTransfer;
     if (referencePath !== undefined) input.reference = readRecord(referencePath);
+    if (expectedReferenceSha256 !== undefined)
+      input.expectedReferenceSha256 = expectedReferenceSha256;
     failure = "Could not verify the public payment bundle.";
     report = await verifyPublicPaymentBundle(input);
   } else {
     const record = readRecord(path);
     const input = { expectedSignature: signature, record };
+    if (expectedSolTransfer) input.expectedSolTransfer = expectedSolTransfer;
     if (command === "compare") {
-      const reference = readRecord(options[0]);
+      input.reference = readRecord(options[0]);
+      if (options.length > 1) {
+        input.expectedSha256 = options[2];
+        input.expectedReferenceSha256 = options[4];
+      }
       failure = "Could not compare the public payment records.";
-      report = comparePublicPaymentRecords({ ...input, reference });
+      report = comparePublicPaymentRecords(input);
     } else {
       const [, expectedSha256] = options;
       failure = "Could not replay the public payment record.";
@@ -184,6 +213,8 @@ async function main(args) {
       report = replayPublicPaymentRecord(input);
     }
   }
+  if (expectedSolTransfer && (!Object.hasOwn(report, "solTransferMatched") || report.solTransferMatched !== true))
+    throw Error();
   console.log(JSON.stringify(report));
   process.exitCode = report.matches === false ? 1 : 0;
 }

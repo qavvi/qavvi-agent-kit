@@ -53,6 +53,48 @@ console.log(replayPublicPaymentRecord({ expectedSignature, record, expectedSha25
 JS
 ```
 
+### Pin both records before comparing
+
+Use this option when you need to check the two exact files you saved. Different files can agree about a transfer even after someone changes a read height or reformats the JSON. Get the transaction signature and both SHA-256 values from trusted records separate from the files you are checking.
+
+The paired options require this source checkout. They are unavailable in the 0.37.0 release. From the repository root, run the following offline after installing dependencies.
+
+```sh
+sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
+dir=examples/solana/public-payment
+first=ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c
+second=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b
+node cli/public-payment.mjs compare "$sig" "$dir/record.json" "$dir/reference.json" --sha256 "$first" --reference-sha256 "$second"
+```
+
+Expect `record.digestChecked`, `reference.digestChecked` and `matches` to be true. In this example `identicalBytes` is false because the RPC read heights differ. Neither result proves the sources are independent or that consensus finalized the payment.
+
+- In the SDK, pass `expectedSha256` and `expectedReferenceSha256` together to `comparePublicPaymentRecords({ expectedSignature, record, reference, expectedSha256, expectedReferenceSha256 })`. Omit both for an unpinned comparison.
+- A wrong digest, even for a file with an extra newline, makes the SDK throw. The CLI exits with status 1 and no report. Supplying only one digest is a usage error with status 2.
+- If both digests match but the observations conflict, the SDK returns `matches: false`. The CLI prints the same report with the differing fields and exits with status 1. Investigate the disagreement before relying on either record.
+
+### Match a transfer to an order
+
+Two records can agree about a real payment to the wrong recipient. Get the sender, recipient and exact amount from your own order before checking a receipt. This optional check runs offline in this source revision and is unavailable in the 0.37.0 release.
+
+From the repository root, reuse `sig`, `dir`, `first` and `second` from [the paired example](#pin-both-records-before-comparing). The following order is a test input for the archived transfer.
+
+```sh
+sender=8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk
+recipient=BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ
+node cli/public-payment.mjs compare "$sig" "$dir/record.json" "$dir/reference.json" \
+  --sha256 "$first" --reference-sha256 "$second" \
+  --expect-sender "$sender" --expect-recipient "$recipient" --expect-lamports 47729801
+```
+
+The signed instruction sends 47,729,801 lamports. The payer's reported debit of 47,734,801 includes a separate 5,000 lamport fee. Use the transfer amount. Changing it by one lamport or swapping the addresses makes the command exit with status 1 and no report.
+
+- Append all three flags in the order shown to `replay`, `compare` or `verify-bundle`. For private order details, use the SDK to avoid putting values in shell history or process arguments.
+- Pass `expectedSolTransfer: { sender, recipient, lamports: "47729801" }` to `replayPublicPaymentRecord`, `comparePublicPaymentRecords` or `verifyPublicPaymentBundle`. Use distinct Ed25519 wallet addresses and a positive decimal string without leading zeros. The SDK throws on a mismatch.
+- Require `solTransferMatched === true` when checking an order. The field is absent by default. For a comparison, also require `matches === true`. Both signed transfers can match the order while the reported slots or balances disagree.
+
+The order stays local. The historical hardware audit did not sign your order. A match cannot establish that a transfer belongs to a unique invoice, prove consensus or authorize credit.
+
 ## Verify the hardware audit offline
 
 A colleague can check the recorded transfer and Qavvi's signed audit together, even on a disconnected machine. Use public audits only. The file contains readable transaction data. Keep wallet backups, private reviews and order information out of it.
@@ -77,6 +119,20 @@ npx --offline --no-install qavvi-public-payment verify-bundle "$sig" payment.jso
 The result includes `hardwareVerified: true`, `auditSignature: "ML-DSA-65"` and `referenceChecked: true`. The signed audit binds the transfer message, policy and reported block position. The wallet signed the transfer with Ed25519. The saved RPC observations supply balances, the fee and finality. A successful check cannot establish consensus, independent providers, a pre-signing review or permission to credit an order.
 
 The verifier uses the current system clock, the SDK's pinned worker and measurements, and the Intel certificate chain. Offline checks cannot learn about newer revocations. When the Intel verification data expires, run `bundle` again online with the original public files and a new filename. If verification succeeds, distribute the new digest. This refreshes the verification data while preserving the original time of the audit.
+
+### Pin the exact reference file
+
+The CLI flag, SDK option and result fields in this section require the updated source checkout. They are unavailable in the 0.37.0 release. Run this command from the checkout root with the same `sig`, `payment.json` and trusted bundle `pin` as above. Use a separately trusted SHA-256 for the reference. This one belongs to the example [reference.json](reference.json).
+
+```sh
+refPin=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b
+node cli/public-payment.mjs verify-bundle "$sig" payment.json --sha256 "$pin" \
+  --reference examples/solana/public-payment/reference.json --reference-sha256 "$refPin"
+```
+
+The bundle digest covers only the bundle. With `--reference` alone, a second file can agree on the transfer even if its formatting or RPC read height differs. Adding `--reference-sha256` also requires an exact byte match, including any final newline. In the SDK, pass `expectedReferenceSha256` alongside `reference` to `verifyPublicPaymentBundle`.
+
+When a reference is present, `referenceSha256` identifies its bytes and `referenceDigestChecked` tells you whether a caller-supplied digest matched. If `referenceIdenticalBytes` is true, you compared a copy of the bundled record. Different bytes alone cannot prove independent sources.
 
 ### Use the SDK
 

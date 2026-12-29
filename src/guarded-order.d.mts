@@ -49,3 +49,27 @@ export interface GuardedSnapshotReport extends GuardedSaleSettlement {
 export function verifyGuardedOrderSnapshot(
   input: GuardedSnapshotInput,
 ): GuardedSnapshotReport;
+
+export interface GuardedResultBytes {
+  /** Original UTF-8 result object, 1 to 131072 bytes. No JSON-RPC envelope. */
+  readonly resultBytes: Uint8Array;
+  /** Optional lowercase SHA-256 from a separately trusted record. Omit if unpinned. */
+  readonly resultSha256?: string;
+}
+
+export interface GuardedResultDigest {
+  /** SHA-256 of the exact input bytes including whitespace. */
+  readonly resultSha256: string;
+  /** Only present when the independently supplied digest matched. */
+  readonly resultDigestChecked?: true;
+}
+
+/** Reconcile a raw balance report with a pinned order. No execution or finality proof. */
+export function verifyGuardedOrderReportBytes(
+  input: GuardedOrder & GuardedResultBytes,
+): GuardedSaleSettlement & GuardedResultDigest;
+
+/** Require the separate capture and build pins in addition to the raw report. */
+export function verifyGuardedOrderSnapshotBytes(
+  input: Omit<GuardedSnapshotInput, "record"> & GuardedResultBytes,
+): GuardedSnapshotReport & GuardedResultDigest;

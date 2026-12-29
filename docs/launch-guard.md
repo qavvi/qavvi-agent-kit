@@ -30,7 +30,13 @@ The buyer paid 20,000,000 simulated lamports and received 1,000,000 raw token un
 
 The two signatures cover the transaction. They do **not** authenticate the balance report. A matching report can be fabricated. The checker leaves `executionVerified`, `finalityVerified` and `custodyVerified` false. Never use this result alone to credit a payment, unlock funds or retry a trade.
 
-The full VM suite compares both token programs with the signed orders. It also rejects each failed trade, including a copy with a false success flag. To save a fresh SPL order, result and snapshot, run `npm run test:launch-guard -- "$PWD/guard-replay"` with a directory that does not already exist. The test runner prints the local program and snapshot digests. A different build may produce different digests.
+To save a fresh SPL order, result and snapshot, run `npm run test:launch-guard -- "$PWD/guard-replay"` with a directory that does not already exist. The test runner prints the local program and snapshot digests. A different build may produce different digests.
+
+### What the VM exporter checks
+
+The [exporter](../scripts/check-guard-reports.mjs) checks all four original Mollusk captures before creating the export directory. Each token program has a successful purchase and a failed attempt with one raw unit less in the vault. The failed attempt must use the same signed packet and bank slot, return the expected error and preserve every balance. Both attempts must stay within the signed compute budget. The suite also rejects a copy of the failed trade with its error cleared.
+
+Each capture must be a regular UTF-8 JSON file of at most 256 KiB. Duplicate fields, lossy number encodings and malformed bytes stop the entire export. The pins cover the emitted order, result, snapshot and program bytes. They do not authenticate the original VM run or establish on-chain settlement.
 
 ## Check the lock at the sale slot
 
@@ -69,6 +75,54 @@ Keep the order digest at approval time. Select the allowed program digest from a
 **Where the time came from.** The lock calculation uses the pinned snapshot's `now`. Since 0.36.0 the SDK, CLI and MCP snapshot reports also include `reportedBlockTimeStatus`. A value of `matched` means the report supplied the same Unix second. A value of `unavailable` means the report omitted `blockTime` or set it to `null`. The archived VM example returns `unavailable`. If your policy requires a second time value, require `matched` explicitly. Agreement alone cannot establish that the two files came from independent sources.
 
 **Trust boundary.** `snapshotMatched` means these inputs agree. A file digest cannot authenticate a bank or prove the selected program ran. The checker leaves `programExecutionVerified`, `executionVerified`, `finalityVerified` and `custodyVerified` false. The result cannot authorize payment credit or release.
+
+## Pin the exact balance report
+
+The signed order fixes the terms of a purchase. You can also check that a later replay uses the exact report you previously accepted. Save its SHA-256 separately at that time, including any final newline in the bytes you hash. Recomputing the expected digest from the file under review would allow a replacement to pass.
+
+Both commands below use the synthetic VM recording. Run them from the updated source checkout. The `--result-sha256` flag is unavailable in the 0.37.0 release. It takes 64 lowercase hexadecimal characters and must come last, after all required arguments.
+
+```sh
+id=2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083
+report=e9a5dc7fc7f4ac3da37c9689f00538d98f2ccb147c2e9fe80bcea01e8c7e7e3a
+capture=454574b4e0ac310e9a8b31e2652526e756e3cd52b2af3c8b0ec73d053bb3b432
+program=df4b17fec084fa2e8d21bb49bcd753bbdb2ab00bdcc7805e452f57c53a8b3b5b
+base=examples/solana/launch-guard/$id
+node cli/launch-guard.mjs verify "$base.order.json" "$base.result.json" "$id" \
+  --result-sha256 "$report"
+node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json" "$id" \
+  "$base.snapshot.json" "$capture" "$program" --result-sha256 "$report"
+```
+
+On success, both commands print `resultSha256`. Only a successful pinned check adds `resultDigestChecked: true`. A mismatch exits with status 1 and no JSON output. All signature, balance and applicable lock checks still run on matching bytes.
+
+A matching digest cannot prove that the reporter told the truth, that the program ran or that the trade settled. For example, the balance check accepts slots within the approved window. The snapshot check also requires the exact slot of the capture.
+
+## Check a report in a browser
+
+Use the SDK built from this checkout for these byte readers. They are not in the 0.37.0 release. Read the original UTF-8 result object without a JSON-RPC wrapper. Parsing and reserializing it first can hide duplicate fields or round a slot number. Both readers accept a non-shared `Uint8Array` of 1 to 131072 bytes. They check the digest and parse the same copy. They reject ambiguous JSON, invalid UTF-8, a byte order mark and nesting deeper than 32 levels. Use `JSON.stringify` spellings for strings and numbers. Pretty printing is fine, but changes the digest.
+
+For a saved capture, supply the original order, capture and program pins from your own records. This example also requires a previously saved result digest.
+
+```js
+import { verifyGuardedOrderSnapshotBytes } from "@qavvi/capsules/launch-guard";
+
+export async function checkReport(file, order, capture, resultSha256) {
+  if (file.size < 1 || file.size > 131072) throw new Error("Unexpected report size.");
+  const resultBytes = new Uint8Array(await file.arrayBuffer());
+  return verifyGuardedOrderSnapshotBytes({
+    orderJson: order.orderJson,
+    orderSha256: order.orderSha256,
+    snapshotJson: capture.snapshotJson,
+    snapshotSha256: capture.snapshotSha256,
+    programSha256: capture.programSha256,
+    resultBytes,
+    resultSha256,
+  });
+}
+```
+
+For a balance check alone, call `verifyGuardedOrderReportBytes({ orderJson, orderSha256, resultBytes, resultSha256 })`. If you have no prior result digest, omit the `resultSha256` property entirely. Both readers return the computed digest. Only a successful comparison with a supplied pin sets `resultDigestChecked`. The existing `record` APIs still work for parsed data, but cannot establish the identity of the original file. Neither type of check proves on-chain execution or finality.
 
 ## Save an order before collecting a report
 
@@ -138,7 +192,7 @@ The MCP server requires the full Agent Kit. From that checkout, try the archived
 QAVVI_GUARD_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" node bin/qavvi.mjs mcp
 ```
 
-The result matches [the CLI snapshot check](#check-the-lock-at-the-sale-slot). For this recording, `snapshotMatched` is true, `locked` is `"50000000"` raw units, `pendingAmount` is `"0"` and `horizonEnd` is `1800003600`. These are simulated values. The report stays scoped to `reported-balances`. It cannot establish program execution, settlement, finality, custody or the current lock.
+The result matches [the CLI snapshot check with the report pinned](#pin-the-exact-balance-report). The snapshot tool always requires the operator's result digest and returns `resultDigestChecked: true` on success. The balance-only tool does not check a result pin. For this recording, `snapshotMatched` is true, `locked` is `"50000000"` raw units, `pendingAmount` is `"0"` and `horizonEnd` is `1800003600`. These are simulated values. The report stays scoped to `reported-balances`. It cannot establish program execution, settlement, finality, custody or the current lock.
 
 For your own replay, use an absolute, operator-controlled directory. Keep it and its parent directories protected from writes by the agent and evidence providers. Store `<orderSha256>.order.json`, `<orderSha256>.result.json` and `<orderSha256>.snapshot.json` as regular files beside [pins.json](../examples/solana/launch-guard/pins.json). The manifest is a nonempty JSON array with one entry per approved order and exactly four lowercase SHA-256 digests per entry.
 

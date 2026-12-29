@@ -2,10 +2,22 @@
 // Operates on synthetic records only. Never contacts an RPC or a wallet.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { rehearseLaunchGuard } from "../cli/launch-guard.mjs";
 import { createPurchaseReader } from "../cli/guarded-report.mjs";
+import { readPacket } from "../cli/vote-input.mjs";
+import { inspectTypedTransaction } from "../src/capsules/typed-signers.js";
+import { fields } from "../src/capsules/wire.js";
+import { parseProjectJson } from "../src/project-json.mjs";
 import { createPurchaseSnapshotReader } from "../src/guarded-snapshot-inbox.mjs";
 import {
   prepareGuardedOrder,
@@ -18,13 +30,43 @@ if (!directory || process.argv.length > 4)
   throw Error(
     "Expected VM evidence directory and optional fresh output directory.",
   );
-if (exportPath) mkdirSync(exportPath, { mode: 0o700 });
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 const programSha256 = hash(
   readFileSync(join(process.env.SBF_OUT_DIR, "qavvi_launch_guard.so")),
 );
-const inboxes = new Map();
-for (const token of ["spl", "token2022"]) {
+// A single capture contains a result, a bank snapshot and a small wrapper.
+// Check the original bytes before re-encoding either nested object for export.
+const captureLimit = 256 * 1024;
+function readCapture(token, outcome) {
+  const file = join(directory, token + "-" + outcome + ".json");
+  try {
+    const bytes = readPacket(file, captureLimit);
+    const capture = parseProjectJson(bytes, captureLimit);
+    fields(capture, ["result", "snapshot", "source", "synthetic"]);
+    assert.equal(capture.synthetic, true);
+    assert.equal(capture.source, "mollusk");
+    assert.equal(capture.snapshot.programSha256, programSha256);
+    assert.equal(capture.result.slot, capture.snapshot.slot);
+    return capture;
+  } catch {
+    // A syntax error or assertion can contain the raw fixture.
+    throw Error(`Invalid ${token} ${outcome} capture.`);
+  }
+}
+
+function checkPair(token) {
+  const success = readCapture(token, "success");
+  const failure = readCapture(token, "failure");
+  try {
+    return verifyPair(token, success, failure);
+  } catch {
+    throw Error(`Inconsistent ${token} VM captures.`);
+  }
+}
+
+function verifyPair(token, success, failure) {
+  const { result: record, snapshot } = success;
+  const { result: rollback, snapshot: shortfall } = failure;
   const {
     policy,
     condition,
@@ -40,21 +82,13 @@ for (const token of ["spl", "token2022"]) {
     publicKeys,
     maxFeeLamports: "0",
   });
-  const read = (name) => {
-    const fixture = JSON.parse(
-      readFileSync(join(directory, token + "-" + name + ".json"), "utf8"),
-    );
-    assert.equal(fixture.synthetic, true);
-    assert.equal(fixture.source, "mollusk");
-    assert.equal(
-      fixture.result.transaction[0],
-      Buffer.from(wire).toString("base64"),
-    );
-    assert.equal(fixture.snapshot.programSha256, programSha256);
-    return fixture;
-  };
-  const { result: record, snapshot } = read("success");
-  const { result: rollback, snapshot: shortfall } = read("failure");
+  assert.equal(record.slot, condition.slot);
+  assert.equal(record.transaction[0], Buffer.from(wire).toString("base64"));
+  const { computeUnitLimit } = inspectTypedTransaction(wire).config;
+  for (const result of [record, rollback]) {
+    const units = result.meta.computeUnitsConsumed;
+    assert.ok(Number.isSafeInteger(units) && units > 0 && units <= computeUnitLimit);
+  }
   // Here the local test runner is the observer. Compare both bank captures
   // to the very same successful balance report and signed packet.
   const compare = (capture) => {
@@ -80,14 +114,7 @@ for (const token of ["spl", "token2022"]) {
   assert.equal(verified.amount, "1000000");
   assert.equal(verified.vaultBalance, "50000000");
   assert.equal(verified.finalityVerified, false);
-  assert.deepEqual(rollback.meta.err, {
-    InstructionError: [0, "InsufficientFunds"],
-  });
-  assert.deepEqual(rollback.meta.preBalances, rollback.meta.postBalances);
-  assert.deepEqual(
-    rollback.meta.preTokenBalances,
-    rollback.meta.postTokenBalances,
-  );
+  checkRollback(record, snapshot, rollback, shortfall, terms.seller);
   assert.throws(
     () => verifyGuardedOrderReport({ ...order, record: rollback }),
     /did not report success/,
@@ -98,13 +125,43 @@ for (const token of ["spl", "token2022"]) {
     () => verifyGuardedOrderReport({ ...order, record: rollback }),
     /Balances disagree/,
   );
+  return { token, order, record, snapshot, inspected };
+}
+
+function checkRollback(record, snapshot, rollback, shortfall, seller) {
+  // typed_guard.rs moves exactly one raw unit from the vault to the
+  // seller before the failed attempt. Everything else in the bank and
+  // signed packet must match, even when the SDK stops at the error flag.
+  const expected = structuredClone(record);
+  const { meta } = expected;
+  meta.err = { InstructionError: [0, "InsufficientFunds"] };
+  meta.computeUnitsConsumed = rollback.meta.computeUnitsConsumed;
+  meta.postBalances = meta.preBalances;
+  for (const row of meta.preTokenBalances) {
+    if (row.owner === seller) {
+      assert.equal(row.uiTokenAmount.amount, "50000000");
+      row.uiTokenAmount.amount = "50000001";
+    } else if (row.owner === snapshot.guard.address) {
+      row.uiTokenAmount.amount = "49999999";
+    } else {
+      assert.equal(row.uiTokenAmount.amount, "0");
+    }
+  }
+  meta.postTokenBalances = meta.preTokenBalances;
+  assert.deepEqual(rollback, expected);
+  const bank = structuredClone(snapshot);
+  const vault = Buffer.from(bank.vault.data, "base64");
+  vault.writeBigUInt64LE(49999999n, 64);
+  bank.vault.data = vault.toString("base64");
+  assert.deepEqual(shortfall, bank);
+}
+
+const inboxes = new Map();
+function exportPair({ token, order, record, snapshot, inspected }) {
   const inbox = resolve(token === "spl" && exportPath ? exportPath : directory);
   const { orderSha256 } = order;
   const write = (suffix, value) =>
-    writeFileSync(join(inbox, orderSha256 + "." + suffix + ".json"), value, {
-      flag: "wx",
-      mode: 0o600,
-    });
+    writeNew(join(inbox, orderSha256 + "." + suffix + ".json"), value);
   write("order", order.orderJson);
   const resultJson = JSON.stringify(record, null, 2) + "\n";
   write("result", resultJson);
@@ -133,32 +190,53 @@ for (const token of ["spl", "token2022"]) {
       report,
     );
   }
-  console.log(
-    "Launch Guard",
-    token,
-    "matched simulated payment, delivery and pinned lock. Rejected shortfall, rollback and altered success flag.",
-    orderSha256,
-    "snapshot SHA-256",
-    inspected.snapshotSha256,
-  );
 }
 
-for (const [inbox, pins] of inboxes) {
-  writeFileSync(
-    join(inbox, "pins.json"),
-    JSON.stringify(pins, null, 2) + "\n",
-    {
-      flag: "wx",
-      mode: 0o600,
-    },
-  );
+function replayInbox(inbox, pins) {
+  writeNew(join(inbox, "pins.json"), JSON.stringify(pins, null, 2) + "\n");
   const replay = createPurchaseSnapshotReader(inbox);
-  for (const { orderSha256 } of pins) {
+  for (const { orderSha256, resultSha256 } of pins) {
     const report = replay({ orderSha256 });
+    assert.equal(report.resultDigestChecked, true);
+    assert.equal(report.resultSha256, resultSha256);
     assert.equal(report.snapshotMatched, true);
     assert.equal(report.reportedBlockTimeStatus, "unavailable");
     assert.equal(report.locked, "50000000");
     assert.equal(report.executionVerified, false);
     assert.equal(report.programExecutionVerified, false);
   }
+}
+
+// Never expose SPL receipts or a success message for a rejected Token-2022
+// capture. Only roll back files opened exclusively by this run.
+const pairs = ["spl", "token2022"].map(checkPair);
+const created = [];
+function writeNew(file, content) {
+  const fd = openSync(file, "wx", 0o600);
+  try {
+    created.push(file);
+    writeFileSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+if (exportPath) mkdirSync(exportPath, { mode: 0o700 });
+try {
+  for (const pair of pairs) exportPair(pair);
+  for (const [inbox, pins] of inboxes) replayInbox(inbox, pins);
+} catch (error) {
+  for (const file of created.reverse()) unlinkSync(file);
+  if (exportPath) rmdirSync(exportPath);
+  throw error;
+}
+for (const { token, order, inspected } of pairs) {
+  console.log(
+    "Launch Guard",
+    token,
+    "matched simulated payment, delivery and pinned lock. Rejected shortfall, rollback and altered success flag.",
+    order.orderSha256,
+    "snapshot SHA-256",
+    inspected.snapshotSha256,
+  );
 }

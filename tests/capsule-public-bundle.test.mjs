@@ -135,8 +135,12 @@ test("bundle captures exact evidence once and replay rechecks it offline at the 
   assert.doesNotMatch(JSON.stringify(result), /"publicSalt"|"capsule"|"opening"|"quote"|"collateral"/);
 
   const newline = Buffer.concat([saved, Buffer.of(10)]);
+  const { referenceSha256, referenceDigestChecked, referenceIdenticalBytes, ...base } = result;
+  assert.equal(referenceSha256, sha256(reference));
+  assert.equal(referenceDigestChecked, false);
+  assert.equal(referenceIdenticalBytes, false);
   assert.deepEqual(await verify(newline), {
-    ...result,
+    ...base,
     bundleSha256: sha256(newline),
     referenceChecked: false,
   });
@@ -207,6 +211,54 @@ test("even a new digest cannot repair the wallet, audit, quote or block bindings
   const relabeled = edit(audit, (a) => a.blockhash = blockhash);
   await assert.rejects(create({ record: relocated, audit: relabeled }));
   await assert.rejects(verify(json({ ...envelope, record: base64(relocated), audit: base64(relabeled) })));
+  assert.equal(check.mock.callCount(), 0);
+});
+
+test("reference pins cover the original byte view and expose repeated evidence", async (t) => {
+  network(t);
+  verdict(t);
+  const framed = Buffer.concat([Buffer.of(0xff), reference, Buffer.of(0xff)]);
+  const expectedReferenceSha256 = sha256(reference);
+  const pending = verify(saved, { reference: framed.subarray(1, -1), expectedReferenceSha256 });
+  framed.fill(0);
+  const report = await pending;
+  assert.equal(report.referenceSha256, expectedReferenceSha256);
+  assert.equal(report.referenceChecked, true);
+  assert.equal(report.referenceDigestChecked, true);
+  assert.equal(report.referenceIdenticalBytes, false);
+  assert.equal(report.independentSourcesVerified, false);
+
+  for (const alternative of [
+    record,
+    Buffer.concat([reference, Buffer.of(10)]),
+    edit(reference, (r) => r.status.context.slot++),
+  ]) {
+    await assert.rejects(verify(saved, { reference: alternative, expectedReferenceSha256 }));
+    const result = await verify(saved, {
+      reference: alternative, expectedReferenceSha256: sha256(alternative),
+    });
+    assert.equal(result.referenceIdenticalBytes, alternative === record);
+    assert.equal(result.independentSourcesVerified, false);
+  }
+});
+
+test("reference pins require a file and cannot replace transfer checks", async (t) => {
+  network(t);
+  const check = verdict(t);
+  const pin = sha256(reference);
+  await assert.rejects(verify(saved, { expectedReferenceSha256: pin }));
+  for (const expectedReferenceSha256 of [undefined, null, "", pin.slice(1), pin.toUpperCase(), sha256(saved)])
+    await assert.rejects(verify(saved, { reference, expectedReferenceSha256 }));
+  const options = { expectedSignature, bundle: saved, expectedSha256: sha256(saved), reference };
+  const getter = t.mock.fn(() => pin);
+  Object.defineProperty(options, "expectedReferenceSha256", { get: getter, enumerable: true });
+  await assert.rejects(verifyPublicPaymentBundle(options));
+  assert.equal(getter.mock.callCount(), 0);
+  const changed = edit(reference, ({ transaction: { meta } }) => {
+    meta.preBalances[0]++;
+    meta.postBalances[0]++;
+  });
+  await assert.rejects(verify(saved, { reference: changed, expectedReferenceSha256: sha256(changed) }));
   assert.equal(check.mock.callCount(), 0);
 });
 
@@ -297,12 +349,38 @@ if (process.env.QAVVI_TEST_COLLATERAL) {
     network(t, fresh);
     const bundle = await create();
     const bytes = json(bundle);
-    const result = await verify(bytes, { reference });
+    const result = await verify(bytes, { reference, expectedReferenceSha256: sha256(reference) });
     assert.equal(result.hardwareVerified, true);
     assert.equal(result.referenceChecked, true);
+    assert.equal(result.referenceDigestChecked, true);
     const damaged = edit(fresh, (c) => c.tcb_info_signature[0] ^= 1);
     await assert.rejects(verify(json({ ...bundle, collateral: base64(damaged) })));
     t.mock.method(Date, "now", () => Date.parse("2040-01-01T00:00:00Z"));
     await assert.rejects(verify(bytes));
   });
 }
+
+test("the local order is captured before audit verification and cannot replace it", async (t) => {
+  network(t);
+  const expectedSolTransfer = {
+    sender: "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+    recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+    lamports: "47729801",
+  };
+  // A matching order does not rescue stale Intel evidence.
+  await assert.rejects(verify(saved, { expectedSolTransfer }));
+  const check = verdict(t);
+  const options = { expectedSolTransfer, reference, expectedReferenceSha256: sha256(reference) };
+  const pending = verify(saved, options);
+  expectedSolTransfer.lamports = "47729802";
+  const report = await pending;
+  assert.equal(report.solTransferMatched, true);
+  assert.equal(report.referenceDigestChecked, true);
+  assert.equal(report.preSigningReviewVerified, false);
+  assert.equal(report.authorizesCredit, false);
+  assert.equal(report.consensusVerified, false);
+  await assert.rejects(verify(saved, options));
+  await assert.rejects(verify(saved, { expectedSolTransfer }));
+  await assert.rejects(verify(saved, { expectedSolTransfer: undefined }));
+  assert.equal(check.mock.callCount(), 1);
+});

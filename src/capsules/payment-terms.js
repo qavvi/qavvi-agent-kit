@@ -2,7 +2,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
 import { mainnetGenesis } from "./devnet-rpc.js";
 import { reviewTransfer } from "./transfer.js";
-import { address, amount } from "./wire.js";
+import { address, amount, fields } from "./wire.js";
 
 export function wallet(value) {
   const bytes = bs58.decode(address(value));
@@ -13,6 +13,17 @@ export function wallet(value) {
     // Malformed, non-canonical or off-curve encoding.
   }
   throw Error("Expected ordinary Ed25519 wallet addresses.");
+}
+
+// Public SOL archives support ordinary single-signer v0 payments. Copy the
+// exact order once, before a caller can mutate it during an async audit.
+export function publicSolOrder(terms) {
+  const order = fields(terms, ["sender", "recipient", "lamports"]);
+  wallet(order.sender);
+  wallet(order.recipient);
+  if (order.sender === order.recipient) throw Error("Expected distinct SOL wallets.");
+  amount(order.lamports);
+  return Object.freeze(order);
 }
 
 // Both sides compare independently supplied terms with the same canonical v0 layout.

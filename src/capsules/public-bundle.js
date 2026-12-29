@@ -15,10 +15,7 @@ import {
   decodeEnvelope,
   encodeEnvelope,
 } from "./public-envelope.js";
-import {
-  comparePublicPaymentRecords,
-  replayEvidence,
-} from "./public-record.js";
+import { compareEvidence, publicRecordOptions, replayEvidence } from "./public-record.js";
 import { fields } from "./wire.js";
 
 const digest = (bytes) => bytesToHex(sha256(bytes));
@@ -68,9 +65,9 @@ function rejectBom(record) {
     throw Error(invalid);
 }
 
-async function check(expectedSignature, record, audit, loadCollateral) {
+async function check(expectedSignature, record, audit, loadCollateral, order) {
   rejectBom(record);
-  const { summary, message } = replayEvidence(expectedSignature, record);
+  const { summary, message } = replayEvidence(expectedSignature, record, undefined, order);
   const saved = auditRecord(
     parseProjectJson(audit, auditLimit),
     expectedSignature,
@@ -107,24 +104,31 @@ export async function verifyPublicPaymentBundle(options) {
   try {
     const names = ["expectedSignature", "bundle", "expectedSha256"];
     const compare = Object.hasOwn(options, "reference");
+    const pinned = Object.hasOwn(options, "expectedReferenceSha256");
     if (compare) names.push("reference");
-    const { expectedSignature, bundle, expectedSha256, reference } = fields(
-      options,
-      names,
-    );
+    if (pinned) names.push("expectedReferenceSha256");
+    const input = publicRecordOptions(options, names);
+    const { expectedSignature, bundle, expectedSha256, expectedSolTransfer } = input;
+    const referencePin = pinned ? input.expectedReferenceSha256 : undefined;
+    if (pinned && (!compare || typeof referencePin !== "string")) throw Error(invalid);
     const { record, audit, collateral } = decodeEnvelope(
       bundle,
       expectedSha256,
     );
+    let referenceInfo;
     if (compare) {
-      const second = copyEvidence(reference, recordLimit);
+      const second = copyEvidence(input.reference, recordLimit);
       rejectBom(second);
-      const result = comparePublicPaymentRecords({
-        expectedSignature,
-        record,
-        reference: second,
+      const result = compareEvidence({
+        expectedSignature, record, reference: second, expectedReferenceSha256: referencePin,
+        expectedSolTransfer,
       });
       if (!result.matches) throw Error(invalid);
+      referenceInfo = {
+        referenceSha256: result.reference.recordSha256,
+        referenceDigestChecked: result.reference.digestChecked,
+        referenceIdenticalBytes: result.identicalBytes,
+      };
     }
     // No network fallback and no caller-selected clock, key or measurement.
     const { summary, checked } = await check(
@@ -132,6 +136,7 @@ export async function verifyPublicPaymentBundle(options) {
       record,
       audit,
       async () => readCollateral(collateral),
+      expectedSolTransfer,
     );
     const { digestChecked: _recordPin, ...transfer } = summary;
     return Object.freeze({
@@ -145,6 +150,7 @@ export async function verifyPublicPaymentBundle(options) {
       auditSha256: digest(audit),
       collateralSha256: digest(collateral),
       referenceChecked: compare,
+      ...referenceInfo,
       independentSourcesVerified: false,
     });
   } catch {

@@ -1,15 +1,13 @@
 // Node-only adapter. Orders are operator-approved files. Reports alone
 // cannot set prices, propose other keys or select a weaker signature scheme.
-import { createHash } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { lstatSync } from "node:fs";
 import { readPacket } from "./vote-input.mjs";
 import {
-  verifyGuardedOrderReport,
-  verifyGuardedOrderSnapshot,
+  verifyGuardedOrderReportBytes,
+  verifyGuardedOrderSnapshotBytes,
 } from "../src/guarded-order.mjs";
 
-const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const pinPattern = /^[0-9a-f]{64}$/;
 function requireMatch(value) {
   if (!value) throw new Error("Guarded purchase evidence mismatch.");
@@ -25,33 +23,27 @@ function decode(bytes) {
   );
 }
 
-// Preserve whitespace in strings (including RPC logs). Reject ambiguous
-// duplicate fields, escaped alternative spellings and lossy JSON numbers.
-function parse(bytes) {
-  const text = decode(bytes);
-  const data = JSON.parse(text);
-  const compact = text.replace(/"(?:[^"\\]|\\.)*"|[ \t\n\r]+/g, (token) =>
-    token.startsWith('"') ? token : "",
-  );
-  requireMatch(JSON.stringify(data) === compact);
-  return data;
-}
-
-function readPurchase(orderFile, resultFile, orderSha256) {
+function readPurchase(orderFile, resultFile, orderSha256, resultPin) {
   checkPin(orderSha256);
-  const orderJson = decode(readPacket(orderFile, 16384));
-  const resultBytes = readPacket(resultFile, 131072);
+  // An omitted pin keeps the original behavior. Reject explicit empty,
+  // undefined or repeated pins instead of silently skipping the check.
+  requireMatch(resultPin.length <= 1);
+  const pinned = resultPin.length === 1;
+  if (pinned) checkPin(resultPin[0]);
   return {
-    input: { orderJson, orderSha256, record: parse(resultBytes) },
-    resultSha256: digest(resultBytes),
+    orderJson: decode(readPacket(orderFile, 16384)),
+    orderSha256,
+    resultBytes: readPacket(resultFile, 131072),
+    ...(pinned && { resultSha256: resultPin[0] }),
   };
 }
 
-function summary(verified, orderSha256, resultSha256) {
+function summary(verified, orderSha256) {
   // Nothing from free-form fields in a report should enter an agent's context.
   return {
     orderSha256,
-    resultSha256,
+    resultSha256: verified.resultSha256,
+    ...(verified.resultDigestChecked && { resultDigestChecked: true }),
     version: verified.version,
     scope: verified.evidence,
     feeFreeRehearsal: verified.feeLamports === "0",
@@ -72,18 +64,24 @@ function summary(verified, orderSha256, resultSha256) {
   };
 }
 
-export function verifyPurchaseFiles(orderFile, resultFile, orderSha256) {
-  const { input, resultSha256 } = readPurchase(
+export function verifyPurchaseFiles(
+  orderFile,
+  resultFile,
+  orderSha256,
+  ...resultPin
+) {
+  const input = readPurchase(
     orderFile,
     resultFile,
     orderSha256,
+    resultPin,
   );
-  const verified = verifyGuardedOrderReport(input);
-  return Object.freeze(summary(verified, orderSha256, resultSha256));
+  const verified = verifyGuardedOrderReportBytes(input);
+  return Object.freeze(summary(verified, orderSha256));
 }
 
-// The caller supplies all three pins independently. Never infer a pin from
-// the report or snapshot, or fall back to a balance-only check on failure.
+// The order, snapshot and program pins remain mandatory even if the caller
+// also pins the report. Never fall back to balance-only checks on failure.
 export function verifyPurchaseSnapshotFiles(
   orderFile,
   resultFile,
@@ -91,23 +89,25 @@ export function verifyPurchaseSnapshotFiles(
   snapshotFile,
   snapshotSha256,
   programSha256,
+  ...resultPin
 ) {
   try {
     checkPin(snapshotSha256);
     checkPin(programSha256);
-    const { input, resultSha256 } = readPurchase(
+    const input = readPurchase(
       orderFile,
       resultFile,
       orderSha256,
+      resultPin,
     );
-    const verified = verifyGuardedOrderSnapshot({
+    const verified = verifyGuardedOrderSnapshotBytes({
       ...input,
       snapshotJson: decode(readPacket(snapshotFile, 65536)),
       snapshotSha256,
       programSha256,
     });
     return Object.freeze({
-      ...summary(verified, orderSha256, resultSha256),
+      ...summary(verified, orderSha256),
       snapshotMatched: verified.snapshotMatched,
       reportedBlockTimeStatus: verified.reportedBlockTimeStatus,
       snapshotSha256: verified.snapshotSha256,
