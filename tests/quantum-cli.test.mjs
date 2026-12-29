@@ -74,6 +74,7 @@ test("CLI documents its modes and labels raw budget input", () => {
     "--expect-id",
     "--transaction-sha256",
     "--require-evidence-pins",
+    "--require-feasible-samples",
   ])
     assert.ok(help.includes(flag));
   const budget = run(["budget", "167059"]);
@@ -251,4 +252,21 @@ test("simulation pins the entire JSON file and rejects missing or invalid pins b
   run([...args, input + ".link.json", ...digest], 2);
   linkSync(input, input + ".hard.json");
   run([...args, input, ...digest], 2);
+});
+
+test("CLI can require a feasible sample count before contacting Edgenet", () => {
+  const flag = "--require-feasible-samples";
+  const args = ["simulate", "--edgenet", native];
+  const single = [...args, "--samples", "1"];
+  // The default shim exits 99 on any fetch, including the genesis check.
+  run([...single, flag, "--min-samples", "2"], 2);
+  run([...args, flag, "--min-samples", "4"], 2);
+  run([...args, flag, "--samples", "10", "--min-samples", "11"], 2);
+  run([...single, flag, flag], 2);
+  run(["simulate", native, flag], 2);
+  run(["measure", native, flag], 2);
+  run([...single, flag, "--require-evidence-pins"], 2);
+  run([...single, "--min-samples", "2"], 1, mock());
+  run([...single, flag, "--min-samples", "1"], 0, mock());
+  run([...single, flag, "--max-cu", "100"], 1, mock());
 });

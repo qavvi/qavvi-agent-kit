@@ -255,25 +255,34 @@ function distribution(values) {
   };
 }
 
+const optionsError =
+  "Expected 1 to 10 samples, an optional signal and an optional progress callback.";
+
+// Internal to the SDK. The budget preflight and the RPC loop must agree
+// on the exact attempt count, including when the caller omits samples.
+export function edgenetSampleCount(samples = 3) {
+  check(
+    Number.isSafeInteger(samples) && samples >= 1 && samples <= 10,
+    optionsError,
+  );
+  return samples;
+}
+
 export async function benchmarkEdgenet(wire, options = {}) {
-  const error =
-    "Expected 1 to 10 samples, an optional signal and an optional progress callback.";
   check(
     options &&
       Object.getPrototypeOf(options) === Object.prototype &&
       Reflect.ownKeys(options).every((name) =>
         ["samples", "signal", "onProgress"].includes(name),
       ),
-    error,
+    optionsError,
   );
-  const { samples = 3, signal, onProgress } = options;
+  const samples = edgenetSampleCount(options.samples);
+  const { signal, onProgress } = options;
   check(
-    Number.isSafeInteger(samples) &&
-      samples >= 1 &&
-      samples <= 10 &&
-      (signal === undefined || signal instanceof AbortSignal) &&
+    (signal === undefined || signal instanceof AbortSignal) &&
       (onProgress === undefined || typeof onProgress === "function"),
-    error,
+    optionsError,
   );
   active(signal);
   const redacted = simulationWire(wire);

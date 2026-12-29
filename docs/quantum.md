@@ -69,6 +69,19 @@ The planner adds headroom to the **maximum** observed CU, rounding up. Its defau
 
 This command accepts a signed v2 binary or a base64 RPC record with a `.json` extension. The SDK checks signatures locally and removes transaction signatures from an in-memory copy. The public Edgenet RPC still receives account addresses, instruction data and signatures embedded in instructions. Only use public test inputs. Each attempt checks the genesis hash before [simulation](https://solana.com/docs/rpc/http/simulatetransaction), replaces the blockhash and skips RPC signature verification. A failed or unmetered attempt suppresses the recommendation. A simulation uses current network state and may differ from an archived record.
 
+### Skip a simulation that cannot meet your sample policy
+
+In this source checkout, add `--require-feasible-samples` to `simulate` or pass `requireFeasibleSamples: true` to `simulateQuantumBudget`. The following example deliberately requests too few attempts. It exits with code 2 before the genesis check or any transaction upload.
+
+```sh
+node cli/quantum.mjs simulate --edgenet benchmarks/readiness-transfer.json \
+  --samples 1 --min-samples 2 --require-feasible-samples
+```
+
+Edgenet allows 1 to 10 attempts and defaults to 3. The minimum defaults to 1. With the guard enabled, a minimum of 4 requires an explicit count of at least 4. The SDK rejects an impossible plan with a `RangeError` and makes no progress callbacks. It never increases the count. A feasible plan still contacts Edgenet after local checks and can fail the CU policy or simulation.
+
+Leave the option off to collect measurements even when there are too few attempts to pass. A complete but undersized batch then reports `passes: false` with no recommended limit and CLI exit code 1.
+
 ### Check a file before sharing it with Edgenet
 
 These options require the 0.38.0 candidate. Run the command from the Agent Kit root after `npm ci`. It contacts Edgenet with a public example after the transaction ID and file digest match.
