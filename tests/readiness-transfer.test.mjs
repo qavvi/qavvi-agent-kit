@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
-import { matchesSolTransfer } from "../src/capsules/readiness-execution.js";
+import {
+  matchedSolSenderScheme,
+  matchesSolTransfer,
+} from "../src/capsules/readiness-execution.js";
 import {
   assessReadiness,
   fetchReadinessExecution,
@@ -182,8 +185,16 @@ test("check signed v0 and v2 instructions independently of replay, ID, scheme an
   const report = assessReadiness(mainnet, {
     expectedSolTransfer,
     requireMlDsa44: true,
+    requireMlDsa44Sender: true,
   });
   assert.deepEqual(report.issues, ["ed25519-present"]);
+  assert.equal(report.solSenderScheme, "Ed25519");
+  const senderOnly = assessReadiness(mainnet, {
+    expectedSolTransfer,
+    requireMlDsa44Sender: true,
+    signerPlan: ["ML-DSA-44"],
+  });
+  assert.deepEqual(senderOnly.issues, ["sender-not-ml"]);
   assert.deepEqual(report.policy.expectedSolTransfer, expectedSolTransfer);
   const input = signedBytesFromRecord(native.record);
   const controls = {
@@ -236,6 +247,94 @@ test("a sponsored transfer binds the sender separately from the fee payer across
   }
 });
 
+test("an ML sponsor and a two-ML plan cannot satisfy the SOL sender policy", () => {
+  for (const { wireBase64, payer } of mixed) {
+    const bytes = Buffer.from(wireBase64, "base64");
+    const policy = {
+      expectedFeePayer: payer,
+      requireMlDsa44Payer: true,
+      signerPlan: ["ML-DSA-44", "ML-DSA-44"],
+    };
+    const unpinned = assessReadiness(bytes, policy);
+    assert.equal(Object.hasOwn(unpinned, "solSenderScheme"), false);
+    assert.equal(Object.hasOwn(unpinned.policy, "requireMlDsa44Sender"), false);
+    const order = { ...policy, expectedSolTransfer: sponsored };
+    const matched = assessReadiness(bytes, order);
+    assert.equal(matched.passesPolicy, true);
+    assert.equal(matched.solSenderScheme, "Ed25519");
+    assert.equal(matched.inspection.feePayerScheme, "ML-DSA-44");
+    assert.equal(matched.signerPlan.mlDsa44, 2);
+    const strict = { ...order, requireMlDsa44Sender: true };
+    const failed = assessReadiness(bytes, strict);
+    assert.equal(failed.passesPolicy, false);
+    assert.equal(failed.policy.requireMlDsa44Sender, true);
+    assert.equal(failed.solSenderScheme, "Ed25519");
+    assert.deepEqual(failed.issues, ["sender-not-ml"]);
+    assert.deepEqual(
+      assessReadiness(bytes, { ...strict, minFreeBytes: 529 }).issues,
+      ["insufficient-room", "sender-not-ml"],
+    );
+    assert.throws(
+      () => assessReadiness(bytes, {
+        ...strict, expectedSolTransfer: { ...sponsored, sender: payer },
+      }),
+      /expected SOL transfer/,
+    );
+  }
+});
+
+test("when one signer pays and sends, both role requirements check that signature", () => {
+  const strict = { expectedSolTransfer: terms, requireMlDsa44Sender: true };
+  const ed = assessReadiness(wire, strict);
+  assert.equal(ed.solSenderScheme, "Ed25519");
+  assert.deepEqual(ed.issues, ["sender-not-ml"]);
+  const both = { ...strict, requireMlDsa44Payer: true };
+  assert.deepEqual(assessReadiness(wire, both).issues, [
+    "payer-not-ml", "sender-not-ml",
+  ]);
+  assert.deepEqual(
+    assessReadiness(wire, { ...both, requireMlDsa44: true }).issues,
+    ["ed25519-present"],
+  );
+  const ml = assessReadiness(signedBytesFromRecord(native.record), {
+    ...strict, expectedSolTransfer: { ...terms, sender: native.sender },
+  });
+  assert.equal(ml.passesPolicy, true);
+  assert.equal(ml.solSenderScheme, "ML-DSA-44");
+  assert.equal(Object.hasOwn(ml, "execution"), false);
+});
+
+test("the sender requirement needs an approved order and a captured boolean", () => {
+  for (const requireMlDsa44 of [true, false])
+    assert.throws(
+      () => assessReadiness(wire, { requireMlDsa44Sender: true, requireMlDsa44 }),
+      /expected SOL transfer/,
+    );
+  const optional = assessReadiness(wire, { requireMlDsa44Sender: false });
+  assert.equal(optional.policy.requireMlDsa44Sender, false);
+  assert.equal(Object.hasOwn(optional, "solSenderScheme"), false);
+  let reads = 0;
+  const key = "requireMlDsa44Sender";
+  const pin = { expectedSolTransfer: terms };
+  for (const policy of [
+    ...[1, null, undefined, "false", ""].map(value => ({ ...pin, [key]: value })),
+    Object.assign(Object.create({ [key]: true }), pin),
+    Object.defineProperty({ ...pin }, key, { value: false }),
+    { ...pin, get requireMlDsa44Sender() { reads++; return false; } },
+  ]) assert.throws(() => assessReadiness(wire, policy), /readiness policy/);
+  assert.equal(reads, 0);
+  const mutable = {
+    ...pin,
+    requireMlDsa44Sender: true,
+    get minFreeBytes() {
+      this.requireMlDsa44Sender = false;
+      return 0;
+    },
+  };
+  assert.deepEqual(assessReadiness(wire, mutable).issues, ["sender-not-ml"]);
+  assert.equal(mutable.requireMlDsa44Sender, false);
+});
+
 test("one matching payment leg in a swap or a v1 gate is insufficient", () => {
   const swap = load("examples/solana/edgenet-ml-dsa-swap.json").record;
   const paymentLeg = verifyReadinessExecution(signedBytesFromRecord(swap), swap)
@@ -270,6 +369,17 @@ test("direct transfer matching checks static privileges, exact opcode and all 64
     instructions: [{ ...ix, ...overrides }],
   });
   assert.equal(matchesSolTransfer(tx, sponsored), true);
+  // Synthetic reversed roles only. The signed fixture has an ML payer.
+  const reversed = {
+    ...tx,
+    feePayerScheme: "Ed25519",
+    signers: [
+      { ...tx.signers[0], scheme: "Ed25519" },
+      { ...tx.signers[1], scheme: "ML-DSA-44" },
+    ],
+  };
+  assert.equal(matchedSolSenderScheme(reversed, sponsored), "ML-DSA-44");
+  assert.equal(matchedSolSenderScheme(reversed, terms), undefined);
   for (const layout of [
     { ...tx, lookupCount: 1 },
     { ...tx, unresolvedAccountCount: 1 },

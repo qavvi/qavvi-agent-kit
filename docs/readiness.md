@@ -75,6 +75,7 @@ npx --no-install qavvi-readiness signed.bin --require-ml-payer --signer-plan ML-
 ```
 
 * `--require-ml-payer` checks the actual fee payer. An Ed25519 payer fails with `payer-not-ml`, even if the plan upgrades it. The stricter `--require-ml` checks all current signatures and reports `ed25519-present` for any Ed25519 signer.
+* In this checkout, [check the SOL sender separately](#check-the-sol-sender-separately) when the service pays the fee for a customer's transfer.
 * `--signer-plan` takes one scheme per signer in signed order, payer first. Separate `Ed25519` and `ML-DSA-44` entries with commas and no spaces. Existing ML-DSA-44 signers must stay ML-DSA-44. Invalid plans exit 2.
 * `--min-free` always applies to the full migration. An unresolved lookup table leaves both projections unavailable and fails the size check.
 
@@ -171,6 +172,45 @@ In the SDK, pass `assessReadiness(wire, { expectedSolTransfer: { sender, recipie
 The check accepts one direct System Program transfer. The sender signs and can pay the fee or have a separate signer sponsor it. Only these signers, the writable recipient and the read-only System Program may appear. Extra instructions, swaps and address lookups fail this check. Use `--expect-fee-payer` to require a particular sponsor.
 
 Matching the signed instruction leaves fees, total debit, execution and settlement unchecked. A failed transaction can still match an order. Check the execution result and enforce your own fee and duplicate-payment rules before crediting anyone.
+
+## Check the SOL sender separately
+
+A sponsor can pay the fee with an ML-DSA-44 signature while the wallet sending SOL still signs with Ed25519. To require the wallet to migrate, add `--require-ml-sender` to the [direct transfer check](#match-a-single-sol-transfer-to-an-order). Use this source revision or a package built from it. The published 0.37.0 package predates this option.
+
+Try the archived Edgenet transfer from the repository root. The sender pays its own fee. The result includes `solSenderScheme: "ML-DSA-44"` and `ok: true`.
+
+```sh
+node cli/readiness.mjs benchmarks/readiness-transfer.json \
+  --expect-sender DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL \
+  --expect-recipient H6JENrXn4t75FSeYDHMxUBYQdTPQp1twK3YzRNpqA7sK \
+  --expect-lamports 1000000 --require-ml-sender
+```
+
+This signed synthetic example uses a separate sponsor. Both signers fit the projected ML layout. The sender fails the signature requirement.
+
+```js
+import { readFileSync } from "node:fs";
+import { assessReadiness } from "qavvi-agent-kit/solana/readiness";
+
+const path = "tests/interop/solana-kit/fixtures/mixed.json";
+const fixture = JSON.parse(readFileSync(path, "utf8")).find(row => row.name === "original");
+const result = assessReadiness(Buffer.from(fixture.wireBase64, "base64"), {
+  expectedSolTransfer: {
+    sender: "Bow1CGKGDB9mNxeWdw85E2aCthQ1oZX4oFEe7fYT17ew",
+    recipient: "79cu2QNvp92chEmBhBgcUfERDT9KHnUcr8eiJb5WzKML",
+    lamports: "1",
+  },
+  requireMlDsa44Sender: true,
+  requireMlDsa44Payer: true,
+  signerPlan: ["ML-DSA-44", "ML-DSA-44"],
+});
+console.log(result.inspection.feePayerScheme, result.solSenderScheme); // ML-DSA-44 Ed25519
+console.log(result.passesPolicy, result.issues.join(",")); // false sender-not-ml
+```
+
+The SDK and CLI report `solSenderScheme` only after the signed instruction matches all three order terms. Missing or mismatched terms throw in the SDK and exit 2 in the CLI. When both roles require ML-DSA-44, an Ed25519 signer covering both produces `payer-not-ml` and `sender-not-ml`. With `--require-ml` the single issue `ed25519-present` covers all signers. The order is still required if the sender flag is set.
+
+With `--require-ml-sender`, a local signature policy or size failure exits 1 and skips optional RPC calls, record saves, VM replay and simulation. The CLI still checks any supplied local record. A passing signature check alone says nothing about execution or settlement. The [Readiness Action](https://github.com/qavvi/solana-readiness-action/blob/6df0eb8017ae2663b79bb60874e9011e74b9acde/README.md#check-the-sol-sender-separately) supports the same role checks in CI.
 
 ## Check a SOL transfer against a fee ceiling
 

@@ -248,6 +248,14 @@ export function matchesSolTransfer(tx, expected) {
   );
 }
 
+// Only the matched System instruction binds its source account to a
+// verified signer. A separate fee payer occupies the first signer slot.
+export function matchedSolSenderScheme(tx, expected) {
+  if (!matchesSolTransfer(tx, expected)) return;
+  const [source] = tx.instructions[0].accountIndices;
+  return tx.signers[source].scheme;
+}
+
 function replayTransfers(tx, amounts, state, meta) {
   check(
     empty(meta.innerInstructions) &&

@@ -157,7 +157,9 @@ test("an operator can bind a direct SOL order without exposing it to the agent",
   pins.expectedSolTransfer.lamports = "2";
   pins.expectedSolTransfer = undefined;
   const report = await result(c);
-  assert.deepEqual(report, { ...before, solTransferMatched: true });
+  assert.deepEqual(report, {
+    ...before, solTransferMatched: true, solSenderScheme: "ML-DSA-44", requiresMlDsa44Sender: false,
+  });
   assert.equal(report.passesPolicy, true);
   assert.equal(report.settlementVerified, false);
   for (const args of [{ ...order }, { expectedSolTransfer: order }, { lamports: "2" }]) {
@@ -180,7 +182,7 @@ test("an operator can bind a direct SOL order without exposing it to the agent",
   assert.equal(network.mock.callCount(), 0);
 });
 
-test("the sponsor differs from the sender and a match cannot override payer policy", async (t) => {
+test("the operator can require an ML sender even when the sponsor and reported fee pass", async (t) => {
   const row = JSON.parse(readFileSync("tests/interop/solana-kit/fixtures/mixed.json"))[0];
   const pins = {
     ...fileIn(t, Buffer.from(row.wireBase64, "base64")),
@@ -192,13 +194,36 @@ test("the sponsor differs from the sender and a match cannot override payer poli
     },
   };
   assert.notEqual(row.payer, pins.expectedSolTransfer.sender);
-  assert.equal((await result(await connect(t, pins))).solTransferMatched, true);
+  const observed = await result(await connect(t, pins));
+  assert.equal(observed.solTransferMatched, true);
+  assert.equal(observed.solSenderScheme, "Ed25519");
+  assert.equal(observed.requiresMlDsa44Sender, false);
+  assert.equal(observed.feePayerScheme, "ML-DSA-44");
+  assert.equal(observed.passesPolicy, true);
+  const config = { ...pins, requireMlDsa44Sender: true };
+  const strict = await connect(t, config);
+  config.requireMlDsa44Sender = false;
+  const failed = await result(strict);
+  assert.deepEqual(failed, {
+    ...observed, requiresMlDsa44Sender: true, passesPolicy: false, issues: ["sender-not-ml"],
+  });
+  for (const args of [
+    { requireMlDsa44Sender: false }, { requiresMlDsa44Sender: false },
+    { solSenderScheme: "ML-DSA-44" }, { expectedSolTransfer: pins.expectedSolTransfer },
+  ]) {
+    const reply = await call(strict, args);
+    assert.equal(reply.isError, true);
+    for (const pin of [row.payer, pins.expectedSolTransfer.sender, pins.expectedSolTransfer.recipient])
+      assert.ok(!JSON.stringify(reply).includes(pin));
+  }
+  assert.deepEqual(await result(strict), failed);
   await rejected(await connect(t, {
-    ...pins, expectedSolTransfer: { ...pins.expectedSolTransfer, sender: row.payer },
+    ...pins, requireMlDsa44Sender: true,
+    expectedSolTransfer: { ...pins.expectedSolTransfer, sender: row.payer },
   }));
   // Synthetic balance evidence for the archived mixed-signature wire.
   const record = {
-    slot: 1, version: 2, transaction: [row.wireBase64, "base64"],
+    slot: 1, version: 2, transaction: [row.wireBase64, "base64"], solSenderScheme: "ML-DSA-44",
     meta: {
       fee: 10000, err: null, preBalances: [2000000, 2000000, 2000000, 1],
       postBalances: [1990000, 1999999, 2000001, 1],
@@ -206,13 +231,18 @@ test("the sponsor differs from the sender and a match cannot override payer poli
   };
   const sponsor = () => connect(t, {
     ...fileIn(t, JSON.stringify(record), ".json"), expectedFeePayer: row.payer,
-    expectedSolTransfer: pins.expectedSolTransfer, maxFeeLamports: "10000",
+    expectedSolTransfer: pins.expectedSolTransfer, maxFeeLamports: "10000", requireMlDsa44Sender: true,
   });
-  assert.equal((await result(await sponsor())).feeWithinLimit, true);
+  assert.deepEqual(await result(await sponsor()), {
+    ...failed, scope: "signed-transaction-and-reported-balances",
+    balanceReplayVerified: true, feeWithinLimit: true,
+  });
   record.meta.postBalances[0]++;
   record.meta.postBalances[1]--;
   await rejected(await sponsor());
+});
 
+test("a matched self-funded transfer can fail both payer and sender policies", async (t) => {
   const file = resolve("examples/solana/public-payment/transaction.json");
   const sender = "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk";
   const classic = {
@@ -230,6 +260,57 @@ test("the sponsor differs from the sender and a match cannot override payer poli
   assert.equal(replay.feeWithinLimit, true);
   assert.equal(replay.passesPolicy, false);
   assert.deepEqual(replay.issues, ["payer-not-ml"]);
+  const both = await result(await connect(t, {
+    ...classic, maxFeeLamports: "5000", requireMlDsa44Sender: true,
+  }));
+  assert.deepEqual(both, {
+    ...replay, requiresMlDsa44Sender: true, solSenderScheme: "Ed25519",
+    issues: ["payer-not-ml", "sender-not-ml"],
+  });
+  for (const pin of [classic.file, classic.sha256, ...Object.values(classic.expectedSolTransfer), "5000"])
+    assert.ok(!JSON.stringify(both).includes(pin));
+});
+
+test("sender enforcement requires an explicit operator boolean and an approved SOL order", async (t) => {
+  const invalid = (readiness) => assert.throws(() => createServer({}, { readiness }), {
+    message: "Invalid readiness file or pins.",
+  });
+  const pins = { ...transfer, expectedSolTransfer: order };
+  invalid({ ...transfer, requireMlDsa44Sender: true });
+  invalid({ requireMlDsa44Sender: false });
+  for (const requireMlDsa44Sender of [undefined, null, 0, 1, "true", "false", ""])
+    invalid({ ...pins, requireMlDsa44Sender });
+  let reads = 0;
+  invalid(Object.assign(Object.create({ requireMlDsa44Sender: false }), pins));
+  invalid(Object.defineProperty({ ...pins }, "requireMlDsa44Sender", { value: true }));
+  invalid({ ...pins, get requireMlDsa44Sender() { reads++; return false; } });
+  assert.equal(reads, 0);
+  assert.deepEqual(await result(await connect(t, { ...transfer, requireMlDsa44Sender: false })),
+    await result(await connect(t, transfer)));
+  const strict = await result(await connect(t, { ...pins, requireMlDsa44Sender: true }));
+  assert.equal(strict.solSenderScheme, "ML-DSA-44");
+  assert.equal(strict.requiresMlDsa44Sender, true);
+  assert.equal(strict.passesPolicy, true);
+});
+
+test("the sender environment flag accepts only explicit true or false strings when set", () => {
+  const setting = "QAVVI_READINESS_REQUIRE_ML_SENDER";
+  const env = {
+    QAVVI_READINESS_FILE: transfer.file, QAVVI_READINESS_SHA256: transfer.sha256,
+    QAVVI_READINESS_FEE_PAYER: transfer.expectedFeePayer,
+  };
+  const invalid = (input) => assert.throws(() =>
+    createServer({}, { readiness: readinessFromEnvironment(input) }), /Invalid readiness file or pins/);
+  invalid({ [setting]: "false" });
+  invalid({ ...env, [setting]: "true" });
+  for (const value of ["", "False", "TRUE", "0", "1", "false ", false, true, undefined])
+    invalid({ ...env, [setting]: value });
+  let reads = 0;
+  invalid(Object.assign(Object.create({ [setting]: "false" }), env));
+  invalid({ ...env, get [setting]() { reads++; return "false"; } });
+  assert.equal(reads, 0);
+  assert.deepEqual(readinessFromEnvironment({ ...env, [setting]: "false" }),
+    { ...transfer, requireMlDsa44Sender: false });
 });
 
 test("missing, computed or ambiguous order terms cannot silently disable the check", () => {
@@ -425,6 +506,7 @@ test("a fresh digest cannot rescue missing, failed or inconsistent fee evidence"
   ]) {
     const { file, sha256 } = fileIn(t, JSON.stringify(record), ".json");
     await rejected(await connect(t, { ...budget, file, sha256 }));
+    await rejected(await connect(t, { ...budget, file, sha256, requireMlDsa44Sender: true }));
   }
   for (const change of [
     { expectedFeePayer: payer.address },
@@ -463,24 +545,31 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
   for (const partial of [
     { QAVVI_READINESS_MAX_FEE_LAMPORTS: "5000" },
     { ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: "" },
+    { ...env, QAVVI_READINESS_REQUIRE_ML_SENDER: "private-invalid-flag" },
   ]) {
     const run = spawnSync(process.execPath, args, { env: partial, encoding: "utf8" });
     assert.equal(run.status, 1);
     assert.equal(run.stdout, "");
     assert.match(run.stderr, /Invalid readiness file or pins/);
+    assert.doesNotMatch(run.stderr, /private-invalid-flag/);
     for (const pin of Object.values(env)) assert.ok(!run.stderr.includes(pin));
   }
   for (const limit of ["5000", "4999"]) {
     const c = client();
     try {
       await c.connect(new StdioClientTransport({
-        command: process.execPath, args, env: { ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit },
+        command: process.execPath, args, env: {
+          ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit, QAVVI_READINESS_REQUIRE_ML_SENDER: "true",
+        },
       }));
       if (limit === "4999") await rejected(c);
       else {
         const report = await result(c);
         assert.equal(report.balanceReplayVerified, true);
         assert.equal(report.feeWithinLimit, true);
+        assert.equal(report.solSenderScheme, "ML-DSA-44");
+        assert.equal(report.requiresMlDsa44Sender, true);
+        assert.equal(report.passesPolicy, true);
         assert.equal(report.executionVerified, false);
         assert.equal(report.settlementVerified, false);
         assert.equal(report.currentAuthorityVerified, false);

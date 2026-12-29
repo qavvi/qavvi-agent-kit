@@ -16,12 +16,14 @@ export function readinessFromEnvironment(env) {
     "QAVVI_READINESS_SENDER", "QAVVI_READINESS_RECIPIENT", "QAVVI_READINESS_LAMPORTS",
   ];
   const limit = "QAVVI_READINESS_MAX_FEE_LAMPORTS";
+  const senderFlag = "QAVVI_READINESS_REQUIRE_ML_SENDER";
   const supplied = (key) => key in env;
   const value = (key) => Object.getOwnPropertyDescriptor(env, key)?.value;
   // Even one empty setting must trigger validation of its whole group.
   const hasOrder = order.some(supplied);
   const hasLimit = supplied(limit);
-  if (!hasLimit && !hasOrder && !base.some(supplied)) return undefined;
+  const hasSenderFlag = supplied(senderFlag);
+  if (!hasSenderFlag && !hasLimit && !hasOrder && !base.some(supplied)) return undefined;
   const [file, sha256, expectedFeePayer] = base.map(value);
   const config = { file, sha256, expectedFeePayer };
   if (hasOrder) {
@@ -29,6 +31,12 @@ export function readinessFromEnvironment(env) {
     config.expectedSolTransfer = { sender, recipient, lamports };
   }
   if (hasLimit) config.maxFeeLamports = value(limit);
+  if (hasSenderFlag) {
+    const flag = Object.getOwnPropertyDescriptor(env, senderFlag);
+    if (!flag?.enumerable || !Object.hasOwn(flag, "value") || (flag.value !== "true" && flag.value !== "false"))
+      throw Error("Invalid readiness file or pins.");
+    config.requireMlDsa44Sender = flag.value === "true";
+  }
   return config;
 }
 
@@ -36,10 +44,12 @@ export function readinessFromEnvironment(env) {
 // must not silently disable a check or change it between calls.
 export function createReadinessReader(config) {
   let file, sha256, expectedFeePayer, expectedSolTransfer, json, budget;
+  let requireMlDsa44Sender = false;
   try {
     expectedSolTransfer = transferPin(config);
     const hasLimit = "maxFeeLamports" in config;
-    const count = 3 + (expectedSolTransfer ? 1 : 0) + (hasLimit ? 1 : 0);
+    const hasSenderFlag = "requireMlDsa44Sender" in config;
+    const count = 3 + (expectedSolTransfer ? 1 : 0) + Number(hasLimit) + Number(hasSenderFlag);
     if (Reflect.ownKeys(config).length !== count) throw Error();
     const own = Object.getOwnPropertyDescriptors(config);
     file = own.file?.value;
@@ -54,6 +64,14 @@ export function createReadinessReader(config) {
       !/^[0-9a-f]{64}$/.test(sha256)
     ) throw Error();
     json = extname(file) === ".json";
+    if (hasSenderFlag) {
+      if (!Object.hasOwn(own, "requireMlDsa44Sender")) throw Error();
+      const flag = own.requireMlDsa44Sender;
+      if (!flag.enumerable || !Object.hasOwn(flag, "value") ||
+          typeof flag.value !== "boolean" || (flag.value && !expectedSolTransfer))
+        throw Error();
+      requireMlDsa44Sender = flag.value;
+    }
     if (hasLimit) {
       if (!json || !expectedSolTransfer || !own.maxFeeLamports?.enumerable) throw Error();
       const maxFeeLamports = own.maxFeeLamports.value;
@@ -86,9 +104,9 @@ export function createReadinessReader(config) {
       } else {
         wire = json ? signedWireFromJson(bytes) : bytes;
       }
-      const { inspection: tx, passesPolicy, issues } = assessReadiness(wire, {
+      const { inspection: tx, solSenderScheme, passesPolicy, issues } = assessReadiness(wire, {
         expectedFeePayer,
-        ...(expectedSolTransfer && { expectedSolTransfer }),
+        ...(expectedSolTransfer && { expectedSolTransfer, requireMlDsa44Sender }),
         requireMlDsa44Payer: true,
       });
 
@@ -101,7 +119,9 @@ export function createReadinessReader(config) {
         }),
         signaturesVerified: tx.signaturesVerified,
         feePayerMatched: true,
-        ...(expectedSolTransfer && { solTransferMatched: true }),
+        ...(expectedSolTransfer && {
+          solTransferMatched: true, solSenderScheme, requiresMlDsa44Sender: requireMlDsa44Sender,
+        }),
         feePayerScheme: tx.feePayerScheme,
         format: tx.format,
         mlDsa44: tx.mlDsa44,

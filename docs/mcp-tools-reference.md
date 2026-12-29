@@ -46,7 +46,7 @@ For your own transaction, configure the bridge with independently approved value
 
 Leaving all readiness variables unset hides the tool. Partial configuration stops startup. The agent cannot supply a path or override the pins. A changed file, invalid signature or wrong payer returns a tool error. The result excludes addresses, order amounts, file paths, digests and transaction bytes.
 
-Check `passesPolicy` separately from `signaturesVerified`. A valid Ed25519 payer produces `payer-not-ml`. A classical cosigner is allowed when the payer uses ML-DSA-44 and the full migration fits. An unavailable projection or an oversized transaction fails the policy.
+Check `passesPolicy` separately from `signaturesVerified`. A valid Ed25519 payer produces `payer-not-ml`. By default a classical cosigner is allowed when the payer uses ML-DSA-44 and the full migration fits. An unavailable projection or an oversized transaction fails the policy.
 
 ### Match a direct SOL order
 
@@ -87,6 +87,19 @@ The saved Edgenet transfer reports a fee of 5,000 lamports. Call `verify_transac
 - Check `passesPolicy` separately. An Ed25519 payer can pass the fee check and fail the migration policy.
 
 The file digest identifies the reviewed bytes. It cannot authenticate the network or prove execution, settlement, finality or current authority. Never use this report to authorize a transfer or grant credit.
+
+### Require an ML-DSA-44 sender
+
+An ML-DSA-44 sponsor can pay fees for an Ed25519 sender. To require both signatures to use ML-DSA-44, keep the [six order settings](#match-a-direct-sol-order), stop the bridge and restart it with the sender requirement enabled. A fee ceiling is optional.
+
+```sh
+export QAVVI_READINESS_REQUIRE_ML_SENDER=true
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_transaction_readiness` with `{}`. Require `passesPolicy`, `solTransferMatched` and `requiresMlDsa44Sender` to be true and `solSenderScheme` to equal `ML-DSA-44`. Older bridges may ignore the setting. The archived Edgenet example passes. With a [signed mixed transfer](readiness.md#check-the-sol-sender-separately), the order can match and the fee check can pass while `passesPolicy` is false with `sender-not-ml`.
+
+Only the operator can set this requirement. Use lowercase `true` or `false` in the environment, or a boolean `requireMlDsa44Sender` in the embedded readiness configuration. Enabling it requires all three order terms. With the setting unset or false, a matched order reports the sender scheme and `requiresMlDsa44Sender: false`. Both fields are absent without an order. The payer requirement stays enabled.
 
 ## Read a mainnet price
 

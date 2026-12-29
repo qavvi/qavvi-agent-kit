@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { readPacket } from "./vote-input.mjs";
 import { decodeRecordJson } from "../src/capsules/readiness-archive.js";
+import { amount } from "../src/capsules/wire.js";
 import {
   assessReadiness,
   benchmarkEdgenet,
@@ -43,6 +44,10 @@ Optional flags
   --min-free N       Require N free bytes after migrating all signers (default 0)
   --require-ml       Require all current signatures to be ML-DSA-44
   --require-ml-payer Require the current fee payer to use ML-DSA-44
+  --require-ml-sender
+                     Require the signed SOL sender to use ML-DSA-44. Supply all
+                     three transfer pins. A failed signer or size policy skips
+                     RPC, record saves, VM replay and simulation in this mode.
   --signer-plan LIST Estimate a v2 layout in signer order, e.g. ML-DSA-44,Ed25519
                      Payer first. No ML downgrades. Policy checks stay unchanged.
   --require-replay   Require successful supported local balance checks
@@ -101,6 +106,7 @@ async function run() {
       "min-free": str,
       "require-ml": flag,
       "require-ml-payer": flag,
+      "require-ml-sender": flag,
       "signer-plan": str,
       "require-replay": flag,
       simulate: str,
@@ -133,7 +139,11 @@ async function run() {
   const recipient = v["expect-recipient"];
   const lamports = v["expect-lamports"];
   let expectedSolTransfer;
-  if ([sender, recipient, lamports].some((value) => value !== undefined)) {
+  const requireSender = v["require-ml-sender"];
+  if (
+    requireSender ||
+    [sender, recipient, lamports].some((value) => value !== undefined)
+  ) {
     valid(v.id === undefined && sender && recipient && lamports);
     expectedSolTransfer = { sender, recipient, lamports };
   }
@@ -204,6 +214,7 @@ async function run() {
   if (expectedSolTransfer) phase += " and check the expected SOL transfer";
   const {
     inspection: tx,
+    solSenderScheme,
     signerPlan,
     policy,
     passesPolicy,
@@ -212,17 +223,26 @@ async function run() {
     minFreeBytes,
     requireMlDsa44: !!v["require-ml"],
     requireMlDsa44Payer: v["require-ml-payer"],
+    ...(requireSender && { requireMlDsa44Sender: true }),
     ...(expectedTransactionId !== undefined ? { expectedTransactionId } : {}),
     ...(expectedFeePayer !== undefined ? { expectedFeePayer } : {}),
     ...(expectedSolTransfer ? { expectedSolTransfer } : {}),
     signerPlan: plan?.split(","),
   });
+  // A stricter all-signer rule can replace the sender issue code. Gate
+  // disclosures on the whole local verdict, but still verify supplied records.
+  const blocked = requireSender && !passesPolicy;
   if (v.rpc) {
     phase = "read the finalized Edgenet transaction";
     if (transferBudget) phase += " and check the SOL fee ceiling";
-    ({ report, record } = await fetchReadinessExecution(
-      wire, transferBudget ? { transferBudget } : {},
-    ));
+    if (!blocked) {
+      ({ report, record } = await fetchReadinessExecution(
+        wire, transferBudget ? { transferBudget } : {},
+      ));
+    } else if (transferBudget) {
+      // Reject malformed limits even when the remote check is skipped.
+      amount(maxFeeLamports);
+    }
   } else if (transferBudget) {
     phase = "replay the SOL transfer and check the fee ceiling";
     report = verifyReadinessTransferBudget(wire, record, transferBudget);
@@ -230,7 +250,7 @@ async function run() {
     phase = "match the supplied execution record";
     report = verifyReadinessExecution(wire, record);
   }
-  if (v["save-record"]) {
+  if (v["save-record"] && !blocked) {
     phase = "write a new record file";
     writeFileSync(v["save-record"], JSON.stringify(record, null, 2) + "\n", {
       flag: "wx",
@@ -238,14 +258,14 @@ async function run() {
     });
   }
   let vm, simulation;
-  if (v.replay) {
+  if (v.replay && !blocked) {
     phase =
       "run the local VM. Provide a supported transfer record and install litesvm@1.6.4 and @solana/kit@8.7.0";
     valid(report?.balanceReplayVerified);
     const { replayReadinessVm } = await import("./readiness-vm.mjs");
     vm = await replayReadinessVm(wire, record);
   }
-  if (samples) {
+  if (samples && !blocked) {
     phase = "complete Edgenet simulation";
     simulation = await benchmarkEdgenet(wire, { samples });
   }
@@ -289,6 +309,7 @@ async function run() {
             }
           : {}),
         feePayerScheme: tx.feePayerScheme,
+        solSenderScheme,
         mlDsa44: tx.mlDsa44,
         ed25519: tx.ed25519,
         wireBytes: tx.wireBytes,

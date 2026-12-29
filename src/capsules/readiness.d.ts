@@ -10,6 +10,9 @@ export interface ReadinessPolicy {
   requireMlDsa44?: boolean;
   /** Require an actual ML-DSA-44 fee payer. Other signers may use Ed25519. */
   requireMlDsa44Payer?: boolean;
+  /** Require the matched SOL sender to sign with ML-DSA-44. When true,
+   * expectedSolTransfer is mandatory. A separate sponsor may use Ed25519. */
+  requireMlDsa44Sender?: boolean;
   /** Independently obtained ID. Throws on mismatch, including an explicitly
    * undefined value. Matching the signed envelope does not verify execution. */
   expectedTransactionId?: string;
@@ -30,6 +33,9 @@ export function assessReadiness(
 ): {
   inspection: ReadinessInspection;
   policy: ReadinessPolicy & { minFreeBytes: number; requireMlDsa44: boolean };
+  /** Actual signature scheme of the SOL sender. Only present after matching
+   * expectedSolTransfer. The signature does not establish execution. */
+  solSenderScheme?: ReadinessInspection["feePayerScheme"];
   /** Optional estimate only. The plan never changes passesPolicy. */
   signerPlan?: {
     feePayerScheme: ReadinessInspection["feePayerScheme"];
@@ -44,6 +50,7 @@ export function assessReadiness(
     | "insufficient-room"
     | "ed25519-present"
     | "payer-not-ml"
+    | "sender-not-ml"
   )[];
   passesPolicy: boolean;
 };

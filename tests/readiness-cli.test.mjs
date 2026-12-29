@@ -587,6 +587,98 @@ const transferPins = ({ sender, recipient, lamports }) => [
   String(lamports),
 ];
 
+test("CLI sender policy requires a complete local order before any lookup or save", (t) => {
+  const { invoke, cwd } = directory(t);
+  const pins = transferPins(native);
+  const requireSender = "--require-ml-sender";
+  assert.match(invoke(["--help"], 0), /--require-ml-sender/);
+  for (const args of [
+    ["--id", native.transactionId],
+    ["--id", native.transactionId, ...pins],
+    ["native.bin", "--require-ml", "--rpc", "--save-record", "copy.json"],
+    ["native.json", ...pins, requireSender],
+    ...[0, 2, 4].map((i) => ["native.bin", ...pins.toSpliced(i, 2), "--rpc"]),
+    ["native.bin", ...transferPins(legacy), "--rpc", "--simulate", "1"],
+  ]) {
+    const error = invoke([...args, requireSender], 2);
+    for (const address of [native.sender, native.recipient, legacy.sender])
+      assert.equal(error.includes(address), false);
+  }
+  assert.throws(() => statSync(join(cwd, "copy.json")), { code: "ENOENT" });
+  const strict = ["native.bin", ...pins, requireSender];
+  const local = invoke(strict, 0);
+  assert.equal(local.solSenderScheme, "ML-DSA-44");
+  assert.equal(local.policy.requireMlDsa44Sender, true);
+  assert.equal(local.execution, undefined);
+  const rpc = invoke([...strict, "--rpc", "--require-replay"], 0, mock);
+  assert.equal(rpc.execution.balanceReplayVerified, true);
+  assert.equal(rpc.execution.transfers[0].sender, "account[0]");
+  const over = invoke([...strict, "--min-free", "4295", "--rpc"], 1);
+  assert.deepEqual(over.issues, ["insufficient-room"]);
+  assert.equal(over.execution, undefined);
+});
+
+test("CLI sender policy uses the signed source even with a migrated sponsor and plan", (t) => {
+  const { invoke, put, cwd } = directory(t);
+  const { wireBase64, payer } = load("tests/interop/solana-kit/fixtures/mixed.json")[0];
+  put("mixed.bin", Buffer.from(wireBase64, "base64"));
+  const terms = {
+    sender: "Bow1CGKGDB9mNxeWdw85E2aCthQ1oZX4oFEe7fYT17ew",
+    recipient: "79cu2QNvp92chEmBhBgcUfERDT9KHnUcr8eiJb5WzKML",
+    lamports: "1",
+  };
+  const pins = [
+    "mixed.bin", ...transferPins(terms), "--expect-fee-payer", payer,
+    "--require-ml-payer", "--signer-plan", "ML-DSA-44,ML-DSA-44",
+  ];
+  const payerOnly = invoke(pins, 0);
+  assert.equal(payerOnly.feePayerScheme, "ML-DSA-44");
+  assert.equal(payerOnly.solSenderScheme, "Ed25519");
+  assert.equal(payerOnly.signerPlan.mlDsa44, 2);
+  assert.equal(Object.hasOwn(payerOnly.policy, "requireMlDsa44Sender"), false);
+  const strict = [...pins, "--require-ml-sender"];
+  const failed = invoke(strict, 1);
+  assert.deepEqual(failed, {
+    ...payerOnly, ok: false, issues: ["sender-not-ml"],
+    policy: { ...payerOnly.policy, requireMlDsa44Sender: true },
+  });
+  for (const value of [payer, terms.sender, terms.recipient])
+    assert.equal(JSON.stringify(failed).includes(value), false);
+  const remote = [
+    ...strict, "--rpc", "--max-fee-lamports", "10000", "--save-record",
+    "blocked.json", "--replay", "--simulate", "1",
+  ];
+  assert.match(
+    invoke([...strict, "--rpc", "--max-fee-lamports", "10000.0"], 2),
+    /fee ceiling/,
+  );
+  assert.deepEqual(invoke(remote, 1), failed);
+  assert.deepEqual(invoke([...remote, "--require-ml"], 1), {
+    ...failed, issues: ["ed25519-present"],
+    policy: { ...failed.policy, requireMlDsa44: true },
+  });
+  assert.throws(() => statSync(join(cwd, "blocked.json")), { code: "ENOENT" });
+});
+
+test("CLI sender policy still checks local balance evidence and the reported fee", (t) => {
+  const { invoke, put } = directory(t);
+  put("legacy.json", legacy.record);
+  const args = [
+    "legacy.bin", "--record", "legacy.json", ...transferPins(legacy),
+    "--expect-fee-payer", legacy.sender, "--require-ml-payer", "--require-ml-sender",
+    "--require-replay", "--simulate", "1", "--max-fee-lamports",
+  ];
+  const result = invoke([...args, "5000"], 1);
+  assert.deepEqual(result.issues, ["payer-not-ml", "sender-not-ml"]);
+  assert.equal(result.solSenderScheme, "Ed25519");
+  assert.equal(result.execution.balanceReplayVerified, true);
+  assert.equal(result.execution.transferBudget.feeWithinLimit, true);
+  assert.equal(result.simulation, undefined);
+  for (const address of [legacy.sender, legacy.recipient])
+    assert.equal(JSON.stringify(result).includes(address), false);
+  assert.match(invoke([...args, "4999"], 2), /fee ceiling/);
+});
+
 test("CLI fee ceilings require independent pins and successful balance replay", (t) => {
   const { invoke, cwd } = directory(t);
   const terms = transferPins(native);
@@ -791,6 +883,7 @@ test("CLI separates the actual payer, proposed signers and the full-size require
   assert.equal(actual.signerPlan.feePayerScheme, "ML-DSA-44");
   const unchanged = invoke(["native.json"], 0);
   assert.equal(Object.hasOwn(unchanged, "signerPlan"), false);
+  assert.equal(Object.hasOwn(unchanged, "solSenderScheme"), false);
   assert.deepEqual(unchanged.policy, {
     minFreeBytes: 0,
     requireMlDsa44: false,

@@ -23,7 +23,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   const readOnly = { readOnlyHint: true, openWorldHint: true };
   if (readiness !== undefined) {
     server.registerTool('verify_transaction_readiness', {
-      description: 'Check one operator-pinned signed transaction offline. Verify the expected fee payer, require an ML-DSA-44 payer and estimate whether all signers fit after migration. For direct SOL orders require solTransferMatched. For approved fee limits also require balanceReplayVerified and feeWithinLimit to be true. These check reported balances only and cannot establish execution, settlement or current authority. Never use it to authorize payment or credit.',
+      description: 'Check one operator-pinned transaction offline. Require passesPolicy for the ML-DSA-44 fee payer and migration size checks. For direct SOL orders require solTransferMatched. For sender migration also require requiresMlDsa44Sender and an ML-DSA-44 solSenderScheme. For approved fee limits require balanceReplayVerified and feeWithinLimit. These checks cannot establish execution, settlement or current authority. Never use them to authorize payment or credit.',
       inputSchema: z.strictObject({}, { error: 'This tool accepts no arguments.' }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(createReadinessReader(readiness)));

@@ -1,6 +1,6 @@
 // Read-only entry point. Live faucet rehearsals require a separate import.
 import { inspectReadiness } from "./readiness-inspect.js";
-import { matchesSolTransfer, transferPin } from "./readiness-execution.js";
+import { matchedSolSenderScheme, transferPin } from "./readiness-execution.js";
 import { address } from "./wire.js";
 import { planSignerBudget } from "./benchmark.js";
 export { inspectReadiness } from "./readiness-inspect.js";
@@ -53,6 +53,7 @@ export function assessReadiness(wire, policy = {}) {
           "minFreeBytes",
           "requireMlDsa44",
           "requireMlDsa44Payer",
+          "requireMlDsa44Sender",
           "expectedTransactionId",
           "expectedFeePayer",
           "expectedSolTransfer",
@@ -64,6 +65,15 @@ export function assessReadiness(wire, policy = {}) {
   // Capture pins before reading other policy values. An explicitly
   // missing pin (e.g. an unset environment variable) must not disable it.
   const expectedSolTransfer = transferPin(policy);
+  let requireMlDsa44Sender;
+  if ("requireMlDsa44Sender" in policy) {
+    const flag = Object.getOwnPropertyDescriptor(policy, "requireMlDsa44Sender");
+    if (!flag?.enumerable || !Object.hasOwn(flag, "value") || typeof flag.value !== "boolean")
+      throw Error("Invalid readiness policy.");
+    requireMlDsa44Sender = flag.value;
+    if (requireMlDsa44Sender && !expectedSolTransfer)
+      throw Error("The SOL sender requirement needs an expected SOL transfer.");
+  }
   const idPinned = "expectedTransactionId" in policy;
   const expectedId = Object.getOwnPropertyDescriptor(
     policy,
@@ -100,20 +110,23 @@ export function assessReadiness(wire, policy = {}) {
     inspection.feePayer !== expectedFeePayer
   )
     throw Error("Signed transaction does not match the expected fee payer.");
-  if (
-    expectedSolTransfer &&
-    !matchesSolTransfer(inspection, expectedSolTransfer)
-  )
+  const solSenderScheme =
+    expectedSolTransfer && matchedSolSenderScheme(inspection, expectedSolTransfer);
+  if (expectedSolTransfer && !solSenderScheme)
     throw Error("Signed transaction does not match the expected SOL transfer.");
   const issues = [];
   if (!inspection.projection) issues.push("projection-unavailable");
   else if (!inspection.projection.fitsSizeLimit) issues.push("over-limit");
   else if (inspection.projection.remainingBytes < minFreeBytes)
     issues.push("insufficient-room");
-  if (requireMlDsa44 && inspection.ed25519 !== 0)
-    issues.push("ed25519-present");
-  else if (requireMlDsa44Payer && inspection.feePayerScheme !== "ML-DSA-44")
-    issues.push("payer-not-ml");
+  if (requireMlDsa44) {
+    if (inspection.ed25519 !== 0) issues.push("ed25519-present");
+  } else {
+    if (requireMlDsa44Payer && inspection.feePayerScheme !== "ML-DSA-44")
+      issues.push("payer-not-ml");
+    if (requireMlDsa44Sender && solSenderScheme !== "ML-DSA-44")
+      issues.push("sender-not-ml");
+  }
   const result = {
     inspection,
     policy: { minFreeBytes, requireMlDsa44 },
@@ -122,11 +135,15 @@ export function assessReadiness(wire, policy = {}) {
   };
   if (requireMlDsa44Payer !== undefined)
     result.policy.requireMlDsa44Payer = requireMlDsa44Payer;
+  if (requireMlDsa44Sender !== undefined)
+    result.policy.requireMlDsa44Sender = requireMlDsa44Sender;
   if (idPinned) result.policy.expectedTransactionId = inspection.transactionId;
   if (expectedFeePayer !== undefined)
     result.policy.expectedFeePayer = expectedFeePayer;
-  if (expectedSolTransfer)
+  if (expectedSolTransfer) {
     result.policy.expectedSolTransfer = expectedSolTransfer;
+    result.solSenderScheme = solSenderScheme;
+  }
   // A planned signer never satisfies a signature or full-size requirement.
   if (signerPlan !== undefined) {
     const { schemes, ...estimate } = projectSigners(inspection, signerPlan);
