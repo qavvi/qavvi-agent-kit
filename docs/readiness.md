@@ -151,6 +151,27 @@ Use a local file, including with `--wire-only`. A missing, malformed or mismatch
 
 In the SDK, `assessReadiness(wire, { expectedFeePayer })` throws on a mismatch or an explicitly supplied `undefined`. Keep SDK results out of logs because the inspection and returned policy contain addresses. A match identifies the signer of those bytes. Check the payment terms, current authority and settlement separately.
 
+## Match a single SOL transfer to an order
+
+A sponsor can pay fees for many unrelated orders. Check who signed as the sender, who receives the SOL and the exact number of lamports. Take those values from the approved order, independently of the submitted transaction. These flags and the SDK option are available in this checkout and are newer than the published 0.37.0 release.
+
+Run the archived Edgenet example offline from the repository root.
+
+```sh
+node cli/readiness.mjs benchmarks/readiness-transfer.json \
+  --expect-sender DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL \
+  --expect-recipient H6JENrXn4t75FSeYDHMxUBYQdTPQp1twK3YzRNpqA7sK \
+  --expect-lamports 1000000 --require-replay
+```
+
+This reports `policy.solTransferMatched: true`. Change the amount to `1000001` and the CLI exits 2 before any optional RPC request, simulation or file write. Supply all three flags together with a local input. They also work with `--wire-only` or a separate `--record`. A remote `--id` lookup cannot use them.
+
+In the SDK, pass `assessReadiness(wire, { expectedSolTransfer: { sender, recipient, lamports } })`. Use distinct nonzero base58 addresses and a positive decimal u64 **string** such as `"1000000"`, with no leading zeros. Invalid or mismatched terms throw. The SDK returns the checked terms in `policy.expectedSolTransfer`. The CLI substitutes account indices for addresses. Execution reports can still include amounts and transaction IDs, and saved RPC files retain addresses.
+
+The check accepts one direct System Program transfer. The sender signs and can pay the fee or have a separate signer sponsor it. Only these signers, the writable recipient and the read-only System Program may appear. Extra instructions, swaps and address lookups fail this check. Use `--expect-fee-payer` to require a particular sponsor.
+
+Matching the signed instruction leaves fees, total debit, execution and settlement unchecked. A failed transaction can still match an order. Check the execution result and enforce your own fee and duplicate-payment rules before crediting anyone.
+
 ## Pin the exact transaction and record files
 
 Editing the recorded slot or balances leaves the transaction ID and fee payer unchanged. To catch those edits, keep SHA-256 digests from independently reviewed files outside the submitted change. Run this archived Edgenet example offline from the root of this checkout.

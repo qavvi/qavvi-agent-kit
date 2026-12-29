@@ -577,6 +577,140 @@ test("CLI rejects invalid payer pins before optional network reads, simulation o
   assert.equal(JSON.stringify(checked).includes(feePayer), false);
 });
 
+const transferPins = ({ sender, recipient, lamports }) => [
+  "--expect-sender",
+  sender,
+  "--expect-recipient",
+  recipient,
+  "--expect-lamports",
+  String(lamports),
+];
+
+test("CLI checks SOL terms from the signed bytes independently of execution", (t) => {
+  const { invoke, put } = directory(t);
+  const help = invoke(["--help"], 0);
+  for (const flag of [
+    "--expect-sender",
+    "--expect-recipient",
+    "--expect-lamports",
+  ])
+    assert.ok(help.includes(flag));
+  const pins = transferPins(native);
+  const local = invoke(["native.bin", ...pins], 0);
+  assert.deepEqual(local.policy, {
+    minFreeBytes: 0,
+    requireMlDsa44: false,
+    solTransferMatched: true,
+  });
+  assert.equal(local.execution, undefined);
+  for (const value of [
+    native.sender,
+    native.recipient,
+    String(native.lamports),
+  ])
+    assert.equal(JSON.stringify(local).includes(value), false);
+  invoke(["native.bin", ...pins, "--require-replay"], 1);
+  const ed = invoke(["legacy.bin", ...transferPins(legacy), "--require-ml"], 1);
+  assert.equal(ed.policy.solTransferMatched, true);
+  assert.deepEqual(ed.issues, ["ed25519-present"]);
+
+  put("edited.json", {
+    transaction: native.record.transaction,
+    sender: legacy.sender,
+    solTransferMatched: true,
+  });
+  const wireOnly = ["edited.json", "--wire-only"];
+  assert.deepEqual(invoke([...wireOnly, ...pins], 0), local);
+  invoke([...wireOnly, ...transferPins(legacy)], 2);
+});
+
+test("CLI redacts SOL pins and keeps balance replay and other pins independent", (t) => {
+  const { invoke, put } = directory(t);
+  const pins = transferPins(native);
+  const checked = invoke(["native.json", ...pins, "--require-replay"], 0);
+  assert.equal(checked.policy.solTransferMatched, true);
+  assert.equal(checked.policy.feePayerMatched, undefined);
+  assert.equal(checked.execution.balanceReplayVerified, true);
+  assert.equal(checked.execution.rpcFinalized, false);
+  assert.equal(checked.execution.transfers[0].sender, "account[0]");
+  assert.equal(checked.execution.transfers[0].recipient, "account[1]");
+  for (const key of sdk.inspectReadiness(bytes(native.record)).accountKeys)
+    assert.equal(JSON.stringify(checked).includes(key), false);
+
+  const pair = [
+    "native.bin",
+    "--record",
+    "native.json",
+    ...pins,
+    ...wirePin,
+    "--record-sha256",
+    recordHash,
+    "--expect-id",
+    native.transactionId,
+    "--expect-fee-payer",
+    native.sender,
+  ];
+  const combined = invoke([...pair, "--require-replay"], 0);
+  assert.deepEqual(combined.policy, {
+    ...checked.policy,
+    expectedTransactionId: native.transactionId,
+    feePayerMatched: true,
+    transactionPinned: true,
+    recordPinned: true,
+  });
+  assert.deepEqual(combined.execution, checked.execution);
+  invoke([...pair.slice(0, -1), native.recipient], 2);
+  const forged = structuredClone(native.record);
+  forged.meta.postBalances[1]++;
+  put("forged.json", forged);
+  invoke(["forged.json", ...pins], 2);
+});
+
+test("CLI rejects partial or mismatched SOL pins before RPC, simulation or writes", (t) => {
+  const { invoke, cwd } = directory(t);
+  const pins = transferPins(native);
+  const save = ["--rpc", "--save-record", "saved.json"];
+  for (const i of [0, 2, 4]) {
+    invoke(["native.bin", ...pins.toSpliced(i, 2), ...save], 2);
+    invoke(["native.bin", ...pins, pins[i], pins[i + 1]], 2);
+  }
+  invoke(["--id", native.transactionId, ...pins], 2);
+  invoke(["native.bin", "--expect-lamports=", ...save], 2);
+  assert.match(
+    invoke(["native.json", ...transferPins(legacy), "--replay"], 2),
+    /expected SOL transfer/,
+  );
+  for (const change of [
+    { sender: legacy.sender },
+    { recipient: legacy.sender },
+    { lamports: native.lamports + 1 },
+    { lamports: "01000000" },
+    { lamports: "1e6" },
+    { recipient: "sentinel" },
+  ]) {
+    const terms = { ...native, ...change };
+    const wrong = ["native.bin", ...transferPins(terms)];
+    const error = invoke([...wrong, ...save], 2);
+    for (const value of [terms.sender, terms.recipient, terms.lamports])
+      assert.equal(error.includes(value), false);
+    invoke([...wrong, "--simulate", "1"], 2);
+  }
+  assert.throws(() => statSync(join(cwd, "saved.json")), { code: "ENOENT" });
+  const result = invoke(
+    ["native.bin", ...pins, ...save, "--simulate", "1"],
+    1,
+    mock,
+  );
+  assert.equal(result.policy.solTransferMatched, true);
+  assert.equal(result.execution.source, "edgenet");
+  assert.equal(result.execution.transfers[0].recipient, "account[1]");
+  assert.equal(result.simulation.failed, 1);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(cwd, "saved.json"), "utf8")),
+    native.record,
+  );
+});
+
 test("CLI separates the actual payer, proposed signers and the full-size requirement", (t) => {
   const { invoke, put } = directory(t);
   const fixture = load("tests/interop/solana-kit/fixtures/mixed.json");
@@ -720,6 +854,10 @@ test("CLI exits 1 for a policy failure, missing balance check or failed executio
   failed.meta.postBalances[0] -= failed.meta.fee;
   put("failed.json", failed);
   assert.equal(invoke(["failed.json"], 1).execution.execution, "failed");
+  const pinned = invoke(["failed.json", ...transferPins(native)], 1);
+  assert.equal(pinned.policy.solTransferMatched, true);
+  assert.equal(pinned.execution.execution, "failed");
+  assert.equal(pinned.execution.balanceReplayVerified, false);
 });
 
 test("CLI exits 2 for malformed input, invalid combinations, mismatched bytes or forged balances", (t) => {

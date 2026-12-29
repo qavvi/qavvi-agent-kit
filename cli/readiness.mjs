@@ -23,6 +23,10 @@ Optional flags
   --expect-fee-payer ADDRESS
                      Require this signer to pay fees in a local transaction.
                      Print account indices in place of addresses in the report.
+  --expect-sender ADDRESS --expect-recipient ADDRESS --expect-lamports DECIMAL
+                     Supply all three to match one signed SOL transfer in a local file.
+                     Use a positive integer without leading zeros. The report shows
+                     account indices in place of addresses.
   --transaction-sha256 HEX
                      Pin the entire local binary or JSON file, including with --wire-only
   --record-sha256 HEX
@@ -101,6 +105,9 @@ async function run() {
       id: str,
       "expect-id": str,
       "expect-fee-payer": str,
+      "expect-sender": str,
+      "expect-recipient": str,
+      "expect-lamports": str,
       "save-record": str,
     },
   });
@@ -116,6 +123,14 @@ async function run() {
   const samples = v.simulate === undefined ? 0 : count(v.simulate, 10, 1);
   const expectedTransactionId = v["expect-id"];
   const expectedFeePayer = v["expect-fee-payer"];
+  const sender = v["expect-sender"];
+  const recipient = v["expect-recipient"];
+  const lamports = v["expect-lamports"];
+  let expectedSolTransfer;
+  if ([sender, recipient, lamports].some((value) => value !== undefined)) {
+    valid(v.id === undefined && sender && recipient && lamports);
+    expectedSolTransfer = { sender, recipient, lamports };
+  }
   for (const pin of [expectedTransactionId, expectedFeePayer])
     if (pin !== undefined) valid(v.id === undefined && !!pin);
   valid(
@@ -173,6 +188,7 @@ async function run() {
     ? "verify signed transaction bytes against the expected transaction ID"
     : "verify signed transaction bytes";
   if (expectedFeePayer) phase += " and check the expected fee payer";
+  if (expectedSolTransfer) phase += " and check the expected SOL transfer";
   const {
     inspection: tx,
     signerPlan,
@@ -185,6 +201,7 @@ async function run() {
     requireMlDsa44Payer: v["require-ml-payer"],
     ...(expectedTransactionId !== undefined ? { expectedTransactionId } : {}),
     ...(expectedFeePayer !== undefined ? { expectedFeePayer } : {}),
+    ...(expectedSolTransfer ? { expectedSolTransfer } : {}),
     signerPlan: plan?.split(","),
   });
   if (v.rpc) {
@@ -221,12 +238,17 @@ async function run() {
   // A sponsor may appear in multiple roles, including as a transfer sender.
   // Use the reconciled account indices in pinned reports. Keep the original
   // addresses in the SDK result and in explicitly saved RPC evidence.
-  const { expectedFeePayer: payer, ...publicPolicy } = policy;
+  const {
+    expectedFeePayer: payer,
+    expectedSolTransfer: transfer,
+    ...publicPolicy
+  } = policy;
   if (transactionPin) publicPolicy.transactionPinned = true;
   if (recordPin) publicPolicy.recordPinned = true;
+  if (payer !== undefined) publicPolicy.feePayerMatched = true;
+  if (transfer !== undefined) publicPolicy.solTransferMatched = true;
   let accounts;
-  if (payer !== undefined) {
-    publicPolicy.feePayerMatched = true;
+  if (payer !== undefined || transfer !== undefined) {
     accounts = new Map(
       report?.accountDeltas.map(({ address, accountIndex }) => [
         address,

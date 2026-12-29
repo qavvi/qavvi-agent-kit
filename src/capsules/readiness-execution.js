@@ -204,6 +204,37 @@ function systemAmount(instruction) {
   return view.getBigUint64(4, true);
 }
 
+// Internal to readiness. Only inspectReadiness supplies this layout. The
+// signer at index 0 pays the fee and may sponsor a different signed sender.
+// No account lookup, embedded payment leg or unsigned RPC label can fill it.
+export function matchesSolTransfer(tx, expected) {
+  const signers = tx.signers.length;
+  if (
+    (signers !== 1 && signers !== 2) ||
+    tx.lookupCount ||
+    tx.unresolvedAccountCount ||
+    tx.accountKeys.length !== signers + 2 ||
+    tx.instructions.length !== 1
+  )
+    return false;
+  const [ix] = tx.instructions;
+  const sender = signers - 1;
+  const recipient = signers;
+  const program = signers + 1;
+  return (
+    ix.programIndex === program &&
+    ix.accountIndices[0] === sender &&
+    ix.accountIndices[1] === recipient &&
+    tx.writableAccountIndices.includes(0) &&
+    tx.writableAccountIndices.includes(sender) &&
+    tx.writableAccountIndices.includes(recipient) &&
+    !tx.writableAccountIndices.includes(program) &&
+    tx.accountKeys[sender] === expected.sender &&
+    tx.accountKeys[recipient] === expected.recipient &&
+    systemAmount(ix) === BigInt(expected.lamports)
+  );
+}
+
 function replayTransfers(tx, amounts, state, meta) {
   check(
     empty(meta.innerInstructions) &&

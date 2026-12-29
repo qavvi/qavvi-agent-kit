@@ -1,5 +1,6 @@
 import type { ReadinessInspection } from "./readiness-inspect.js";
 import type { SignerBudget } from "./benchmark.js";
+import type { ReadinessTransfer } from "./readiness-execution.js";
 export * from "./readiness-inspect.js";
 export * from "./readiness-simulate.js";
 export * from "./readiness-execution.js";
@@ -15,6 +16,10 @@ export interface ReadinessPolicy {
   /** Match the verified first signer to an independent base58 address.
    * Throws on a mismatch or an explicitly missing value. No authority lookup. */
   expectedFeePayer?: string;
+  /** Require one direct System transfer to match the signed sender, recipient
+   * and positive decimal u64 lamports. A separate fee payer is allowed.
+   * Throws on mismatch. Does not check fees, execution or settlement. */
+  expectedSolTransfer?: ReadinessTransfer;
   /** One scheme per verified position, payer first. ML-DSA-44 cannot downgrade. */
   signerPlan?: readonly ReadinessInspection["feePayerScheme"][];
 }

@@ -1,6 +1,7 @@
 // Read-only entry point. Live faucet rehearsals require a separate import.
 import { inspectReadiness } from "./readiness-inspect.js";
-import { address } from "./wire.js";
+import { matchesSolTransfer } from "./readiness-execution.js";
+import { address, amount, fields } from "./wire.js";
 import { planSignerBudget } from "./benchmark.js";
 export { inspectReadiness } from "./readiness-inspect.js";
 export { benchmarkEdgenet } from "./readiness-simulate.js";
@@ -40,6 +41,18 @@ function projectSigners(tx, plan) {
   return { schemes, feePayerScheme: schemes[0], mlDsa44, ed25519, projection };
 }
 
+function transferPin(policy) {
+  if (!("expectedSolTransfer" in policy)) return undefined;
+  const pin = Object.getOwnPropertyDescriptor(policy, "expectedSolTransfer");
+  const terms = fields(pin?.value, ["sender", "recipient", "lamports"]);
+  address(terms.sender);
+  address(terms.recipient);
+  amount(terms.lamports);
+  if (terms.sender === terms.recipient)
+    throw Error("Expected distinct SOL transfer accounts.");
+  return terms;
+}
+
 export function assessReadiness(wire, policy = {}) {
   if (
     !policy ||
@@ -53,13 +66,15 @@ export function assessReadiness(wire, policy = {}) {
           "requireMlDsa44Payer",
           "expectedTransactionId",
           "expectedFeePayer",
+          "expectedSolTransfer",
           "signerPlan",
         ].includes(key),
     )
   )
     throw Error("Unknown readiness policy.");
-  // Capture both pins before reading other policy values. An explicitly
+  // Capture pins before reading other policy values. An explicitly
   // missing pin (e.g. an unset environment variable) must not disable it.
+  const expectedSolTransfer = transferPin(policy);
   const idPinned = "expectedTransactionId" in policy;
   const expectedId = Object.getOwnPropertyDescriptor(
     policy,
@@ -96,6 +111,11 @@ export function assessReadiness(wire, policy = {}) {
     inspection.feePayer !== expectedFeePayer
   )
     throw Error("Signed transaction does not match the expected fee payer.");
+  if (
+    expectedSolTransfer &&
+    !matchesSolTransfer(inspection, expectedSolTransfer)
+  )
+    throw Error("Signed transaction does not match the expected SOL transfer.");
   const issues = [];
   if (!inspection.projection) issues.push("projection-unavailable");
   else if (!inspection.projection.fitsSizeLimit) issues.push("over-limit");
@@ -116,6 +136,8 @@ export function assessReadiness(wire, policy = {}) {
   if (idPinned) result.policy.expectedTransactionId = inspection.transactionId;
   if (expectedFeePayer !== undefined)
     result.policy.expectedFeePayer = expectedFeePayer;
+  if (expectedSolTransfer)
+    result.policy.expectedSolTransfer = expectedSolTransfer;
   // A planned signer never satisfies a signature or full-size requirement.
   if (signerPlan !== undefined) {
     const { schemes, ...estimate } = projectSigners(inspection, signerPlan);
