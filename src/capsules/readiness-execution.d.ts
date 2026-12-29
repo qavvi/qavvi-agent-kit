@@ -25,6 +25,26 @@ export interface ReadinessTransfer {
   readonly lamports: string;
 }
 
+export interface ReadinessTransferBudget {
+  readonly expectedFeePayer: string;
+  readonly expectedSolTransfer: ReadinessTransfer;
+  /** Inclusive fee ceiling, a positive decimal u64 string in lamports. */
+  readonly maxFeeLamports: string;
+}
+
+export interface ReadinessBudgetReport extends ReadinessExecution {
+  readonly execution: "success";
+  readonly verification: "system-transfers";
+  readonly balanceReplayVerified: true;
+  readonly transferBudget: {
+    readonly sponsored: boolean;
+    /** Without a sponsor, both debits describe the same account. */
+    readonly feePayerDebitLamports: string;
+    readonly senderDebitLamports: string;
+    readonly feeWithinLimit: true;
+  };
+}
+
 export interface ReadinessExecution {
   readonly transactionId: string;
   readonly slot: number;
@@ -62,12 +82,30 @@ export function verifyReadinessExecution(
   record: unknown,
 ): ReadinessExecution;
 
+/** Match one signed direct SOL order and its payer, replay reported
+ * balances and require the reported fee to fit the ceiling. Throws on
+ * mismatch. A local record cannot establish execution or settlement. */
+export function verifyReadinessTransferBudget(
+  wire: Uint8Array,
+  record: unknown,
+  policy: ReadinessTransferBudget,
+): ReadinessBudgetReport;
+
 /** Sends the transaction ID to the pinned Edgenet RPC for a finalized read.
  * Rejects v1 before making a request and rejects unsafe numeric balances.
+ * With transferBudget, checks the signed order before the read and
+ * requires successful balance replay within the fee ceiling afterwards.
  * Nothing is submitted. */
 export function fetchReadinessExecution(
   wire: Uint8Array,
-  options?: { readonly signal?: AbortSignal },
+  options: {
+    readonly signal?: AbortSignal;
+    readonly transferBudget: ReadinessTransferBudget;
+  },
+): Promise<{ readonly report: ReadinessBudgetReport; readonly record: unknown }>;
+export function fetchReadinessExecution(
+  wire: Uint8Array,
+  options?: { readonly signal?: AbortSignal; readonly transferBudget?: never },
 ): Promise<{ readonly report: ReadinessExecution; readonly record: unknown }>;
 
 /** Read a finalized transaction by public ID, verify signatures and recompute

@@ -8,6 +8,7 @@ export { benchmarkEdgenet } from "./readiness-simulate.js";
 export {
   fetchReadinessExecution,
   verifyReadinessExecution,
+  verifyReadinessTransferBudget,
   lookupEdgenetExecution,
   parseReadinessRecord,
   signedBytesFromRecord,

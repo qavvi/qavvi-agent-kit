@@ -172,6 +172,40 @@ The check accepts one direct System Program transfer. The sender signs and can p
 
 Matching the signed instruction leaves fees, total debit, execution and settlement unchecked. A failed transaction can still match an order. Check the execution result and enforce your own fee and duplicate-payment rules before crediting anyone.
 
+## Check a SOL transfer against a fee ceiling
+
+Provide the approved fee payer, sender, recipient and amount independently of the transaction. Add an inclusive fee ceiling in lamports. The check requires a successful direct SOL transfer in the supplied record and replays all account balances, including the fee. This feature is in this source revision.
+
+Run this archived Edgenet example offline from the repository root.
+
+```sh
+node cli/readiness.mjs benchmarks/readiness-transfer.json \
+  --expect-fee-payer DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL \
+  --expect-sender DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL \
+  --expect-recipient H6JENrXn4t75FSeYDHMxUBYQdTPQp1twK3YzRNpqA7sK \
+  --expect-lamports 1000000 --max-fee-lamports 5000
+```
+
+The record reports a 5,000 lamport fee. The sender pays that fee and transfers 1,000,000 lamports. Both debit fields in `execution.transferBudget` therefore describe the same 1,005,000 lamport debit. **Do not add them together.** When `sponsored` is true, the fee payer pays only the fee and the sender pays only the transfer amount.
+
+Change the ceiling to `4999` and the CLI exits 2 without emitting a report. Use a positive decimal u64 string without leading zeros. A wire alone, `--wire-only` and `--id` cannot supply the required evidence. You can also use signed bytes with a separate `--record` or explicitly request an Edgenet read with `--rpc`. A mismatch stops the CLI before saving a record, running a VM or sending a simulation. Migration and signer policies still apply separately.
+
+In the SDK, pass the original signed bytes and the record returned by `parseReadinessRecord`.
+
+```js
+const transferBudget = {
+  expectedFeePayer,
+  expectedSolTransfer: { sender, recipient, lamports: "1000000" },
+  maxFeeLamports: "5000",
+};
+const report = verifyReadinessTransferBudget(wire, record, transferBudget);
+console.log(report.transferBudget.feePayerDebitLamports);
+```
+
+Import the verifier from `@qavvi/capsules/readiness` in a build containing this change. For an explicit Edgenet read, `fetchReadinessExecution(wire, { transferBudget })` checks the signed order before disclosing the transaction ID. Both functions throw on mismatched terms, failed replay or excess fees.
+
+The existing replay rules require 5,000 lamports per signature plus any supported signed priority fee. The ceiling can only narrow that check. A saved record cannot prove execution, finality or settlement. The Edgenet read relies on its RPC provider.
+
 ## Pin the exact transaction and record files
 
 Editing the recorded slot or balances leaves the transaction ID and fee payer unchanged. To catch those edits, keep SHA-256 digests from independently reviewed files outside the submitted change. Run this archived Edgenet example offline from the root of this checkout.

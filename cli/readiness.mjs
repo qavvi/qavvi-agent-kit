@@ -11,6 +11,7 @@ import {
   parseReadinessRecord,
   signedBytesFromRecord,
   verifyReadinessExecution,
+  verifyReadinessTransferBudget,
   lookupEdgenetExecution,
 } from "../src/capsules/readiness.js";
 
@@ -27,6 +28,10 @@ Optional flags
                      Supply all three to match one signed SOL transfer in a local file.
                      Use a positive integer without leading zeros. The report shows
                      account indices in place of addresses.
+  --max-fee-lamports DECIMAL
+                     Require the payer and all three transfer pins, successful balance
+                     replay and a reported fee at or below this positive integer.
+                     Supply a JSON record, --record or --rpc.
   --transaction-sha256 HEX
                      Pin the entire local binary or JSON file, including with --wire-only
   --record-sha256 HEX
@@ -108,6 +113,7 @@ async function run() {
       "expect-sender": str,
       "expect-recipient": str,
       "expect-lamports": str,
+      "max-fee-lamports": str,
       "save-record": str,
     },
   });
@@ -133,6 +139,13 @@ async function run() {
   }
   for (const pin of [expectedTransactionId, expectedFeePayer])
     if (pin !== undefined) valid(v.id === undefined && !!pin);
+  const maxFeeLamports = v["max-fee-lamports"];
+  let transferBudget;
+  if (maxFeeLamports !== undefined) {
+    valid(expectedFeePayer && expectedSolTransfer && !v["wire-only"]);
+    valid(v.rpc || v.record || p[0]?.toLowerCase().endsWith(".json"));
+    transferBudget = { expectedFeePayer, expectedSolTransfer, maxFeeLamports };
+  }
   valid(
     v.id !== undefined
       ? p.length === 0 && !!v.id && !v.rpc && v.record === undefined
@@ -206,7 +219,13 @@ async function run() {
   });
   if (v.rpc) {
     phase = "read the finalized Edgenet transaction";
-    ({ report, record } = await fetchReadinessExecution(wire));
+    if (transferBudget) phase += " and check the SOL fee ceiling";
+    ({ report, record } = await fetchReadinessExecution(
+      wire, transferBudget ? { transferBudget } : {},
+    ));
+  } else if (transferBudget) {
+    phase = "replay the SOL transfer and check the fee ceiling";
+    report = verifyReadinessTransferBudget(wire, record, transferBudget);
   } else if (!v.id && record !== undefined) {
     phase = "match the supplied execution record";
     report = verifyReadinessExecution(wire, record);

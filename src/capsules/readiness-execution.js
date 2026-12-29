@@ -419,11 +419,62 @@ function inspect(signed, record, source) {
   });
 }
 
-export function verifyReadinessExecution(wire, record) {
-  const signed = prepare(wire);
+function inspectSnapshot(signed, record) {
   const snapshot = structuredClone(record);
   if (signed.tx.version === 1) normalizeArchive(snapshot, signed.tx);
   return inspect(signed, snapshot, "snapshot");
+}
+
+export function verifyReadinessExecution(wire, record) {
+  return inspectSnapshot(prepare(wire), record);
+}
+
+// Bind the approved order to the same private wire copy used for replay.
+// Keep only an immutable ceiling across record access or an RPC await.
+function feeCeiling(tx, policy) {
+  const pins = fields(policy, [
+    "expectedFeePayer", "expectedSolTransfer", "maxFeeLamports",
+  ]);
+  check(
+    tx.feePayer === address(pins.expectedFeePayer) &&
+      matchesSolTransfer(tx, transferPin(pins)),
+    "Signed transaction does not match the approved SOL order or fee payer.",
+  );
+  return amount(pins.maxFeeLamports);
+}
+
+function checkBudget(report, ceiling) {
+  check(
+    report.execution === "success" &&
+      report.verification === "system-transfers" &&
+      report.balanceReplayVerified &&
+      report.transfers.length === 1,
+    "Expected a successful direct SOL transfer with balance replay.",
+  );
+  check(
+    BigInt(report.feeLamports) <= ceiling,
+    "Reported fee exceeds the fee ceiling.",
+  );
+  // Account zero pays the fee. When it also sends the SOL, both role
+  // debits refer to the same balance change and must never be added.
+  const [payer, second] = report.accountDeltas;
+  const sponsored = report.transfers[0].sender !== payer.address;
+  const debit = (entry) => String(-BigInt(entry.deltaLamports));
+  return Object.freeze({
+    ...report,
+    transferBudget: Object.freeze({
+      sponsored,
+      feePayerDebitLamports: debit(payer),
+      senderDebitLamports: debit(sponsored ? second : payer),
+      feeWithinLimit: true,
+    }),
+  });
+}
+
+export function verifyReadinessTransferBudget(wire, record, policy) {
+  const signed = prepare(wire);
+  const ceiling = feeCeiling(signed.tx, policy);
+  return checkBudget(inspectSnapshot(signed, record), ceiling);
 }
 
 function active(signal) {
@@ -431,17 +482,17 @@ function active(signal) {
     throw new DOMException("Edgenet lookup canceled.", "AbortError");
 }
 
-function abortSignal(options) {
-  const { signal } = fields(
-    options,
-    Object.hasOwn(options, "signal") ? ["signal"] : [],
-  );
+function readOptions(options, allowBudget = false) {
+  const names = Object.hasOwn(options, "signal") ? ["signal"] : [];
+  if (allowBudget && "transferBudget" in options) names.push("transferBudget");
+  const captured = fields(options, names);
+  const { signal } = captured;
   check(
     signal === undefined || signal instanceof AbortSignal,
     "Invalid abort signal.",
   );
   active(signal);
-  return signal;
+  return captured;
 }
 
 async function finalized(transactionId, signal) {
@@ -491,16 +542,23 @@ function prepareEdgenet(wire) {
 }
 
 export async function fetchReadinessExecution(wire, options = {}) {
-  const signal = abortSignal(options);
+  const pins = readOptions(options, true);
   const signed = prepareEdgenet(wire);
-  const record = await finalized(signed.tx.transactionId, signal);
-  return { report: inspect(signed, record, "edgenet"), record };
+  const ceiling = Object.hasOwn(pins, "transferBudget")
+    ? feeCeiling(signed.tx, pins.transferBudget)
+    : undefined;
+  const record = await finalized(signed.tx.transactionId, pins.signal);
+  const report = inspect(signed, record, "edgenet");
+  return {
+    report: ceiling === undefined ? report : checkBudget(report, ceiling),
+    record,
+  };
 }
 
 // ID-based discovery authenticates the returned message and signers. Only
 // the byte-based API can compare the wire with a caller's independent copy.
 export async function lookupEdgenetExecution(transactionId, options = {}) {
-  const signal = abortSignal(options);
+  const { signal } = readOptions(options);
   check(
     typeof transactionId === "string" &&
       transactionId.length <= 88 &&

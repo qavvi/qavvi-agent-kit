@@ -44,7 +44,8 @@ test("read-only wrapper's public functions match the TypeScript re-exports", () 
       (match) => match[1],
     ),
   );
-  assert.deepEqual(Object.keys(sdk).sort(), names.sort());
+  // Overloads share a single JavaScript export.
+  assert.deepEqual(Object.keys(sdk).sort(), [...new Set(names)].sort());
   assert.equal("rehearseEdgenetTransfer" in sdk, false);
   assert.equal(typeof sdk.lookupEdgenetExecution, "function");
   assert.equal(typeof sdk.benchmarkEdgenet, "function");
@@ -585,6 +586,53 @@ const transferPins = ({ sender, recipient, lamports }) => [
   "--expect-lamports",
   String(lamports),
 ];
+
+test("CLI fee ceilings require independent pins and successful balance replay", (t) => {
+  const { invoke, cwd } = directory(t);
+  const terms = transferPins(native);
+  const payer = ["--expect-fee-payer", native.sender];
+  const pins = [...payer, ...terms];
+  const cap = ["--max-fee-lamports", "5000"];
+  assert.match(invoke(["--help"], 0), /--max-fee-lamports/);
+  const local = invoke(["native.json", ...pins, ...cap], 0);
+  assert.equal(local.execution.transferBudget.feeWithinLimit, true);
+  assert.equal(local.execution.transferBudget.feePayerDebitLamports, "1005000");
+  assert.equal(local.execution.rpcFinalized, false);
+  assert.equal(local.execution.transfers[0].sender, "account[0]");
+  for (const address of [native.sender, native.recipient])
+    assert.equal(JSON.stringify(local).includes(address), false);
+  const pair = invoke([
+    "native.bin", "--record", "native.json", ...pins, ...cap,
+    ...wirePin, "--record-sha256", recordHash, "--require-replay",
+  ], 0);
+  assert.deepEqual(pair.execution, local.execution);
+  const policyFailure = invoke(["native.json", ...pins, ...cap, "--min-free", "8192"], 1);
+  assert.equal(policyFailure.execution.transferBudget.feeWithinLimit, true);
+  assert.deepEqual(policyFailure.issues, ["insufficient-room"]);
+
+  const rpc = ["native.bin", "--rpc", "--save-record", "saved.json"];
+  for (const args of [
+    [...rpc, ...terms, ...cap], [...rpc, ...payer, ...cap],
+    [...rpc, ...pins, "--max-fee-lamports="],
+    [...rpc, ...pins, "--max-fee-lamports", "5000.0"],
+    [...rpc, ...pins, ...cap, ...cap],
+    ["--id", native.transactionId, ...cap],
+    ["native.bin", ...pins, ...cap, "--simulate", "1"],
+    ["native.json", "--wire-only", ...pins, ...cap],
+    ["native.json", ...pins, "--max-fee-lamports", "4999", "--replay", "--simulate", "1"],
+  ]) invoke(args, 2);
+  const readOnly = mock.replace('method==="simulateTransaction"', "false");
+  const failure = invoke([
+    ...rpc, ...pins, "--max-fee-lamports", "4999", "--simulate", "1",
+  ], 2, readOnly);
+  assert.match(failure, /fee ceiling/);
+  for (const value of [native.sender, native.recipient, "4999"])
+    assert.equal(failure.includes(value), false);
+  assert.throws(() => statSync(join(cwd, "saved.json")), { code: "ENOENT" });
+  const remote = invoke([...rpc, ...pins, ...cap], 0, readOnly);
+  assert.deepEqual(remote.execution.transferBudget, local.execution.transferBudget);
+  assert.equal(remote.execution.source, "edgenet");
+});
 
 test("CLI checks SOL terms from the signed bytes independently of execution", (t) => {
   const { invoke, put } = directory(t);

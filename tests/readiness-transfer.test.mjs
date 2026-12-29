@@ -4,8 +4,10 @@ import { beforeEach, test } from "node:test";
 import { matchesSolTransfer } from "../src/capsules/readiness-execution.js";
 import {
   assessReadiness,
+  fetchReadinessExecution,
   signedBytesFromRecord,
   verifyReadinessExecution,
+  verifyReadinessTransferBudget,
 } from "qavvi-agent-kit/solana/readiness";
 
 const load = (name) =>
@@ -29,6 +31,108 @@ beforeEach((t) => {
   t.mock.method(globalThis, "fetch", () =>
     assert.fail("Unexpected RPC request"),
   );
+});
+
+const budget = {
+  expectedFeePayer: classic.sender,
+  expectedSolTransfer: terms,
+  maxFeeLamports: "5000",
+};
+
+test("a replayed direct transfer must match the fee ceiling as well as the order", () => {
+  const check = (pins) => verifyReadinessTransferBudget(wire, classic.record, pins);
+  const report = check(budget);
+  const { transferBudget, ...old } = report;
+  assert.deepEqual(old, verifyReadinessExecution(wire, classic.record));
+  assert.equal(report.rpcFinalized, false);
+  assert.ok(Object.isFrozen(report) && Object.isFrozen(transferBudget));
+  assert.deepEqual(transferBudget, {
+    sponsored: false,
+    feePayerDebitLamports: "1005000",
+    senderDebitLamports: "1005000",
+    feeWithinLimit: true,
+  });
+  assert.throws(() => check({ ...budget, maxFeeLamports: "4999" }), /fee ceiling/);
+  assert.deepEqual(check({ ...budget, maxFeeLamports: "18446744073709551615" }), report);
+  for (const maxFeeLamports of [
+    5000, undefined, "0", "05000", "5e3", "5000 ", "-1", "18446744073709551616",
+  ]) assert.throws(() => check({ ...budget, maxFeeLamports }));
+  for (const change of [
+    { expectedFeePayer: native.sender }, { extra: true },
+    { expectedSolTransfer: undefined },
+    { expectedSolTransfer: { ...terms, lamports: "1000001" } },
+  ]) assert.throws(() => check({ ...budget, ...change }));
+  let reads = 0;
+  assert.throws(() => check({ ...budget, get maxFeeLamports() { reads++; return "5000"; } }));
+  assert.throws(() => check(Object.create(budget)));
+  assert.equal(reads, 0);
+  assert.throws(() => verifyReadinessTransferBudget(wire, run.funding.record, budget));
+  const other = signedBytesFromRecord(run.funding.record);
+  assert.throws(() => verifyReadinessTransferBudget(other, run.funding.record, budget));
+  assert.throws(() => verifyReadinessTransferBudget(wire, undefined, budget));
+});
+
+test("a separate sponsor pays only the fee and a fee-only failure is insufficient", () => {
+  // Synthetic balance snapshots over the existing signed mixed-signer fixture.
+  const { payer, wireBase64 } = mixed[0];
+  const input = Buffer.from(wireBase64, "base64");
+  const pins = {
+    expectedFeePayer: payer, expectedSolTransfer: sponsored, maxFeeLamports: "10000",
+  };
+  const check = (overrides, policy = pins) =>
+    verifyReadinessTransferBudget(input, {
+      slot: 1, version: 2, transaction: [wireBase64, "base64"],
+      meta: {
+        fee: 10000, err: null,
+        preBalances: [2000000, 2000000, 2000000, 1],
+        postBalances: [1990000, 1999999, 2000001, 1],
+        ...overrides,
+      },
+    }, policy);
+  assert.deepEqual(check().transferBudget, {
+    sponsored: true, feePayerDebitLamports: "10000", senderDebitLamports: "1",
+    feeWithinLimit: true,
+  });
+  assert.throws(() => check({}, { ...pins, maxFeeLamports: "9999" }), /fee ceiling/);
+  assert.throws(() => check({}, { ...pins, expectedFeePayer: sponsored.sender }));
+  assert.throws(() => check({ fee: 5000, postBalances: [1995000, 1999999, 2000001, 1] }));
+  assert.throws(() => check({ postBalances: [1999999, 1990000, 2000001, 1] }));
+  assert.throws(() => check({
+    err: "AccountNotFound", postBalances: [1990000, 2000000, 2000000, 1],
+  }), /successful direct SOL/);
+});
+
+test("Edgenet validates and captures order and fee policy before any read", async () => {
+  const input = signedBytesFromRecord(native.record);
+  const pins = {
+    expectedFeePayer: native.sender,
+    expectedSolTransfer: { ...terms, sender: native.sender },
+    maxFeeLamports: "4999",
+  };
+  for (const transferBudget of [undefined, null, budget, { ...pins, maxFeeLamports: "" }])
+    await assert.rejects(fetchReadinessExecution(input, { transferBudget }));
+  let reads = 0;
+  await assert.rejects(fetchReadinessExecution(input, {
+    get transferBudget() { reads++; return pins; },
+  }));
+  await assert.rejects(fetchReadinessExecution(input, Object.create({ transferBudget: pins })));
+  assert.equal(reads, 0);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+  globalThis.fetch.mock.mockImplementation(async (_, init) => {
+    const { id, jsonrpc, method } = JSON.parse(init.body);
+    const result = method === "getGenesisHash" ? run.genesisHash : native.record;
+    return Response.json({ id, jsonrpc, result });
+  });
+  const pending = fetchReadinessExecution(input, { transferBudget: pins });
+  pins.maxFeeLamports = "5000";
+  await assert.rejects(pending, /fee ceiling/);
+  const accepted = fetchReadinessExecution(input, { transferBudget: pins });
+  pins.expectedSolTransfer.lamports = "1";
+  input.fill(0);
+  const { report } = await accepted;
+  assert.equal(report.transferBudget.feeWithinLimit, true);
+  assert.equal(report.source, "edgenet");
+  assert.equal(globalThis.fetch.mock.callCount(), 4);
 });
 
 test("two valid transfers with the same payer and size require different payment terms", () => {
