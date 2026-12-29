@@ -1,4 +1,9 @@
 // Offline unless the caller explicitly invokes simulateQuantumBudget.
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { fields } from "./wire.js";
+import { copyEvidence } from "./public-envelope.js";
+import { signedWireFromJson } from "./readiness-execution.js";
 import { auditQuantumTransaction } from "./pq-audit.js";
 import { planQuantumBudget, compareQuantumBudgets } from "./pq-budget.js";
 import { inspectReadiness } from "./readiness-inspect.js";
@@ -161,6 +166,48 @@ export function compareQuantumTransactions(
   };
 }
 
+function signedNativeTransaction(wire) {
+  const tx = inspectReadiness(wire);
+  if (tx.version !== 2 || !tx.mlDsa44 || !tx.signaturesVerified)
+    throw Error("Expected a signed native ML-DSA-44 transaction.");
+  return tx;
+}
+
+function checkTransactionId(tx, expected) {
+  if (expected !== tx.transactionId)
+    throw Error(
+      "Signed transaction does not match the expected transaction ID.",
+    );
+}
+
+// Take one private copy before hashing or decoding. File identity and signed
+// message identity are different, even for two valid copies of the same order.
+export function verifyQuantumSimulationInput(input, options) {
+  const { format, expectedSha256, expectedTransactionId } = fields(options, [
+    "format",
+    "expectedSha256",
+    "expectedTransactionId",
+  ]);
+  if (format !== "binary" && format !== "json")
+    throw Error("Expected binary or json input format.");
+  const hex = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
+  if (!hex(expectedSha256) || !hex(expectedTransactionId))
+    throw Error(
+      "Expected a SHA-256 digest and transaction ID in lowercase hex.",
+    );
+  let bytes;
+  try {
+    bytes = copyEvidence(input, format === "json" ? 512 * 1024 : 8192);
+  } catch {
+    throw Error("Expected bounded transaction file bytes.");
+  }
+  if (bytesToHex(sha256(bytes)) !== expectedSha256)
+    throw Error("Transaction file does not match the expected digest.");
+  const wire = format === "json" ? signedWireFromJson(bytes) : bytes;
+  checkTransactionId(signedNativeTransaction(wire), expectedTransactionId);
+  return wire;
+}
+
 export async function simulateQuantumBudget(input, options = {}) {
   const [limits, simulationOptions] = split(options, [
     "samples",
@@ -176,15 +223,10 @@ export async function simulateQuantumBudget(input, options = {}) {
   )
     throw Error("Expected signed transaction bytes.");
   const wire = new Uint8Array(input);
-  const tx = inspectReadiness(wire);
-  if (tx.version !== 2 || !tx.mlDsa44 || !tx.signaturesVerified)
-    throw Error("Expected a signed native ML-DSA-44 transaction.");
-  // This is a local check. Keep the pin out of the benchmark options.
+  const tx = signedNativeTransaction(wire);
+  // Keep the optional local pin out of the benchmark options.
   if ("expectedTransactionId" in simulationOptions) {
-    if (read(simulationOptions, "expectedTransactionId") !== tx.transactionId)
-      throw Error(
-        "Signed transaction does not match the expected transaction ID.",
-      );
+    checkTransactionId(tx, read(simulationOptions, "expectedTransactionId"));
     delete simulationOptions.expectedTransactionId;
   }
   const simulation = await benchmarkEdgenet(wire, simulationOptions);

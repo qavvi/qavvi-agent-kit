@@ -84,7 +84,27 @@ For your own file, obtain the expected values independently from your review rec
 * `--transaction-sha256` checks the exact binary or the entire JSON file, including whitespace. Use a regular file without symbolic or extra hard links. A changed signature or different JSON formatting changes the digest.
 * `--require-evidence-pins` makes the file digest mandatory. Keep it in CI to catch an omitted digest flag. The ID check remains optional.
 
-In the SDK, pass `simulateQuantumBudget(wire, { expectedTransactionId, samples: 1 })` to check the message before the first request. Omit the property to skip the check. An explicit `undefined` is invalid. The SDK accepts signed bytes, so check the original file digest separately before decoding it.
+### Verify the original file offline in JavaScript
+
+Use a Capsules package built from this checkout. The published 0.37.0 package does not include `verifyQuantumSimulationInput`. This example reads the packaged Edgenet record from an installed local build and makes no network requests.
+
+```js
+import { readFileSync } from "node:fs";
+import { verifyQuantumSimulationInput } from "@qavvi/capsules/quantum";
+
+const file = readFileSync("node_modules/@qavvi/capsules/benchmarks/readiness-transfer.json");
+const expectedTransactionId = "156bbff38a6f13cb9ca1de20ba3fafb71f2180836cd18a35db67d9a85e0879ea";
+const wire = verifyQuantumSimulationInput(file, {
+  format: "json",
+  expectedSha256: "4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5",
+  expectedTransactionId,
+});
+console.log(wire.byteLength); // 3898
+```
+
+The helper requires **both** values from an independent review. Keep the original bytes. Parsing and serializing a record can change its digest. Pass a `Uint8Array` or Node.js `Buffer` with `format: "json"` for one base64 transaction result up to 512 KiB, or `format: "binary"` for signed wire bytes up to 8,192 bytes. Supply the digest of that exact input. The helper checks the digest, any ID labels in the record, the native v2 signatures and the message ID. It returns a separate copy of the signed wire. These checks do not establish execution, settlement or the accuracy of RPC metadata.
+
+For an optional Edgenet simulation, pass that copy directly to `simulateQuantumBudget(wire, { expectedTransactionId, samples: 1 })` only after authorizing disclosure. Keep the signed bytes private and verify the file again if it is reloaded. The raw simulation API accepts signed bytes and only checks the ID when supplied. An explicit `undefined` is invalid.
 
 ## Use the SDK
 

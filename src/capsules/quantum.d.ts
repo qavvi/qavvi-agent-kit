@@ -67,6 +67,21 @@ export function compareQuantumTransactions(
   options?: QuantumTransactionComparisonOptions,
 ): QuantumTransactionComparison;
 
+export interface QuantumSimulationInputChecks {
+  readonly format: "json" | "binary";
+  /** SHA-256 of the original file, including any JSON whitespace. */
+  readonly expectedSha256: string;
+  /** Independently reviewed signed v2 message ID. */
+  readonly expectedTransactionId: string;
+}
+
+/** Offline. Check the original bytes and native v2 signatures and return a
+ * separate signed wire copy. Does not verify execution or send a request. */
+export function verifyQuantumSimulationInput(
+  input: Uint8Array,
+  checks: QuantumSimulationInputChecks,
+): Uint8Array;
+
 export interface QuantumSimulationOptions
   extends QuantumBudgetOptions,
     EdgenetSimulationOptions {
