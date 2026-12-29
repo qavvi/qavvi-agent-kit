@@ -13,7 +13,7 @@ import {
   normalizeArchive,
 } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
-import { fields } from "./wire.js";
+import { address, amount, fields } from "./wire.js";
 
 const system = "11111111111111111111111111111111";
 const count = (n) => Number.isSafeInteger(n) && n >= 0 && !Object.is(n, -0);
@@ -202,6 +202,19 @@ function systemAmount(instruction) {
   const view = new DataView(data.buffer);
   if (data.length !== 12 || view.getUint32(0, true) !== 2) return null;
   return view.getBigUint64(4, true);
+}
+
+// Snapshot the same independent order at MCP startup and in the SDK.
+export function transferPin(policy) {
+  if (!("expectedSolTransfer" in policy)) return undefined;
+  const pin = Object.getOwnPropertyDescriptor(policy, "expectedSolTransfer");
+  const terms = fields(pin?.value, ["sender", "recipient", "lamports"]);
+  address(terms.sender);
+  address(terms.recipient);
+  amount(terms.lamports);
+  if (terms.sender === terms.recipient)
+    throw Error("Expected distinct SOL transfer accounts.");
+  return terms;
 }
 
 // Internal to readiness. Only inspectReadiness supplies this layout. The

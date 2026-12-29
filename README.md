@@ -309,7 +309,7 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | `quote_devnet_swap` | Estimate a WSOL/USDC trade in either direction on devnet |
 | `verify_guarded_purchase` | [Compare a saved order with reported balance changes](docs/launch-guard.md#let-an-agent-check-a-purchase) in an opt-in local directory |
 | `verify_guarded_purchase_snapshot` | [Check the lock through the buyer’s deadline](docs/launch-guard.md#check-a-pinned-lock-with-an-agent) against a local snapshot approved by the operator |
-| `verify_transaction_readiness` | [Check a signed transaction offline](docs/mcp-tools-reference.md#check-a-signed-transaction-offline) against an operator-approved file digest and fee payer |
+| `verify_transaction_readiness` | [Check a signed transaction offline](docs/mcp-tools-reference.md#check-a-signed-transaction-offline) against an approved file digest, fee payer and optional direct SOL order |
 | `search_services` | Find services in the Qavvi catalogue |
 | `inspect_service` | Review a service's details before using it |
 | `quote_service` | Request pricing and payment requirements |

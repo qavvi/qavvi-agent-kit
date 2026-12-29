@@ -3,24 +3,37 @@ import { constants, lstatSync, realpathSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
 import { readPacket } from "../cli/vote-input.mjs";
 import { assessReadiness } from "./capsules/readiness.js";
-import { signedWireFromJson } from "./capsules/readiness-execution.js";
+import { signedWireFromJson, transferPin } from "./capsules/readiness-execution.js";
 import { address } from "./capsules/wire.js";
 
 export function readinessFromEnvironment(env) {
-  const file = env.QAVVI_READINESS_FILE;
-  const sha256 = env.QAVVI_READINESS_SHA256;
-  const expectedFeePayer = env.QAVVI_READINESS_FEE_PAYER;
-  if ([file, sha256, expectedFeePayer].every((value) => value === undefined))
-    return undefined;
-  return { file, sha256, expectedFeePayer };
+  const base = [
+    "QAVVI_READINESS_FILE", "QAVVI_READINESS_SHA256", "QAVVI_READINESS_FEE_PAYER",
+  ];
+  const order = [
+    "QAVVI_READINESS_SENDER", "QAVVI_READINESS_RECIPIENT", "QAVVI_READINESS_LAMPORTS",
+  ];
+  const supplied = (key) => key in env;
+  const value = (key) => Object.getOwnPropertyDescriptor(env, key)?.value;
+  // Even one empty setting must trigger validation of its whole group.
+  const hasOrder = order.some(supplied);
+  if (!hasOrder && !base.some(supplied)) return undefined;
+  const [file, sha256, expectedFeePayer] = base.map(value);
+  const config = { file, sha256, expectedFeePayer };
+  if (hasOrder) {
+    const [sender, recipient, lamports] = order.map(value);
+    config.expectedSolTransfer = { sender, recipient, lamports };
+  }
+  return config;
 }
 
 // Capture the operator's pins once. An unset, inherited or computed property
 // must not silently disable a check or change it between calls.
 export function createReadinessReader(config) {
-  let file, sha256, expectedFeePayer, json;
+  let file, sha256, expectedFeePayer, expectedSolTransfer, json;
   try {
-    if (Reflect.ownKeys(config).length !== 3) throw Error();
+    expectedSolTransfer = transferPin(config);
+    if (Reflect.ownKeys(config).length !== (expectedSolTransfer ? 4 : 3)) throw Error();
     const own = Object.getOwnPropertyDescriptors(config);
     file = own.file?.value;
     sha256 = own.sha256?.value;
@@ -54,6 +67,7 @@ export function createReadinessReader(config) {
       const wire = json ? signedWireFromJson(bytes) : bytes;
       const { inspection: tx, passesPolicy, issues } = assessReadiness(wire, {
         expectedFeePayer,
+        ...(expectedSolTransfer && { expectedSolTransfer }),
         requireMlDsa44Payer: true,
       });
 
@@ -62,6 +76,7 @@ export function createReadinessReader(config) {
         scope: "signed-transaction-only",
         signaturesVerified: tx.signaturesVerified,
         feePayerMatched: true,
+        ...(expectedSolTransfer && { solTransferMatched: true }),
         feePayerScheme: tx.feePayerScheme,
         format: tx.format,
         mlDsa44: tx.mlDsa44,

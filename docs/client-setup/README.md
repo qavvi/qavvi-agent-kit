@@ -25,6 +25,6 @@ command = "node"
 args = ["/absolute/path/qavvi-agent-kit/bin/qavvi.mjs", "mcp"]
 ```
 
-Restart or reconnect your client and confirm the eight default tools appear. To add a ninth tool for [offline transaction readiness](../mcp-tools-reference.md#check-a-signed-transaction-offline), set all three readiness variables in the bridge environment and reconnect. Ask it to search and quote a service first. Enable human tool approval for service execution.
+Restart or reconnect your client and confirm the eight default tools appear. To enable [offline transaction readiness](../mcp-tools-reference.md#check-a-signed-transaction-offline), set the file, digest and fee payer in the bridge environment. To check a direct SOL order too, set its sender, recipient and amount together. Restart the bridge after changing these settings. Ask it to search and quote a service first. Enable human tool approval for service execution.
 
 `QAVVI_URL` defaults to `https://qavvi.xyz`. HTTPS is required outside localhost. Do not add treasury keys to client configuration. Hosted Streamable HTTP is also available at `https://qavvi.xyz/api/mcp`; its tool set can differ from this local bridge.

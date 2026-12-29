@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { inspectReadiness, parseReadinessRecord } from "../src/capsules/readiness.js";
 import { readPacket } from "../cli/vote-input.mjs";
 import { createServer } from "../src/mcp.mjs";
+import { readinessFromEnvironment } from "../src/readiness-mcp.mjs";
 
 const name = "verify_transaction_readiness";
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -24,6 +25,16 @@ const approved = {
   file: swapFile,
   sha256: sha(swap),
   expectedFeePayer: inspectReadiness(parseReadinessRecord(swap).wire).feePayer,
+};
+const order = Object.freeze({
+  sender: "DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL",
+  recipient: "H6JENrXn4t75FSeYDHMxUBYQdTPQp1twK3YzRNpqA7sK",
+  lamports: "1000000",
+});
+const transfer = {
+  file: resolve("benchmarks/readiness-transfer.json"),
+  sha256: "4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5",
+  expectedFeePayer: order.sender,
 };
 const call = (c, args = {}) => c.callTool({ name, arguments: args });
 const client = () => new Client({ name: "readiness-test", version: "1" });
@@ -137,6 +148,130 @@ test("mixed signer projection can pass with a classical cosigner", async (t) => 
   assert.equal(report.remainingBytes, 528);
 });
 
+test("an operator can bind a direct SOL order without exposing it to the agent", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+  const before = await result(await connect(t, transfer));
+  assert.equal(Object.hasOwn(before, "solTransferMatched"), false);
+  const pins = { ...transfer, expectedSolTransfer: { ...order } };
+  const c = await connect(t, pins);
+  pins.expectedSolTransfer.lamports = "2";
+  pins.expectedSolTransfer = undefined;
+  const report = await result(c);
+  assert.deepEqual(report, { ...before, solTransferMatched: true });
+  assert.equal(report.passesPolicy, true);
+  assert.equal(report.settlementVerified, false);
+  for (const args of [{ ...order }, { expectedSolTransfer: order }, { lamports: "2" }]) {
+    const reply = await call(c, args);
+    assert.equal(reply.isError, true);
+    for (const pin of [transfer.file, transfer.sha256, ...Object.values(order)])
+      assert.ok(!JSON.stringify(reply).includes(pin));
+  }
+  for (const change of [
+    { sender: cosigner.address }, { recipient: cosigner.address }, { lamports: "1000001" },
+  ]) {
+    const bad = { ...order, ...change };
+    const wrong = await connect(t, { ...transfer, expectedSolTransfer: bad });
+    Object.assign(bad, order);
+    await rejected(wrong);
+  }
+  for (const other of [approved, { ...transfer, sha256: approved.sha256 },
+    { ...transfer, expectedFeePayer: cosigner.address }])
+    await rejected(await connect(t, { ...other, expectedSolTransfer: order }));
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("the sponsor differs from the sender and a match cannot override payer policy", async (t) => {
+  const row = JSON.parse(readFileSync("tests/interop/solana-kit/fixtures/mixed.json"))[0];
+  const pins = {
+    ...fileIn(t, Buffer.from(row.wireBase64, "base64")),
+    expectedFeePayer: row.payer,
+    expectedSolTransfer: {
+      sender: "Bow1CGKGDB9mNxeWdw85E2aCthQ1oZX4oFEe7fYT17ew",
+      recipient: "79cu2QNvp92chEmBhBgcUfERDT9KHnUcr8eiJb5WzKML",
+      lamports: "1",
+    },
+  };
+  assert.notEqual(row.payer, pins.expectedSolTransfer.sender);
+  assert.equal((await result(await connect(t, pins))).solTransferMatched, true);
+  await rejected(await connect(t, {
+    ...pins, expectedSolTransfer: { ...pins.expectedSolTransfer, sender: row.payer },
+  }));
+  const file = resolve("examples/solana/public-payment/transaction.json");
+  const sender = "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk";
+  const report = await result(await connect(t, {
+    file, sha256: sha(readFileSync(file)), expectedFeePayer: sender,
+    expectedSolTransfer: {
+      sender, recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ", lamports: "47729801",
+    },
+  }));
+  assert.equal(report.solTransferMatched, true);
+  assert.equal(report.passesPolicy, false);
+  assert.deepEqual(report.issues, ["payer-not-ml"]);
+  assert.equal(report.executionVerified, false);
+});
+
+test("missing, computed or ambiguous order terms cannot silently disable the check", () => {
+  let reads = 0;
+  const invalid = (readiness) => assert.throws(() => createServer({}, { readiness }), {
+    message: "Invalid readiness file or pins.",
+  });
+  invalid(Object.assign(Object.create({ expectedSolTransfer: order }), transfer));
+  invalid({ ...transfer, get expectedSolTransfer() { reads++; return order; } });
+  for (const expectedSolTransfer of [
+    undefined, null, Object.create(order), { ...order, extra: true },
+    { ...order, get sender() { reads++; return order.sender; } },
+    { ...order, sender: order.recipient }, { ...order, sender: "1".repeat(32) },
+    { ...order, recipient: "" }, { sender: order.sender, recipient: order.recipient },
+    ...[1, "", "0", "01", "-1", "18446744073709551616"].map((lamports) => ({ ...order, lamports })),
+  ]) invalid({ ...transfer, expectedSolTransfer });
+  assert.equal(reads, 0);
+});
+
+test("stdio requires every order field once any is set and redacts mismatches", async () => {
+  const base = {
+    QAVVI_READINESS_FILE: transfer.file,
+    QAVVI_READINESS_SHA256: transfer.sha256,
+    QAVVI_READINESS_FEE_PAYER: transfer.expectedFeePayer,
+  };
+  const terms = {
+    QAVVI_READINESS_SENDER: order.sender,
+    QAVVI_READINESS_RECIPIENT: order.recipient,
+    QAVVI_READINESS_LAMPORTS: order.lamports,
+  };
+  const env = { ...base, ...terms };
+  assert.deepEqual(readinessFromEnvironment(base), transfer);
+  assert.deepEqual(readinessFromEnvironment(env), { ...transfer, expectedSolTransfer: order });
+  for (const key of Object.keys(env)) {
+    const partial = { ...env };
+    delete partial[key];
+    assert.throws(() => createServer({}, { readiness: readinessFromEnvironment(partial) }),
+      /Invalid readiness file or pins/);
+  }
+  const args = [resolve("bin/qavvi.mjs"), "mcp"];
+  for (const partial of [terms, { ...base, QAVVI_READINESS_LAMPORTS: "" }]) {
+    const run = spawnSync(process.execPath, args, { env: partial, encoding: "utf8" });
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, /Invalid readiness file or pins/);
+    for (const pin of Object.values(env)) assert.ok(!run.stderr.includes(pin));
+  }
+  for (const lamports of [order.lamports, "1000001"]) {
+    const c = client();
+    try {
+      await c.connect(new StdioClientTransport({
+        command: process.execPath, args, env: { ...env, QAVVI_READINESS_LAMPORTS: lamports },
+      }));
+      if (lamports === order.lamports) {
+        const report = await result(c);
+        assert.equal(report.solTransferMatched, true);
+        for (const pin of Object.values(env)) assert.ok(!JSON.stringify(report).includes(pin));
+      } else await rejected(c);
+    } finally {
+      await c.close();
+    }
+  }
+});
+
 test("invalid configuration never starts an unpinned checker", () => {
   for (const readiness of [
     null, {}, Object.create(approved), { ...approved, file: "relative.json" },
@@ -188,7 +323,7 @@ test("the open descriptor must still identify the approved single-link file", (t
   assert.throws(() => readPacket(file, 8192, checked));
 });
 
-test("stdio enables the same tool only with all three operator settings", async () => {
+test("stdio enables readiness with the three required pins alone", async () => {
   const env = {
     QAVVI_READINESS_FILE: approved.file,
     QAVVI_READINESS_SHA256: approved.sha256,

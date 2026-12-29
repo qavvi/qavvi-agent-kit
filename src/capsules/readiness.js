@@ -1,7 +1,7 @@
 // Read-only entry point. Live faucet rehearsals require a separate import.
 import { inspectReadiness } from "./readiness-inspect.js";
-import { matchesSolTransfer } from "./readiness-execution.js";
-import { address, amount, fields } from "./wire.js";
+import { matchesSolTransfer, transferPin } from "./readiness-execution.js";
+import { address } from "./wire.js";
 import { planSignerBudget } from "./benchmark.js";
 export { inspectReadiness } from "./readiness-inspect.js";
 export { benchmarkEdgenet } from "./readiness-simulate.js";
@@ -39,18 +39,6 @@ function projectSigners(tx, plan) {
       ed25519,
     });
   return { schemes, feePayerScheme: schemes[0], mlDsa44, ed25519, projection };
-}
-
-function transferPin(policy) {
-  if (!("expectedSolTransfer" in policy)) return undefined;
-  const pin = Object.getOwnPropertyDescriptor(policy, "expectedSolTransfer");
-  const terms = fields(pin?.value, ["sender", "recipient", "lamports"]);
-  address(terms.sender);
-  address(terms.recipient);
-  amount(terms.lamports);
-  if (terms.sender === terms.recipient)
-    throw Error("Expected distinct SOL transfer accounts.");
-  return terms;
 }
 
 export function assessReadiness(wire, policy = {}) {

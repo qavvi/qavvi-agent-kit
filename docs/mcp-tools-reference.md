@@ -9,7 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare a saved order and reported balances in an opt-in local directory |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check an operator-pinned lock snapshot through the buyer’s deadline |
-| `verify_transaction_readiness` | None | Verify signatures and check the fee payer and migration size for one opt-in local file |
+| `verify_transaction_readiness` | None | Verify signatures, fee payer, migration size and optional direct SOL order for one approved file |
 
 Discovery, inspection, quotes and preparation do not call the provider. Calls may have side effects and are never retried automatically. An HTTP 402 response returns `paymentRequired: true`, the challenge and `automaticallyPaid: false`. The local MCP server does not hold a wallet, sign transactions or accept treasury credentials.
 
@@ -25,7 +25,7 @@ See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry.
 
 ## Check a signed transaction offline
 
-An operator can let an agent answer two questions about one approved transaction. Did the expected sponsor sign as fee payer? Would the full set of signers fit after migration to ML-DSA-44?
+An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. This check covers signed instructions only. It cannot establish execution or settlement.
 
 For a reproducible check, start the local bridge from the Agent Kit root with this archived Edgenet fixture. These pins apply only to this file.
 
@@ -44,11 +44,31 @@ For your own transaction, configure the bridge with independently approved value
 - **SHA-256**. Pin the entire file, including JSON whitespace, as 64 lowercase hex characters. Obtain the digest from a trusted review. The bridge checks it again on every call.
 - **Fee payer**. Set the expected public address from your sponsor agreement. A matching cosigner in another position cannot substitute for the payer.
 
-Leaving all three variables unset hides the tool. Partial configuration stops startup. The agent cannot supply a path or override the pins. A changed file, invalid signature or wrong payer returns a tool error. The result excludes addresses, file paths, digests and transaction bytes.
+Leaving all readiness variables unset hides the tool. Partial configuration stops startup. The agent cannot supply a path or override the pins. A changed file, invalid signature or wrong payer returns a tool error. The result excludes addresses, order amounts, file paths, digests and transaction bytes.
 
 Check `passesPolicy` separately from `signaturesVerified`. A valid Ed25519 payer produces `payer-not-ml`. A classical cosigner is allowed when the payer uses ML-DSA-44 and the full migration fits. An unavailable projection or an oversized transaction fails the policy.
 
-The tool inspects signed bytes only. It cannot establish execution, payment settlement or current authority. Never use this report to authorize a transfer or grant credit.
+### Match a direct SOL order
+
+A sponsor can pay fees for many orders. Get the sender, recipient and amount from your approved order independently of the file. The sender can differ from the fee payer.
+
+This example runs from the repository checkout using a different archived Edgenet transaction. Start a fresh bridge with all six settings. The optional order check is available in this source revision.
+
+```sh
+export QAVVI_READINESS_FILE="$(pwd -P)/benchmarks/readiness-transfer.json"
+export QAVVI_READINESS_SHA256=4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5
+export QAVVI_READINESS_FEE_PAYER=DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL
+export QAVVI_READINESS_SENDER=DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL
+export QAVVI_READINESS_RECIPIENT=H6JENrXn4t75FSeYDHMxUBYQdTPQp1twK3YzRNpqA7sK
+export QAVVI_READINESS_LAMPORTS=1000000
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_transaction_readiness` with `{}`. Require `solTransferMatched === true` when your workflow needs an order match. The field is absent when no order is configured. A match can coexist with `passesPolicy: false`. Change the amount to `1000001` and restart. The same signed file now returns a tool error without revealing the expected or actual amount.
+
+Set all three order variables together or leave all three unset. Use distinct nonzero Solana addresses and a positive decimal u64 string in lamports without leading zeros. An incomplete or malformed order stops startup. For an embedded server, add `expectedSolTransfer: { sender, recipient, lamports }` to the operator's `readiness` configuration alongside `file`, `sha256` and `expectedFeePayer`.
+
+Only a single direct System Program SOL transfer with static accounts qualifies. Additional instructions and address lookups fail the order check. The tool checks signed instructions only. It cannot establish the fee, total debit, execution, settlement, finality or current authority. Never use this report to authorize a transfer or grant credit.
 
 ## Read a mainnet price
 
