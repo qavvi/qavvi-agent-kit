@@ -196,18 +196,40 @@ test("the sponsor differs from the sender and a match cannot override payer poli
   await rejected(await connect(t, {
     ...pins, expectedSolTransfer: { ...pins.expectedSolTransfer, sender: row.payer },
   }));
+  // Synthetic balance evidence for the archived mixed-signature wire.
+  const record = {
+    slot: 1, version: 2, transaction: [row.wireBase64, "base64"],
+    meta: {
+      fee: 10000, err: null, preBalances: [2000000, 2000000, 2000000, 1],
+      postBalances: [1990000, 1999999, 2000001, 1],
+    },
+  };
+  const sponsor = () => connect(t, {
+    ...fileIn(t, JSON.stringify(record), ".json"), expectedFeePayer: row.payer,
+    expectedSolTransfer: pins.expectedSolTransfer, maxFeeLamports: "10000",
+  });
+  assert.equal((await result(await sponsor())).feeWithinLimit, true);
+  record.meta.postBalances[0]++;
+  record.meta.postBalances[1]--;
+  await rejected(await sponsor());
+
   const file = resolve("examples/solana/public-payment/transaction.json");
   const sender = "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk";
-  const report = await result(await connect(t, {
+  const classic = {
     file, sha256: sha(readFileSync(file)), expectedFeePayer: sender,
     expectedSolTransfer: {
       sender, recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ", lamports: "47729801",
     },
-  }));
+  };
+  const report = await result(await connect(t, classic));
   assert.equal(report.solTransferMatched, true);
   assert.equal(report.passesPolicy, false);
   assert.deepEqual(report.issues, ["payer-not-ml"]);
   assert.equal(report.executionVerified, false);
+  const replay = await result(await connect(t, { ...classic, maxFeeLamports: "5000" }));
+  assert.equal(replay.feeWithinLimit, true);
+  assert.equal(replay.passesPolicy, false);
+  assert.deepEqual(replay.issues, ["payer-not-ml"]);
 });
 
 test("missing, computed or ambiguous order terms cannot silently disable the check", () => {
@@ -345,6 +367,124 @@ test("stdio enables readiness with the three required pins alone", async () => {
       }));
       assert.equal((await c.listTools()).tools.some((tool) => tool.name === name), enabled);
       if (enabled) assert.deepEqual((await result(c)).issues, ["payer-not-ml"]);
+    } finally {
+      await c.close();
+    }
+  }
+});
+
+const budget = { ...transfer, expectedSolTransfer: order, maxFeeLamports: "5000" };
+
+test("only the operator can require fee replay and both the limit and file stay pinned", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+  const original = JSON.parse(readFileSync(transfer.file));
+  original.meta.logMessages = ["private provider text"];
+  const pins = {
+    ...fileIn(t, JSON.stringify(original), ".json"),
+    expectedFeePayer: order.sender, expectedSolTransfer: { ...order }, maxFeeLamports: "5000",
+  };
+  const signed = await result(await connect(t, { ...transfer, expectedSolTransfer: order }));
+  const c = await connect(t, pins);
+  const limit = { ...pins, maxFeeLamports: "4999" };
+  const over = await connect(t, limit);
+  limit.maxFeeLamports = "5000";
+  pins.maxFeeLamports = "1";
+  pins.expectedSolTransfer.lamports = "2";
+  const report = await result(c);
+  assert.deepEqual(report, {
+    ...signed, scope: "signed-transaction-and-reported-balances",
+    balanceReplayVerified: true, feeWithinLimit: true,
+  });
+  assert.equal(report.passesPolicy, true);
+  for (const secret of [pins.sha256, pins.file, ...Object.values(order),
+    original.transaction[0], "5000", "1005000", "private provider text"])
+    assert.ok(!JSON.stringify(report).includes(secret));
+  for (const args of [{ maxFeeLamports: "9000" }, { record: original }]) {
+    const reply = await call(over, args);
+    assert.equal(reply.isError, true);
+    assert.doesNotMatch(JSON.stringify(reply), /private provider text|9000/);
+  }
+  await rejected(over);
+  // Slot metadata alone can change without changing signatures or balance replay.
+  writeFileSync(pins.file, JSON.stringify({ ...original, slot: original.slot + 1 }));
+  await rejected(c);
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("a fresh digest cannot rescue missing, failed or inconsistent fee evidence", async (t) => {
+  const original = JSON.parse(readFileSync(transfer.file));
+  const { transaction, meta } = original;
+  for (const record of [
+    { transaction }, { ...original, signature: "wrong-label" },
+    { ...original, meta: { ...meta, fee: 4999, postBalances: [2005001, 1000000, 1] } },
+    { ...original, meta: { ...meta, postBalances: [2005001, 999999, 1] } },
+    { ...original, meta: {
+      fee: 5000, err: "AccountNotFound", preBalances: meta.preBalances,
+      postBalances: [3005000, 0, 1],
+    } },
+  ]) {
+    const { file, sha256 } = fileIn(t, JSON.stringify(record), ".json");
+    await rejected(await connect(t, { ...budget, file, sha256 }));
+  }
+  for (const change of [
+    { expectedFeePayer: payer.address },
+    { expectedSolTransfer: { ...order, lamports: "1000001" } },
+  ]) await rejected(await connect(t, { ...budget, ...change }));
+});
+
+test("budget startup requires positive decimal lamports, a complete order and JSON", () => {
+  const invalid = (readiness) =>
+    assert.throws(() => createServer({}, { readiness }), /Invalid readiness file or pins/);
+  invalid({ ...transfer, maxFeeLamports: "5000" });
+  invalid({ ...budget, file: resolve("examples/solana/edgenet-two-signers.bin") });
+  invalid({ ...budget, unknown: true });
+  let reads = 0;
+  invalid({ ...budget, get maxFeeLamports() { reads++; return "5000"; } });
+  invalid(Object.assign(Object.create({ maxFeeLamports: "5000" }),
+    transfer, { expectedSolTransfer: order }));
+  for (const maxFeeLamports of [
+    undefined, null, 5000, "0", "05000", "-1", "5e3", "5000 ", "18446744073709551616",
+  ]) invalid({ ...budget, maxFeeLamports });
+  assert.equal(reads, 0);
+});
+
+test("stdio requires an explicit success marker for the pinned fee budget", async () => {
+  const env = {
+    QAVVI_READINESS_FILE: transfer.file,
+    QAVVI_READINESS_SHA256: transfer.sha256,
+    QAVVI_READINESS_FEE_PAYER: order.sender,
+    QAVVI_READINESS_SENDER: order.sender,
+    QAVVI_READINESS_RECIPIENT: order.recipient,
+    QAVVI_READINESS_LAMPORTS: order.lamports,
+    QAVVI_READINESS_MAX_FEE_LAMPORTS: "5000",
+  };
+  assert.deepEqual(readinessFromEnvironment(env), budget);
+  const args = [resolve("bin/qavvi.mjs"), "mcp"];
+  for (const partial of [
+    { QAVVI_READINESS_MAX_FEE_LAMPORTS: "5000" },
+    { ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: "" },
+  ]) {
+    const run = spawnSync(process.execPath, args, { env: partial, encoding: "utf8" });
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, /Invalid readiness file or pins/);
+    for (const pin of Object.values(env)) assert.ok(!run.stderr.includes(pin));
+  }
+  for (const limit of ["5000", "4999"]) {
+    const c = client();
+    try {
+      await c.connect(new StdioClientTransport({
+        command: process.execPath, args, env: { ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit },
+      }));
+      if (limit === "4999") await rejected(c);
+      else {
+        const report = await result(c);
+        assert.equal(report.balanceReplayVerified, true);
+        assert.equal(report.feeWithinLimit, true);
+        assert.equal(report.executionVerified, false);
+        assert.equal(report.settlementVerified, false);
+        assert.equal(report.currentAuthorityVerified, false);
+      }
     } finally {
       await c.close();
     }

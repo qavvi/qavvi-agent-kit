@@ -9,7 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
-| `verify_transaction_readiness` | None | Verify signatures, fee payer, migration size and optional direct SOL order for one approved file |
+| `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional SOL order and fee checks |
 
 Discovery, inspection, quotes and preparation do not call the provider. Calls may have side effects and are never retried automatically. An HTTP 402 response returns `paymentRequired: true`, the challenge and `automaticallyPaid: false`. The local MCP server does not hold a wallet, sign transactions or accept treasury credentials.
 
@@ -25,7 +25,7 @@ See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry.
 
 ## Check a signed transaction offline
 
-An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. This check covers signed instructions only. It cannot establish execution or settlement.
+An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. An operator can also require a fee limit and replay reported balances offline. Neither check establishes execution or settlement.
 
 For a reproducible check, start the local bridge from the Agent Kit root with this archived Edgenet fixture. These pins apply only to this file.
 
@@ -68,7 +68,25 @@ Call `verify_transaction_readiness` with `{}`. Require `solTransferMatched === t
 
 Set all three order variables together or leave all three unset. Use distinct nonzero Solana addresses and a positive decimal u64 string in lamports without leading zeros. An incomplete or malformed order stops startup. For an embedded server, add `expectedSolTransfer: { sender, recipient, lamports }` to the operator's `readiness` configuration alongside `file`, `sha256` and `expectedFeePayer`.
 
-Only a single direct System Program SOL transfer with static accounts qualifies. Additional instructions and address lookups fail the order check. The tool checks signed instructions only. It cannot establish the fee, total debit, execution, settlement, finality or current authority. Never use this report to authorize a transfer or grant credit.
+Only a single direct System Program SOL transfer with static accounts qualifies. Additional instructions and address lookups fail the order check. With these six settings the tool checks the signed transaction without replaying balances or comparing the reported fee.
+
+### Check a reported fee against a limit
+
+A sponsor can set a maximum network fee independently of the amount sent. Keep the six environment settings from the direct SOL example, stop the bridge, and restart it with the additional setting below.
+
+```sh
+export QAVVI_READINESS_MAX_FEE_LAMPORTS=5000
+node bin/qavvi.mjs mcp
+```
+
+The saved Edgenet transfer reports a fee of 5,000 lamports. Call `verify_transaction_readiness` with `{}`. A limit of `5000` passes. Restart with `4999` and the same file returns a tool error. The response omits the fee, limit, balances and addresses.
+
+- Use a positive decimal u64 string without leading zeros. The bridge requires a pinned `.json` result, the expected payer and all three order fields. Empty limits, missing terms and binary files prevent startup. For an embedded server set `maxFeeLamports` on the same `readiness` object.
+- The checker requires a reported success and recomputes the account changes from the signed transfer and reported starting balances. A separate sponsor pays the fee. If the sender also pays the fee, its debit includes both amounts. Missing or inconsistent evidence fails the call.
+- Require `scope` to equal `signed-transaction-and-reported-balances` and both `balanceReplayVerified` and `feeWithinLimit` to be true. Older bridges can ignore the setting. With the limit unset this bridge returns `signed-transaction-only` and omits both flags.
+- Check `passesPolicy` separately. An Ed25519 payer can pass the fee check and fail the migration policy.
+
+The file digest identifies the reviewed bytes. It cannot authenticate the network or prove execution, settlement, finality or current authority. Never use this report to authorize a transfer or grant credit.
 
 ## Read a mainnet price
 

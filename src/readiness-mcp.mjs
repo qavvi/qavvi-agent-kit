@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { constants, lstatSync, realpathSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
 import { readPacket } from "../cli/vote-input.mjs";
-import { assessReadiness } from "./capsules/readiness.js";
+import {
+  assessReadiness, parseReadinessRecord, verifyReadinessTransferBudget,
+} from "./capsules/readiness.js";
 import { signedWireFromJson, transferPin } from "./capsules/readiness-execution.js";
-import { address } from "./capsules/wire.js";
+import { address, amount } from "./capsules/wire.js";
 
 export function readinessFromEnvironment(env) {
   const base = [
@@ -13,27 +15,32 @@ export function readinessFromEnvironment(env) {
   const order = [
     "QAVVI_READINESS_SENDER", "QAVVI_READINESS_RECIPIENT", "QAVVI_READINESS_LAMPORTS",
   ];
+  const limit = "QAVVI_READINESS_MAX_FEE_LAMPORTS";
   const supplied = (key) => key in env;
   const value = (key) => Object.getOwnPropertyDescriptor(env, key)?.value;
   // Even one empty setting must trigger validation of its whole group.
   const hasOrder = order.some(supplied);
-  if (!hasOrder && !base.some(supplied)) return undefined;
+  const hasLimit = supplied(limit);
+  if (!hasLimit && !hasOrder && !base.some(supplied)) return undefined;
   const [file, sha256, expectedFeePayer] = base.map(value);
   const config = { file, sha256, expectedFeePayer };
   if (hasOrder) {
     const [sender, recipient, lamports] = order.map(value);
     config.expectedSolTransfer = { sender, recipient, lamports };
   }
+  if (hasLimit) config.maxFeeLamports = value(limit);
   return config;
 }
 
 // Capture the operator's pins once. An unset, inherited or computed property
 // must not silently disable a check or change it between calls.
 export function createReadinessReader(config) {
-  let file, sha256, expectedFeePayer, expectedSolTransfer, json;
+  let file, sha256, expectedFeePayer, expectedSolTransfer, json, budget;
   try {
     expectedSolTransfer = transferPin(config);
-    if (Reflect.ownKeys(config).length !== (expectedSolTransfer ? 4 : 3)) throw Error();
+    const hasLimit = "maxFeeLamports" in config;
+    const count = 3 + (expectedSolTransfer ? 1 : 0) + (hasLimit ? 1 : 0);
+    if (Reflect.ownKeys(config).length !== count) throw Error();
     const own = Object.getOwnPropertyDescriptors(config);
     file = own.file?.value;
     sha256 = own.sha256?.value;
@@ -47,6 +54,12 @@ export function createReadinessReader(config) {
       !/^[0-9a-f]{64}$/.test(sha256)
     ) throw Error();
     json = extname(file) === ".json";
+    if (hasLimit) {
+      if (!json || !expectedSolTransfer || !own.maxFeeLamports?.enumerable) throw Error();
+      const maxFeeLamports = own.maxFeeLamports.value;
+      amount(maxFeeLamports);
+      budget = { expectedFeePayer, expectedSolTransfer, maxFeeLamports };
+    }
     // Match the macOS aliases accepted by the public payment CLI.
     if (process.platform === "darwin" && /^\/(tmp|var)\//.test(file))
       file = "/private" + file;
@@ -64,7 +77,15 @@ export function createReadinessReader(config) {
       const bytes = readPacket(file, json ? 65536 : 8192, stat);
       if (createHash("sha256").update(bytes).digest("hex") !== sha256)
         throw Error();
-      const wire = json ? signedWireFromJson(bytes) : bytes;
+      // Never fall back to a wire-only check if the budget needs a record.
+      let wire, replay;
+      if (budget) {
+        const archive = parseReadinessRecord(bytes);
+        wire = archive.wire;
+        replay = verifyReadinessTransferBudget(wire, archive.record, budget);
+      } else {
+        wire = json ? signedWireFromJson(bytes) : bytes;
+      }
       const { inspection: tx, passesPolicy, issues } = assessReadiness(wire, {
         expectedFeePayer,
         ...(expectedSolTransfer && { expectedSolTransfer }),
@@ -73,7 +94,11 @@ export function createReadinessReader(config) {
 
       // Do not forward raw inspection data, RPC metadata or operator pins.
       return {
-        scope: "signed-transaction-only",
+        scope: replay ? "signed-transaction-and-reported-balances" : "signed-transaction-only",
+        ...(replay && {
+          balanceReplayVerified: replay.balanceReplayVerified,
+          feeWithinLimit: replay.transferBudget.feeWithinLimit,
+        }),
         signaturesVerified: tx.signaturesVerified,
         feePayerMatched: true,
         ...(expectedSolTransfer && { solTransferMatched: true }),
