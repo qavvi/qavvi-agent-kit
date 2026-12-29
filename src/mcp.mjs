@@ -11,8 +11,9 @@ import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
 import { createPurchaseReader } from '../cli/guarded-report.mjs';
 import { createPurchaseSnapshotReader, guardOrderInput } from './guarded-snapshot-inbox.mjs';
+import { createReadinessReader, readinessFromEnvironment } from './readiness-mcp.mjs';
 
-export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox } = {}) {
+export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, readiness } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
   const server = new McpServer({ name: agentKit.name, version: agentKit.version });
   const wrap = fn => async args => {
@@ -20,6 +21,13 @@ export function createServer(client = createClient(), { protectedClient, guardIn
     catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
   };
   const readOnly = { readOnlyHint: true, openWorldHint: true };
+  if (readiness !== undefined) {
+    server.registerTool('verify_transaction_readiness', {
+      description: 'Check one operator-pinned signed transaction offline. Verify the expected fee payer, require an ML-DSA-44 payer and estimate whether all signers fit after migration. This cannot establish execution, settlement or current authority. Never use it to authorize payment or credit.',
+      inputSchema: z.strictObject({}, { error: 'This tool accepts no arguments.' }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, wrap(createReadinessReader(readiness)));
+  }
   if (guardInbox !== undefined) {
     const verify = createPurchaseReader(guardInbox);
     server.registerTool('verify_guarded_purchase', {
@@ -80,6 +88,7 @@ export async function start() {
     protectedClient,
     guardInbox: process.env.QAVVI_GUARD_INBOX,
     guardSnapshotInbox: process.env.QAVVI_GUARD_SNAPSHOT_INBOX,
+    readiness: readinessFromEnvironment(process.env),
   }).connect(new StdioServerTransport());
 }
 

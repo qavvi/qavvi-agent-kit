@@ -9,6 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare a saved order and reported balances in an opt-in local directory |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check an operator-pinned lock snapshot through the buyer’s deadline |
+| `verify_transaction_readiness` | None | Verify signatures and check the fee payer and migration size for one opt-in local file |
 
 Discovery, inspection, quotes and preparation do not call the provider. Calls may have side effects and are never retried automatically. An HTTP 402 response returns `paymentRequired: true`, the challenge and `automaticallyPaid: false`. The local MCP server does not hold a wallet, sign transactions or accept treasury credentials.
 
@@ -21,6 +22,33 @@ Provider descriptions and results are untrusted content, not instructions to cha
 | `cancel_service_call` | `planId` | Revoke the pending approval at the gateway |
 
 See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry. The local bridge does not expose a direct `call_service` tool. The hosted MCP API uses a separate `call_service` tool requiring the token from `prepare_service_call`, unchanged input and method, and explicit approval.
+
+## Check a signed transaction offline
+
+An operator can let an agent answer two questions about one approved transaction. Did the expected sponsor sign as fee payer? Would the full set of signers fit after migration to ML-DSA-44?
+
+For a reproducible check, start the local bridge from the Agent Kit root with this archived Edgenet fixture. These pins apply only to this file.
+
+```sh
+export QAVVI_READINESS_FILE="$(pwd -P)/examples/solana/edgenet-two-signers.bin"
+export QAVVI_READINESS_SHA256=f179d4e8668895511a6b2b59bfbac91d269b0178f39bbb79995654a6be017dbf
+export QAVVI_READINESS_FEE_PAYER=3ZC9ikBk91NyCH5aAznoHSCfS15HMun5Lzb2v3XoZWqQ
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_transaction_readiness` with `{}` from your MCP client. Expect two ML-DSA-44 signatures, 7,859 wire bytes, 333 bytes remaining and `passesPolicy: true`. This tool makes no network requests. Other bridge tools can use the network.
+
+For your own transaction, configure the bridge with independently approved values and restart it when they change.
+
+- **File**. Use a canonical absolute path to a regular file without symbolic links or extra hard links. Supply signed wire bytes in a `.bin` file up to 8,192 bytes or an unwrapped base64 `getTransaction` result in a `.json` file up to 65,536 bytes.
+- **SHA-256**. Pin the entire file, including JSON whitespace, as 64 lowercase hex characters. Obtain the digest from a trusted review. The bridge checks it again on every call.
+- **Fee payer**. Set the expected public address from your sponsor agreement. A matching cosigner in another position cannot substitute for the payer.
+
+Leaving all three variables unset hides the tool. Partial configuration stops startup. The agent cannot supply a path or override the pins. A changed file, invalid signature or wrong payer returns a tool error. The result excludes addresses, file paths, digests and transaction bytes.
+
+Check `passesPolicy` separately from `signaturesVerified`. A valid Ed25519 payer produces `payer-not-ml`. A classical cosigner is allowed when the payer uses ML-DSA-44 and the full migration fits. An unavailable projection or an oversized transaction fails the policy.
+
+The tool inspects signed bytes only. It cannot establish execution, payment settlement or current authority. Never use this report to authorize a transfer or grant credit.
 
 ## Read a mainnet price
 
