@@ -9,6 +9,6 @@
     "quote": "node quote.mjs --live"
   },
   "dependencies": {
-    "@pq402xyz/sdk": "0.9.2"
+    "@pq402xyz/sdk": "0.10.0"
   }
 }

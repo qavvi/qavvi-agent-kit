@@ -2,7 +2,7 @@
 
 A buyer paid **1,000,000 test lamports** for a Solana snapshot. Why did the recipient's balance go up by only **990,000**? The recipient also paid the **10,000** lamport network fee.
 
-Replay [PQ402's public payment](https://pq402.com/proof) on your own computer. The [PQ402 SDK](https://github.com/pq402/pq402/tree/0f4bf00682764abeac5739a5c6b85ef6485ad322/packages/sdk) checks the receipt against its trusted signing key. Qavvi decodes the same signed transfer and reconstructs the balance changes from the instructions, reported starting balances and fee. A one-lamport discrepancy fails the check even if the total still balances.
+Replay [PQ402's public payment](https://pq402.com/proof) on your own computer. The [PQ402 SDK](https://github.com/pq402/pq402/tree/27191e00e16baeab27720f4330239d9fdf06f5eb/packages/sdk) checks the receipt against its trusted signing key. Qavvi decodes the same signed transfer and reconstructs the balance changes from the instructions, reported starting balances and fee. A one-lamport discrepancy fails the check even if the total still balances.
 
 ## Run it
 
@@ -16,7 +16,7 @@ npm run proof
 npm test
 ```
 
-Once dependencies are installed, both checks run offline. The example uses the Capsules code in this checkout and a separate lockfile for `@pq402xyz/sdk@0.9.2`. It does not load the optional PQ402 Bridge review adapter or add PQ402 to your application's dependencies.
+Once dependencies are installed, both checks run offline. The example uses the Capsules code in this checkout and a separate lockfile for `@pq402xyz/sdk@0.10.0`. It does not load the optional PQ402 Bridge review adapter or add PQ402 to your application's dependencies.
 
 | Evidence | What passes |
 | --- | --- |
