@@ -45,6 +45,7 @@
     "src",
     "examples",
     "!examples/quantum-readiness/**",
+    "!examples/pqpay/**",
     "THREAT_MODEL.md",
     "shared",
     "review",
