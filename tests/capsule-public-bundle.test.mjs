@@ -359,3 +359,28 @@ if (process.env.QAVVI_TEST_COLLATERAL) {
     await assert.rejects(verify(bytes));
   });
 }
+
+test("the local order is captured before audit verification and cannot replace it", async (t) => {
+  network(t);
+  const expectedSolTransfer = {
+    sender: "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+    recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+    lamports: "47729801",
+  };
+  // A matching order does not rescue stale Intel evidence.
+  await assert.rejects(verify(saved, { expectedSolTransfer }));
+  const check = verdict(t);
+  const options = { expectedSolTransfer, reference, expectedReferenceSha256: sha256(reference) };
+  const pending = verify(saved, options);
+  expectedSolTransfer.lamports = "47729802";
+  const report = await pending;
+  assert.equal(report.solTransferMatched, true);
+  assert.equal(report.referenceDigestChecked, true);
+  assert.equal(report.preSigningReviewVerified, false);
+  assert.equal(report.authorizesCredit, false);
+  assert.equal(report.consensusVerified, false);
+  await assert.rejects(verify(saved, options));
+  await assert.rejects(verify(saved, { expectedSolTransfer }));
+  await assert.rejects(verify(saved, { expectedSolTransfer: undefined }));
+  assert.equal(check.mock.callCount(), 1);
+});

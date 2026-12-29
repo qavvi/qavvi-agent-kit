@@ -50,7 +50,7 @@ Expect `lamports` of `"47729801"`, a `feeLamports` of `5000` and index `7` in sl
 For your own records, obtain the expected signature and lowercase SHA-256 digest separately from the evidence. Protect the directory and its parents from writes by agents and providers. Supply only public records. Anyone with tool access and a matching signature can see the amount, fee, slot and file and message hashes. The reply omits account addresses, balances, raw transactions and other signatures.
 
 - Set `QAVVI_PUBLIC_PAYMENT_INBOX` to an absolute directory to enable this tool. Leave it unset to keep the tool disabled.
-- Store a nonempty array of entries with `signature`, `recordSha256` and an optional `referenceSha256` in `pins.json` (64 KiB maximum). Invalid or duplicate signatures prevent startup. Restart the bridge to change or revoke pins.
+- Store a nonempty array of entries with `signature` and `recordSha256` in `pins.json` (64 KiB maximum). Invalid or duplicate signatures prevent startup. Restart the bridge to change or revoke pins.
 - Keep each original record in a regular file named `<recordSha256>.json` (5 MiB maximum). The bridge rereads the file on every request. An unknown signature, changed bytes including whitespace, or inconsistent evidence returns an error. The agent cannot choose a path, supply an RPC endpoint or replace a pin through this tool.
 
 ### Require agreement with a second record
@@ -71,6 +71,31 @@ QAVVI_PUBLIC_PAYMENT_INBOX="$paired" node bin/qavvi.mjs mcp
 Call `replay_public_payment` again. Require `digestChecked`, `referenceChecked` and `referenceDigestChecked` to be true for this policy. The example reports the same transfer slot, 485853042, at two different RPC read heights (`statusContextSlot` 486907661 and `referenceStatusContextSlot` 486908952). Single-record entries omit the reference fields.
 
 If `referenceIdenticalBytes` is true, the records are byte-for-byte copies. Different bytes can also come from one source. The tool always reports `independentSourcesVerified: false` for a pair. Agreement cannot substitute for a hardware audit, prove consensus or authorize credit.
+
+### Check the payment against your order
+
+An operator can require [an exact SOL transfer](../examples/solana/public-payment/README.md#match-a-transfer-to-an-order) in `replay_public_payment` and `verify_public_payment_audit`. Add `expectedSolTransfer` to the appropriate entry in each tool's own `pins.json`. Use the sender, recipient and transfer amount from the approved order. Keep this file local and restart the bridge after changing it.
+
+For example, this payment inbox checks the two files from the preceding example against a test order.
+
+```json
+[
+  {
+    "signature": "4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF",
+    "recordSha256": "ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c",
+    "referenceSha256": "92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b",
+    "expectedSolTransfer": {
+      "sender": "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+      "recipient": "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+      "lamports": "47729801"
+    }
+  }
+]
+```
+
+Use distinct Ed25519 wallet addresses. Enter the amount in lamports as a positive decimal string, without leading zeros or the network fee. A partial order stops startup. A valid order for a different transfer fails the call.
+
+The agent supplies only the signature. Require `solTransferMatched: true` when an order is mandatory. The response omits the wallet addresses and still shows the public amount and fee. Without a configured order the marker is absent. A match cannot replace missing audit evidence, establish invoice uniqueness or authorize credit.
 
 ## Verify a hardware audit offline
 

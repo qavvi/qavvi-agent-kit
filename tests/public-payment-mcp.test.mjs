@@ -18,6 +18,11 @@ const example = resolve("examples/solana/public-payment");
 const record = readFileSync(join(example, "record.json"));
 const signature = "4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF";
 const recordSha256 = "ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c";
+const order = {
+  sender: "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+  recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+  lamports: "47729801",
+};
 const pins = { signature, recordSha256 };
 const other = JSON.parse(record).block.signatures[0];
 const name = "replay_public_payment";
@@ -100,7 +105,7 @@ test("agents can replay an approved mainnet archive offline without receiving ad
     {}, { signature: "../private-file" }, { signature, recordSha256 },
     { signature, path: "private-file" }, { signature, url: "private-url" },
     { signature, record: { raw: "private-text" } }, { signature, approved: true },
-    { signature, "private-field": true },
+    { signature, "private-field": true }, { signature, expectedSolTransfer: order }, { signature, ...order },
   ]) {
     const result = await call(client, args);
     assert.equal(result.isError, true);
@@ -270,6 +275,45 @@ test("correctly pinned conflicting observations fail replay and identical copies
   assert.equal(result.independentSourcesVerified, false);
   for (const value of [null, "", "bad", referenceSha256.toUpperCase()]) {
     writeFileSync(manifest, JSON.stringify([{ ...pins, referenceSha256: value }]));
+    assert.throws(() => createServer({}, { publicPaymentInbox: dir }), { message: invalidConfig });
+  }
+});
+
+test("single and paired payment replays require the operator's exact SOL order when pinned", async (t) => {
+  const { dir, manifest } = inbox(t);
+  const reference = readFileSync(join(example, "reference.json"));
+  const referenceSha256 = digest(reference);
+  writeFileSync(join(dir, referenceSha256 + ".json"), reference);
+  for (const entry of [pins, { ...pins, referenceSha256 }]) {
+    const configure = (expectedSolTransfer) => {
+      writeFileSync(manifest, JSON.stringify([{ ...entry, expectedSolTransfer }]));
+      return connect(t, dir);
+    };
+    const original = JSON.parse((await call(await configure())).content[0].text);
+    const client = await configure(order);
+    const mismatch = await configure({ ...order, lamports: "47729802" });
+    await reject(mismatch);
+    await reject(await configure({ ...order, sender: order.recipient, recipient: order.sender }));
+    assert.deepEqual(JSON.parse((await call(client)).content[0].text), {
+      ...original, solTransferMatched: true,
+    });
+    assert.equal((await call(mismatch, { signature, expectedSolTransfer: order })).isError, true);
+    if (entry.referenceSha256) {
+      writeFileSync(join(dir, referenceSha256 + ".json"), record);
+      await reject(client);
+    }
+  }
+});
+
+test("payment inbox rejects malformed SOL order pins at startup", (t) => {
+  const { dir, manifest } = inbox(t);
+  for (const expectedSolTransfer of [
+    null, false, "", [], {}, { ...order, sender: "private-wallet" },
+    { ...order, recipient: order.sender }, { ...order, fee: "5000" },
+    { ...order, lamports: 47729801 }, { ...order, lamports: "0" },
+    { ...order, lamports: "047729801" }, { ...order, lamports: "18446744073709551616" },
+  ]) {
+    writeFileSync(manifest, JSON.stringify([{ ...pins, expectedSolTransfer }]));
     assert.throws(() => createServer({}, { publicPaymentInbox: dir }), { message: invalidConfig });
   }
 });

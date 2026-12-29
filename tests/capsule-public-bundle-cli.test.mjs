@@ -24,6 +24,9 @@ const recordLimit = 5 * 1024 * 1024;
 const auditLimit = 64 * 1024;
 const bundleLimit = 8 * 1024 * 1024;
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const sender = bs58.encode(Buffer.alloc(32, 7));
+const recipient = bs58.encode(Buffer.alloc(32, 8));
+const order = ["--expect-sender", sender, "--expect-recipient", recipient, "--expect-lamports", "9007199254740993"];
 const uri = (source) => "data:text/javascript," + encodeURIComponent(source);
 
 // Exercise the real command parser, bounded file reads and exclusive writer.
@@ -50,6 +53,11 @@ const sdk = uri(`
     const { expectedSignature, expectedSha256, bundle } = input;
     check(expectedSignature === "${signature}" && expectedSha256 === digest(bundle));
     const report = {bundleSha256:expectedSha256};
+    if (Object.hasOwn(input, "expectedSolTransfer") && process.env.TEST_MODE !== "legacy") {
+      const { sender, recipient, lamports } = input.expectedSolTransfer;
+      check(sender === "${sender}" && recipient === "${recipient}" && lamports === "9007199254740993");
+      report.solTransferMatched = true;
+    }
     if (Object.hasOwn(input, "reference")) {
       check(JSON.parse(Buffer.from(input.reference)).slot === 123);
       report.referenceSha256 = digest(input.reference);
@@ -163,6 +171,20 @@ test("bundle help and invalid arguments never load the SDK", () => {
     [...pinned, "--reference", "record", "--reference-sha256", digest, "--reference-sha256", digest],
   ])
     run(args, 2, "no-sdk");
+});
+
+test("verify-bundle preserves the exact order with each permitted reference option", (t) => {
+  const { source, output, create } = files(t);
+  const pinned = verify(output, run(create).sha256);
+  const withReference = [...pinned, "--reference", source];
+  const both = [...withReference, "--reference-sha256", sha256(record)];
+  for (const args of [pinned, withReference, both]) {
+    assert.deepEqual(run([...args, ...order]), { ...run(args), solTransferMatched: true });
+    assert.match(run([...args, ...order.with(5, "9007199254740992")], 1), /^Could not verify/);
+  }
+  assert.match(run([...both, ...order], 1, "legacy"), /^Could not verify/);
+  writeFileSync(source, record + "\n");
+  assert.match(run([...both, ...order], 1), /^Could not verify/);
 });
 
 test("verify-bundle forwards a separate digest for the exact reference file", (t) => {

@@ -15,7 +15,7 @@ import {
   decodeEnvelope,
   encodeEnvelope,
 } from "./public-envelope.js";
-import { compareEvidence, replayEvidence } from "./public-record.js";
+import { compareEvidence, publicRecordOptions, replayEvidence } from "./public-record.js";
 import { fields } from "./wire.js";
 
 const digest = (bytes) => bytesToHex(sha256(bytes));
@@ -65,9 +65,9 @@ function rejectBom(record) {
     throw Error(invalid);
 }
 
-async function check(expectedSignature, record, audit, loadCollateral) {
+async function check(expectedSignature, record, audit, loadCollateral, order) {
   rejectBom(record);
-  const { summary, message } = replayEvidence(expectedSignature, record);
+  const { summary, message } = replayEvidence(expectedSignature, record, undefined, order);
   const saved = auditRecord(
     parseProjectJson(audit, auditLimit),
     expectedSignature,
@@ -107,8 +107,8 @@ export async function verifyPublicPaymentBundle(options) {
     const pinned = Object.hasOwn(options, "expectedReferenceSha256");
     if (compare) names.push("reference");
     if (pinned) names.push("expectedReferenceSha256");
-    const input = fields(options, names);
-    const { expectedSignature, bundle, expectedSha256 } = input;
+    const input = publicRecordOptions(options, names);
+    const { expectedSignature, bundle, expectedSha256, expectedSolTransfer } = input;
     const referencePin = pinned ? input.expectedReferenceSha256 : undefined;
     if (pinned && (!compare || typeof referencePin !== "string")) throw Error(invalid);
     const { record, audit, collateral } = decodeEnvelope(
@@ -121,6 +121,7 @@ export async function verifyPublicPaymentBundle(options) {
       rejectBom(second);
       const result = compareEvidence({
         expectedSignature, record, reference: second, expectedReferenceSha256: referencePin,
+        expectedSolTransfer,
       });
       if (!result.matches) throw Error(invalid);
       referenceInfo = {
@@ -135,6 +136,7 @@ export async function verifyPublicPaymentBundle(options) {
       record,
       audit,
       async () => readCollateral(collateral),
+      expectedSolTransfer,
     );
     const { digestChecked: _recordPin, ...transfer } = summary;
     return Object.freeze({

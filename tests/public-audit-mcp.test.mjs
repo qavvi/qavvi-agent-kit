@@ -14,6 +14,11 @@ import { createServer } from "../src/mcp.mjs";
 const name = "verify_public_payment_audit";
 const replay = "replay_public_payment";
 const signature = "4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF";
+const order = {
+  sender: "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+  recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+  lamports: "47729801",
+};
 const error = "Could not verify the pinned public payment audit.";
 const configError = "Invalid public audit inbox or pins.";
 const json = (data) => Buffer.from(JSON.stringify(data));
@@ -133,6 +138,7 @@ test("audit MCP accepts only a signature and reports a post-settlement audit sep
     {}, { signature: "../private-file" }, pins, { signature, "private-field": true },
     { signature, path: "private-file" }, { signature, now: 0 },
     { signature, reference: null }, { signature, collateral: "private-response" },
+    { signature, expectedSolTransfer: order }, { signature, ...order },
     { signature, workerPin: "private-pin" }, { signature, allowPublicRpc: true },
   ]) {
     const response = await call(client, args);
@@ -141,6 +147,26 @@ test("audit MCP accepts only a signature and reports a post-settlement audit sep
   }
   await reject(client, { signature: other });
   assert.equal(check.mock.callCount(), 1);
+});
+
+test("an operator SOL order applies to the audited transfer with or without a reference", async (t) => {
+  offline(t);
+  stubVerdict(t);
+  for (const second of [null, reference]) {
+    const { dir, pins, manifest } = inbox(t, bundle, second);
+    const original = await result(await connect(t, dir));
+    assert.ok(!Object.hasOwn(original, "solTransferMatched"));
+    writeFileSync(manifest, json([{ ...pins, expectedSolTransfer: order }]));
+    const client = await connect(t, dir);
+    assert.deepEqual(await result(client), { ...original, solTransferMatched: true });
+    for (const expectedSolTransfer of [
+      { ...order, lamports: "47729800" },
+      { ...order, sender: order.recipient, recipient: order.sender },
+    ]) {
+      writeFileSync(manifest, json([{ ...pins, expectedSolTransfer }]));
+      await reject(await connect(t, dir));
+    }
+  }
 });
 
 test("the agent cannot drop the reference, replace its bytes or repin an active bridge", async (t) => {
@@ -212,6 +238,9 @@ test("audit pin configuration fails closed before exposing stdio tools", (t) => 
     [], [pins, pins], [{ signature, recordSha256: hash(record) }],
     [{ ...pins, bundleSha256: pins.bundleSha256.toUpperCase() }],
     [{ ...pins, referenceSha256: null }], [{ ...pins, referenceSha256: "" }],
+    [{ ...pins, expectedSolTransfer: null }], [{ ...pins, expectedSolTransfer: false }],
+    [{ ...pins, expectedSolTransfer: { ...order, recipient: order.sender } }],
+    [{ ...pins, expectedSolTransfer: { ...order, extra: true } }],
     [{ ...pins, now: 0 }], [{ ...pins, path: "private-file" }],
   ]) {
     writeFileSync(manifest, json(entries));
@@ -225,8 +254,9 @@ test("audit pin configuration fails closed before exposing stdio tools", (t) => 
   assert.equal(run.stderr.trim(), configError);
 });
 
-test("stdio audit replay is opt-in and never echoes an expired file", async (t) => {
-  const { dir } = inbox(t);
+test("stdio audit replay is opt-in and rejects expired data even with a matching order", async (t) => {
+  const { dir, pins, manifest } = inbox(t);
+  writeFileSync(manifest, json([{ ...pins, expectedSolTransfer: order }]));
   const client = new Client({ name: "audit-stdio", version: "1" });
   const transport = new StdioClientTransport({
     command: process.execPath, args: [resolve("bin/qavvi.mjs"), "mcp"],

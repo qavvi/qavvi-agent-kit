@@ -73,6 +73,28 @@ Expect `record.digestChecked`, `reference.digestChecked` and `matches` to be tru
 - A wrong digest, even for a file with an extra newline, makes the SDK throw. The CLI exits with status 1 and no report. Supplying only one digest is a usage error with status 2.
 - If both digests match but the observations conflict, the SDK returns `matches: false`. The CLI prints the same report with the differing fields and exits with status 1. Investigate the disagreement before relying on either record.
 
+### Match a transfer to an order
+
+Two records can agree about a real payment to the wrong recipient. Get the sender, recipient and exact amount from your own order before checking a receipt. This optional check runs offline in this source revision and is unavailable in the 0.37.0 release.
+
+From the repository root, reuse `sig`, `dir`, `first` and `second` from [the paired example](#pin-both-records-before-comparing). The following order is a test input for the archived transfer.
+
+```sh
+sender=8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk
+recipient=BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ
+node cli/public-payment.mjs compare "$sig" "$dir/record.json" "$dir/reference.json" \
+  --sha256 "$first" --reference-sha256 "$second" \
+  --expect-sender "$sender" --expect-recipient "$recipient" --expect-lamports 47729801
+```
+
+The signed instruction sends 47,729,801 lamports. The payer's reported debit of 47,734,801 includes a separate 5,000 lamport fee. Use the transfer amount. Changing it by one lamport or swapping the addresses makes the command exit with status 1 and no report.
+
+- Append all three flags in the order shown to `replay`, `compare` or `verify-bundle`. For private order details, use the SDK to avoid putting values in shell history or process arguments.
+- Pass `expectedSolTransfer: { sender, recipient, lamports: "47729801" }` to `replayPublicPaymentRecord`, `comparePublicPaymentRecords` or `verifyPublicPaymentBundle`. Use distinct Ed25519 wallet addresses and a positive decimal string without leading zeros. The SDK throws on a mismatch.
+- Require `solTransferMatched === true` when checking an order. The field is absent by default. For a comparison, also require `matches === true`. Both signed transfers can match the order while the reported slots or balances disagree.
+
+The order stays local. The historical hardware audit did not sign your order. A match cannot establish that a transfer belongs to a unique invoice, prove consensus or authorize credit.
+
 ## Verify the hardware audit offline
 
 A colleague can check the recorded transfer and Qavvi's signed audit together, even on a disconnected machine. Use public audits only. The file contains readable transaction data. Keep wallet backups, private reviews and order information out of it.

@@ -24,7 +24,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (publicPaymentInbox !== undefined) {
     const replay = createPublicPaymentReader(publicPaymentInbox);
     server.registerTool('replay_public_payment', {
-      description: 'Replay an operator-pinned public SOL transfer offline by transaction signature. Checks the payer signature, recorded balances and block position. For paired records require digestChecked, referenceChecked and referenceDigestChecked. Agreement cannot establish independent sources. Finality comes from archived RPC data. This cannot verify consensus or hardware review, or authorize signing or credit.',
+      description: 'Replay an operator-pinned public SOL transfer offline by transaction signature. Checks the payer signature, recorded balances and block position. For an operator-pinned sender, recipient and amount, require solTransferMatched to be true. For paired records require digestChecked, referenceChecked and referenceDigestChecked. Agreement cannot establish independent sources. Finality comes from archived RPC data. This cannot verify consensus or hardware review, or authorize signing or credit.',
       inputSchema: publicPaymentInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(replay));
@@ -32,7 +32,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (publicAuditInbox !== undefined) {
     const verify = createPublicAuditReader(publicAuditInbox);
     server.registerTool('verify_public_payment_audit', {
-      description: 'Verify a pinned post-settlement ML-DSA-65 audit of a public SOL payment offline, including Intel TDX evidence. The wallet signed with Ed25519. Finality is RPC-reported. This cannot establish a pre-signing review, prove consensus or authorize credit. Never substitute a record replay for a failed audit.',
+      description: 'Verify a pinned post-settlement ML-DSA-65 audit of a public SOL payment offline, including Intel TDX evidence. For an operator-pinned sender, recipient and amount, require solTransferMatched to be true. The wallet signed with Ed25519. Finality is RPC-reported. This cannot establish a pre-signing review, prove consensus or authorize credit. Never substitute a record replay for a failed audit.',
       inputSchema: publicPaymentInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(verify));

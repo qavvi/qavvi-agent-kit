@@ -95,7 +95,7 @@ const offline = uri(`
   globalThis.fetch = () => process.exit(81);
   registerHooks({
     resolve(id, context, next) {
-      if (id.endsWith("/public-payment.js")) {
+      if (!process.env.TEST_REAL_SDK && id.endsWith("/public-payment.js")) {
         if (process.env.TEST_NO_SDK) process.exit(82);
         return {shortCircuit:true, url:${JSON.stringify(sdk)}};
       }
@@ -131,6 +131,70 @@ function run(args, status = 0, env = {}) {
   assert.equal(result.stderr, "");
   return JSON.parse(result.stdout);
 }
+
+const order = [
+  "--expect-sender", "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+  "--expect-recipient", "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+  "--expect-lamports", "47729801",
+];
+
+function withOrder(report) {
+  const expected = { ...report, solTransferMatched: true };
+  if (report.record) {
+    expected.record = { ...report.record, solTransferMatched: true };
+    expected.reference = { ...report.reference, solTransferMatched: true };
+  }
+  return expected;
+}
+
+test("only offline commands accept one complete SOL order as the final group", () => {
+  const env = { TEST_NO_SDK: "1" };
+  const replay = ["replay", signature, "file"];
+  const compare = ["compare", signature, "file", "reference"];
+  const pin = ["--sha256", "a".repeat(64)];
+  for (const args of [
+    ["inspect", signature, ...order],
+    ...["capture", "audit", "verify"].map((command) => [command, signature, "file", ...order]),
+    ["bundle", signature, "record", "audit", "output", ...order],
+    [...replay, ...order.slice(0, 4)],
+    [...replay, ...order.slice(2)],
+    [...replay, ...order, ...pin],
+    [...replay, ...order, ...order],
+    [...replay, ...order.with(2, "--expect-sender")],
+    [...replay, ...order.with(5, "--bogus")],
+    [...compare, ...pin, ...order],
+    [...compare, ...order, "extra"],
+    ["verify-bundle", signature, "file", ...order],
+    ["verify-bundle", signature, "file", ...pin, "--reference-sha256", pin[1], ...order],
+  ])
+    run(args, 2, env);
+  assert.match(run(["--help"], 0, env).order, /--expect-sender ADDRESS --expect-recipient ADDRESS --expect-lamports DECIMAL/);
+});
+
+test("replay and compare require an explicit order match, even for agreeing archives", (t) => {
+  const source = "examples/solana/public-payment/";
+  const saved = JSON.parse(readFileSync(source + "audit.json"));
+  const file = source + "record.json";
+  const reference = source + "reference.json";
+  const pin = ["--sha256", sha256(readFileSync(file))];
+  const pair = [...pin, "--reference-sha256", sha256(readFileSync(reference))];
+  const replay = ["replay", saved.signature, file];
+  const compare = ["compare", saved.signature, file, reference];
+  const env = { TEST_REAL_SDK: "1" };
+  for (const args of [replay, [...replay, ...pin], compare, [...compare, ...pair]]) {
+    const previous = run(args, 0, env);
+    assert.equal(Object.hasOwn(previous, "solTransferMatched"), false);
+    assert.deepEqual(run([...args, ...order], 0, env), withOrder(previous));
+    assert.match(run([...args, ...order.with(5, "47729800")], 1, env), /^Could not (compare|replay)/);
+  }
+  for (const changed of [order.with(1, order[3]).with(3, order[1]), order.with(5, "047729801")])
+    assert.equal(run([...compare, ...pair, ...changed], 1, env).trim(), "Could not compare the public payment records.");
+  // An older verifier that ignores the option must not produce a successful report.
+  const mock = scratch(t);
+  writeFileSync(mock, JSON.stringify(record));
+  assert.match(run(["replay", signature, mock, ...order], 1), /^Could not replay/);
+  assert.match(run(["compare", signature, mock, mock, ...order], 1), /^Could not compare/);
+});
 
 test("public payment help and invalid arguments never load the SDK", () => {
   const env = { TEST_NO_SDK: "1" };
@@ -348,4 +412,7 @@ test("compare checks both archived file digests in order and keeps mismatch diag
   const conflict = JSON.parse(compare(sha256(changed), 1).stdout);
   assert.equal(conflict.matches, false);
   assert.deepEqual(conflict.differences, ["slot"]);
+  const env = { TEST_REAL_SDK: "1" };
+  assert.equal(run([...args, sha256(second), ...order], 1, env), stale.stderr);
+  assert.deepEqual(run([...args, sha256(changed), ...order], "mismatch", env), withOrder(conflict));
 });

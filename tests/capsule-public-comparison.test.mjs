@@ -322,3 +322,71 @@ test("comparison never silently drops a missing, malformed or computed digest", 
   }
   assert.equal(reads, 0);
 });
+
+const order = {
+  sender: "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+  recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+  lamports: "47729801",
+};
+
+test("approved SOL terms match the signed transfer separately from fees and file agreement", () => {
+  const reference = readFileSync(new URL("../examples/solana/public-payment/reference.json", import.meta.url));
+  const single = { expectedSignature, record: archive, expectedSha256 };
+  const pair = { ...single, reference, expectedReferenceSha256: sha256(reference) };
+  const replay = replayPublicPaymentRecord({ ...single, expectedSolTransfer: order });
+  assert.deepEqual(replay, { ...replayPublicPaymentRecord(single), solTransferMatched: true });
+  assert.equal(replay.feeLamports, 5000);
+  assert.equal(replay.hardwareVerified, false);
+  assert.equal(replay.authorizesCredit, false);
+  const result = comparePublicPaymentRecords({ ...pair, expectedSolTransfer: order });
+  assert.equal(result.solTransferMatched, true);
+  assert.equal(result.matches, true);
+  assert.equal(result.consensusVerified, false);
+  assert.equal(result.authorizesCredit, false);
+  assert.ok(!Object.hasOwn(comparePublicPaymentRecords(pair), "solTransferMatched"));
+  for (const expectedSolTransfer of [
+    { ...order, lamports: "47729800" },
+    { ...order, lamports: "47729802" },
+    { ...order, lamports: "47734801" }, // total debit including network fee
+    { ...order, sender: order.recipient, recipient: order.sender },
+  ]) {
+    assert.throws(() => replayPublicPaymentRecord({ ...single, expectedSolTransfer }), invalid);
+    assert.throws(() => comparePublicPaymentRecords({ ...pair, expectedSolTransfer }), invalid);
+  }
+  const shifted = edited(({ transaction, block, status }) => {
+    transaction.slot++;
+    block.slot++;
+    status.value[0].slot++;
+  });
+  const conflict = comparePublicPaymentRecords({
+    expectedSignature, record: archive, reference: shifted, expectedSolTransfer: order,
+  });
+  assert.equal(conflict.solTransferMatched, true);
+  assert.equal(conflict.matches, false);
+  assert.deepEqual(conflict.differences, ["slot"]);
+  assert.throws(() => replayPublicPaymentRecord({
+    ...single, expectedSolTransfer: order, expectedSha256: "0".repeat(64),
+  }), invalid);
+});
+
+test("missing, inherited or computed terms cannot skip the order check", () => {
+  const input = { expectedSignature, record: archive };
+  let reads = 0;
+  for (const expectedSolTransfer of [
+    undefined, null, { sender: order.sender, recipient: order.recipient },
+    { ...order, extra: "ignored" }, { ...order, lamports: 47729801 },
+    { ...order, lamports: "047729801" }, { ...order, lamports: "18446744073709551616" },
+    { ...order, sender: order.recipient }, { ...order, recipient: "1".repeat(32) },
+    Object.create(order), { ...order, get lamports() { reads++; return order.lamports; } },
+  ]) {
+    assert.throws(() => replayPublicPaymentRecord({ ...input, expectedSolTransfer }));
+    assert.throws(() => comparePublicPaymentRecords({ ...input, reference: archive, expectedSolTransfer }));
+  }
+  assert.throws(() => replayPublicPaymentRecord(Object.assign(
+    Object.create({ expectedSolTransfer: order }), input,
+  )));
+  assert.throws(() => replayPublicPaymentRecord({
+    ...input, get expectedSolTransfer() { reads++; return order; },
+  }));
+  assert.equal(reads, 0);
+});

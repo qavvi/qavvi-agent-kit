@@ -11,6 +11,7 @@ import {
 import { checkPublicTransfer, readPublicTransferRecord } from "./public-transfer.js";
 import { decodePublicRecord, decodeRpcJson } from "./readiness-archive.js";
 import { fields } from "./wire.js";
+import { publicSolOrder } from "./payment-terms.js";
 
 const version = "qavvi-public-payment-record-v1";
 const invalid = "Invalid public payment record for this signature.";
@@ -94,9 +95,18 @@ function checkShape(snapshot) {
   fields(block, ["slot", "blockhash", "signatures"]);
 }
 
+// A local order is a caller constraint. Never read it from an archive.
+// Reject an explicitly empty pin, including on otherwise unpinned replays.
+export function publicRecordOptions(options, names) {
+  const ordered = options && Object.hasOwn(options, "expectedSolTransfer");
+  const input = fields(options, ordered ? [...names, "expectedSolTransfer"] : names);
+  if (ordered) input.expectedSolTransfer = publicSolOrder(input.expectedSolTransfer);
+  return input;
+}
+
 // Use one owned byte snapshot for the digest and parser, including for
 // offset Buffer views. Never hash a stringification of the supplied object.
-export function replayEvidence(expectedSignature, input, pin) {
+export function replayEvidence(expectedSignature, input, pin, order) {
   try {
     if (tag.call(input) !== "Uint8Array" || size.call(input) > 5 * 1024 * 1024)
       throw Error();
@@ -107,6 +117,13 @@ export function replayEvidence(expectedSignature, input, pin) {
     checkShape(saved);
     const { transaction, status, block } = saved;
     const { message, ...transfer } = checkPublicTransfer(expectedSignature, transaction);
+    // Compare only authenticated instruction fields. The sender's reported
+    // debit also includes a fee and cannot serve as the invoice amount.
+    if (order && (
+      transfer.sender !== order.sender ||
+      transfer.recipient !== order.recipient ||
+      transfer.lamports !== order.lamports
+    )) throw Error(invalid);
     checkPublicStatus(expectedSignature, status, transfer.slot);
     const position = checkPublicBlock(
       expectedSignature, transfer.slot, transfer.transactionIndex, block,
@@ -114,6 +131,7 @@ export function replayEvidence(expectedSignature, input, pin) {
     const summary = Object.freeze({
       ...transfer,
       ...position,
+      ...(order && { solTransferMatched: true }),
       scope: "archived-public-transfer",
       network: "mainnet-beta",
       messageSha256: digest(message),
@@ -137,16 +155,15 @@ export function replayEvidence(expectedSignature, input, pin) {
   }
 }
 
-function replay(expectedSignature, input, pin) {
-  return replayEvidence(expectedSignature, input, pin).summary;
-}
-
 export function replayPublicPaymentRecord(options) {
   const names = ["expectedSignature", "record"];
-  if (options && Object.hasOwn(options, "expectedSha256")) names.push("expectedSha256");
-  const { expectedSignature, record, expectedSha256 } = fields(options, names);
-  if (names.length === 3 && typeof expectedSha256 !== "string") throw Error(invalid);
-  return replay(expectedSignature, record, expectedSha256);
+  const pinned = options && Object.hasOwn(options, "expectedSha256");
+  if (pinned) names.push("expectedSha256");
+  const input = publicRecordOptions(options, names);
+  if (pinned && typeof input.expectedSha256 !== "string") throw Error(invalid);
+  return replayEvidence(
+    input.expectedSignature, input.record, input.expectedSha256, input.expectedSolTransfer,
+  ).summary;
 }
 
 export function comparePublicPaymentRecords(options) {
@@ -154,7 +171,7 @@ export function comparePublicPaymentRecords(options) {
   const pinned = options && (Object.hasOwn(options, "expectedSha256") ||
     Object.hasOwn(options, "expectedReferenceSha256"));
   if (pinned) names.push("expectedSha256", "expectedReferenceSha256");
-  const input = fields(options, names);
+  const input = publicRecordOptions(options, names);
   if (pinned && (typeof input.expectedSha256 !== "string" ||
       typeof input.expectedReferenceSha256 !== "string")) throw Error(invalid);
   return compareEvidence(input);
@@ -163,10 +180,14 @@ export function comparePublicPaymentRecords(options) {
 // The bundle verifier already pins its enclosing file, so it can supply
 // only a reference digest. Standalone comparisons require both or neither.
 export function compareEvidence({
-  expectedSignature, record, reference, expectedSha256, expectedReferenceSha256,
+  expectedSignature, record, reference, expectedSha256, expectedReferenceSha256, expectedSolTransfer,
 }) {
-  const current = replay(expectedSignature, record, expectedSha256);
-  const prior = replay(expectedSignature, reference, expectedReferenceSha256);
+  const { summary: current } = replayEvidence(
+    expectedSignature, record, expectedSha256, expectedSolTransfer,
+  );
+  const { summary: prior } = replayEvidence(
+    expectedSignature, reference, expectedReferenceSha256, expectedSolTransfer,
+  );
   // Independent queries can observe the same transfer at different context
   // slots. Report both read heights without treating that as a payment change.
   const differences = [
@@ -175,6 +196,7 @@ export function compareEvidence({
   ].filter((key) => JSON.stringify(current[key]) !== JSON.stringify(prior[key]));
   return Object.freeze({
     matches: differences.length === 0,
+    ...(expectedSolTransfer && { solTransferMatched: true }),
     identicalBytes: current.recordSha256 === prior.recordSha256,
     differences: Object.freeze(differences),
     record: current,

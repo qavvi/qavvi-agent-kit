@@ -85,8 +85,18 @@ export interface PublicPaymentRecord {
   };
 }
 
+/** Caller-approved public SOL transfer. The network fee is separate. */
+export interface PublicSolOrder {
+  readonly sender: string;
+  readonly recipient: string;
+  /** Exact positive decimal lamports, without leading zeros. */
+  readonly lamports: string;
+}
+
 export interface PublicPaymentReplay extends Omit<PublicTransfer, "finalitySource"> {
   readonly scope: "archived-public-transfer";
+  /** Present only if the caller supplied an order and the signed transfer matched. */
+  readonly solTransferMatched?: true;
   readonly finalitySource: "archived-solana-rpc";
   readonly hardwareVerified: false;
   readonly authorizesCredit: false;
@@ -99,6 +109,8 @@ export interface PublicPaymentReplay extends Omit<PublicTransfer, "finalitySourc
 }
 
 export interface PublicPaymentComparison {
+  /** Checks the signed terms in both records. Check matches separately for RPC agreement. */
+  readonly solTransferMatched?: true;
   readonly matches: boolean;
   readonly identicalBytes: boolean;
   readonly differences: readonly (
@@ -129,6 +141,7 @@ export function importPublicPaymentRecord(options: {
 
 /** Verify original UTF-8 file bytes offline with a separately obtained signature. */
 export function replayPublicPaymentRecord(options: {
+  readonly expectedSolTransfer?: PublicSolOrder;
   readonly expectedSignature: string;
   readonly record: Uint8Array;
   readonly expectedSha256?: string;
@@ -136,6 +149,7 @@ export function replayPublicPaymentRecord(options: {
 
 /** Optionally pin both original files. Agreement cannot establish independent sources. */
 export function comparePublicPaymentRecords(options: {
+  readonly expectedSolTransfer?: PublicSolOrder;
   readonly expectedSignature: string;
   readonly record: Uint8Array;
   readonly reference: Uint8Array;
@@ -181,6 +195,7 @@ export function createPublicPaymentBundle(options: {
 
 /** Replays an archived public audit offline using the current clock and SDK trust pins. */
 export function verifyPublicPaymentBundle(options: {
+  readonly expectedSolTransfer?: PublicSolOrder;
   readonly expectedSignature: string;
   readonly bundle: Uint8Array;
   readonly expectedSha256: string;
