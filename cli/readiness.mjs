@@ -52,6 +52,9 @@ Optional flags
                      Payer first. No ML downgrades. Policy checks stay unchanged.
   --require-replay   Require successful supported local balance checks
   --replay           Execute a supported SOL transfer in local LiteSVM
+  --gate-network     Require local input. Skip requested RPC and simulation on
+                     signer or size policy failure. Skip simulation on failed
+                     execution or missing required balance replay. Cannot use --id.
   --simulate N       Send a signature-stripped copy to Edgenet for 1 to 10 simulations
   --rpc              Read the signed payment's finalized Edgenet record
   --record FILE      Match a base64 getTransaction result to your own bytes
@@ -109,6 +112,7 @@ async function run() {
       "require-ml-sender": flag,
       "signer-plan": str,
       "require-replay": flag,
+      "gate-network": flag,
       simulate: str,
       record: str,
       rpc: flag,
@@ -133,6 +137,9 @@ async function run() {
   if (plan !== undefined)
     valid(/^(?:ML-DSA-44|Ed25519)(?:,(?:ML-DSA-44|Ed25519)){0,11}$/.test(plan));
   const samples = v.simulate === undefined ? 0 : count(v.simulate, 10, 1);
+  const gateNetwork = v["gate-network"];
+  // Looking up bytes by ID would disclose the ID before a local verdict.
+  valid(!gateNetwork || v.id === undefined);
   const expectedTransactionId = v["expect-id"];
   const expectedFeePayer = v["expect-fee-payer"];
   const sender = v["expect-sender"];
@@ -231,11 +238,12 @@ async function run() {
   });
   // A stricter all-signer rule can replace the sender issue code. Gate
   // disclosures on the whole local verdict, but still verify supplied records.
-  const blocked = requireSender && !passesPolicy;
+  const senderBlocked = requireSender && !passesPolicy;
+  const skipLookup = v.rpc && (requireSender || gateNetwork) && !passesPolicy;
   if (v.rpc) {
     phase = "read the finalized Edgenet transaction";
     if (transferBudget) phase += " and check the SOL fee ceiling";
-    if (!blocked) {
+    if (!skipLookup) {
       ({ report, record } = await fetchReadinessExecution(
         wire, transferBudget ? { transferBudget } : {},
       ));
@@ -250,7 +258,7 @@ async function run() {
     phase = "match the supplied execution record";
     report = verifyReadinessExecution(wire, record);
   }
-  if (v["save-record"] && !blocked) {
+  if (v["save-record"] && !skipLookup) {
     phase = "write a new record file";
     writeFileSync(v["save-record"], JSON.stringify(record, null, 2) + "\n", {
       flag: "wx",
@@ -258,22 +266,30 @@ async function run() {
     });
   }
   let vm, simulation;
-  if (v.replay && !blocked) {
+  if (v.replay && !senderBlocked && !skipLookup) {
     phase =
       "run the local VM. Provide a supported transfer record and install litesvm@1.6.4 and @solana/kit@8.7.0";
     valid(report?.balanceReplayVerified);
     const { replayReadinessVm } = await import("./readiness-vm.mjs");
     vm = await replayReadinessVm(wire, record);
   }
-  if (samples && !blocked) {
+  // An allowed lookup can still return failed or reported-only execution.
+  // Decide separately whether to disclose the transaction contents.
+  const ready =
+    passesPolicy &&
+    (!v["require-replay"] || !!report?.balanceReplayVerified) &&
+    report?.execution !== "failed";
+  if (samples && !senderBlocked && (!gateNetwork || ready)) {
     phase = "complete Edgenet simulation";
     simulation = await benchmarkEdgenet(wire, { samples });
   }
-  const ok =
-    passesPolicy &&
-    (!v["require-replay"] || !!report?.balanceReplayVerified) &&
-    report?.execution !== "failed" &&
-    !simulation?.failed;
+  const ok = ready && !simulation?.failed;
+  const networkGate = gateNetwork
+    ? {
+        rpc: !v.rpc ? "not-requested" : skipLookup ? "skipped" : "completed",
+        simulation: !samples ? "not-requested" : simulation ? "completed" : "skipped",
+      }
+    : undefined;
   // A sponsor may appear in multiple roles, including as a transfer sender.
   // Use the reconciled account indices in pinned reports. Keep the original
   // addresses in the SDK result and in explicitly saved RPC evidence.
@@ -320,6 +336,7 @@ async function run() {
         signerPlan,
         policy: publicPolicy,
         issues,
+        networkGate,
         execution: report,
         vm,
         simulation,

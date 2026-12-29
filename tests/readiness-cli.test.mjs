@@ -129,7 +129,7 @@ test("record decoding accepts only bounded canonical base64 and gives no authori
 // Disable network in every child. Explicit read tests get an in-memory RPC
 // with only the three permitted methods. Unexpected requests exit distinctly.
 const offline = "globalThis.fetch = () => process.exit(97);";
-const mock = `
+const rpcFixture = (allowSimulation) => `
 import { readFileSync } from "node:fs";
 const row = JSON.parse(readFileSync("native.json", "utf8"));
 let pinned=false;
@@ -143,7 +143,7 @@ globalThis.fetch = async (url, init) => {
   } else if (method==="getTransaction" && pinned) {
     if(params[0]!==${JSON.stringify(native.transactionId)} || params[1].commitment!=="finalized")process.exit(97);
     result=row;
-  } else if (method==="simulateTransaction" && pinned) {
+  } else if (${allowSimulation} && method==="simulateTransaction" && pinned) {
     const wire=Buffer.from(row.transaction[0],"base64");
     wire.fill(0,wire.length-2420);
     if(params[0]!==wire.toString("base64") || params[1].sigVerify!==false ||
@@ -152,6 +152,7 @@ globalThis.fetch = async (url, init) => {
   } else process.exit(97);
   return Response.json({id,jsonrpc,result});
 };`;
+const mock = rpcFixture(true);
 
 function directory(t) {
   const cwd = mkdtempSync(join(tmpdir(), "qavvi-readiness-"));
@@ -977,6 +978,15 @@ test("wire-only ignores execution values but still requires an unambiguous trans
   }
 });
 
+function failedTransfer() {
+  const failed = structuredClone(native.record);
+  failed.meta.err = "AccountNotFound";
+  failed.meta.status = { Err: failed.meta.err };
+  failed.meta.postBalances = [...failed.meta.preBalances];
+  failed.meta.postBalances[0] -= failed.meta.fee;
+  return failed;
+}
+
 test("CLI exits 1 for a policy failure, missing balance check or failed execution", (t) => {
   const { invoke, put } = directory(t);
   assert.deepEqual(invoke(["legacy.bin", "--require-ml"], 1).issues, [
@@ -988,12 +998,7 @@ test("CLI exits 1 for a policy failure, missing balance check or failed executio
   invoke(["native.bin", "--require-replay"], 1);
   const unsupported = invoke(["setup.json", "--require-replay"], 1);
   assert.equal(unsupported.execution.verification, "reported-only");
-  const failed = structuredClone(native.record);
-  failed.meta.err = "AccountNotFound";
-  failed.meta.status = { Err: failed.meta.err };
-  failed.meta.postBalances = [...failed.meta.preBalances];
-  failed.meta.postBalances[0] -= failed.meta.fee;
-  put("failed.json", failed);
+  put("failed.json", failedTransfer());
   assert.equal(invoke(["failed.json"], 1).execution.execution, "failed");
   const pinned = invoke(["failed.json", ...transferPins(native)], 1);
   assert.equal(pinned.policy.solTransferMatched, true);
@@ -1049,4 +1054,94 @@ test("CLI pinned reads verify ID and wire, never overwrite snapshots, and count 
   const sim = invoke(["native.bin", "--simulate", "1"], 1, mock);
   assert.equal(sim.simulation.failed, 1);
   assert.equal(sim.simulation.transactionSignaturesRedacted, true);
+});
+
+test("CLI network gate stops disclosure on a local signer or size failure", (t) => {
+  const { cwd, invoke } = directory(t);
+  const remote = [
+    "--gate-network", "--rpc", "--save-record", "blocked.json",
+    "--replay", "--simulate", "1",
+  ];
+  for (const args of [
+    ["legacy.bin", "--require-ml"],
+    ["legacy.bin", "--require-ml-payer", "--signer-plan", "ML-DSA-44"],
+    ["native.bin", "--min-free", "4295"],
+    ["legacy.bin", ...transferPins(legacy), "--require-ml-sender"],
+  ]) {
+    const local = invoke(args, 1);
+    assert.equal("networkGate" in local, false);
+    assert.deepEqual(invoke([...args, ...remote], 1), {
+      ...local,
+      networkGate: { rpc: "skipped", simulation: "skipped" },
+    });
+  }
+  assert.throws(() => statSync(join(cwd, "blocked.json")), { code: "ENOENT" });
+  // Existing callers can still request diagnostics despite a size failure.
+  const diagnostic = invoke(
+    ["native.bin", "--min-free", "4295", "--rpc", "--simulate", "1"],
+    1,
+    mock,
+  );
+  assert.equal(diagnostic.execution.rpcFinalized, true);
+  assert.equal(diagnostic.simulation.failed, 1);
+  assert.equal("networkGate" in diagnostic, false);
+});
+
+test("CLI network gate requires a local file and still rejects invalid evidence", (t) => {
+  const { invoke } = directory(t);
+  const gate = "--gate-network";
+  assert.match(invoke(["--help"], 0), /--gate-network/);
+  assert.deepEqual(invoke(["native.bin", gate], 0).networkGate, {
+    rpc: "not-requested", simulation: "not-requested",
+  });
+  for (const args of [
+    ["--id", native.transactionId],
+    ["native.bin", gate, "--rpc"],
+    ["legacy.bin", "--require-ml", "--record", "native.json", "--simulate", "1"],
+    ["legacy.bin", "--require-ml", ...wirePin, "--rpc"],
+    [
+      "legacy.bin", "--require-ml", ...transferPins(legacy),
+      "--expect-fee-payer", legacy.sender, "--max-fee-lamports", "01", "--rpc",
+    ],
+  ])
+    invoke([...args, gate], 2);
+});
+
+test("CLI network gate retains local checks and withholds simulation until replay passes", (t) => {
+  const { invoke } = directory(t);
+  const flags = ["--gate-network", "--simulate", "1"];
+  const skipped = { rpc: "not-requested", simulation: "skipped" };
+  const over = invoke(["native.json", "--min-free", "4295", ...flags], 1);
+  assert.equal(over.execution.balanceReplayVerified, true);
+  assert.deepEqual(over.networkGate, skipped);
+  for (const file of ["native.bin", "setup.json"]) {
+    const missing = invoke([file, "--require-replay", ...flags], 1);
+    assert.deepEqual(missing.networkGate, skipped);
+    assert.equal(missing.simulation, undefined);
+  }
+  const allowed = invoke(["native.json", "--require-replay", ...flags], 1, mock);
+  assert.equal(allowed.simulation.failed, 1);
+  assert.deepEqual(allowed.networkGate, {
+    rpc: "not-requested", simulation: "completed",
+  });
+});
+
+test("CLI network gate separates an allowed lookup from a later simulation", (t) => {
+  const { invoke, put } = directory(t);
+  const args = ["native.bin", "--gate-network", "--rpc"];
+  const lookup = invoke([...args, "--require-replay"], 0, mock);
+  assert.deepEqual(lookup.networkGate, {
+    rpc: "completed", simulation: "not-requested",
+  });
+  const both = invoke([...args, "--require-replay", "--simulate", "1"], 1, mock);
+  assert.deepEqual(both.networkGate, { rpc: "completed", simulation: "completed" });
+  assert.equal(both.simulation.failed, 1);
+  put("native.json", failedTransfer());
+  const result = invoke([...args, "--simulate", "1"], 1, rpcFixture(false));
+  assert.equal(result.execution.execution, "failed");
+  assert.equal(result.simulation, undefined);
+  assert.deepEqual(result.networkGate, { rpc: "completed", simulation: "skipped" });
+  const local = invoke(["native.json", "--gate-network", "--simulate", "1"], 1);
+  assert.equal(local.execution.execution, "failed");
+  assert.equal(local.networkGate.simulation, "skipped");
 });

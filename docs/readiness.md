@@ -287,6 +287,26 @@ Exit 0 passes the selected policy. Exit 1 means execution or simulation failed, 
 - **Balance checks.** Given the recorded starting state, recompute deltas from supported signed System Program transfers and the [specific Edgenet exchange](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/edgenet-swap.md). Other programs, unresolved lookups and failed executions stay explicitly reported-only. Require `--require-replay` to reject those. Unsafe JSON integer balances fail closed.
 - **Trust boundary.** A local record does not establish its provenance. A live read compares exact signed bytes against the pinned Edgenet RPC and relies on that service for finalized status, starting state and inclusion. Neither mode checks validator votes or the historical bank. The [draft finality verifier](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality-settlement.md) requires separate evidence.
 
+## Check local policy before sharing a transaction
+
+Use `--gate-network` with a local file to decide whether the CLI may contact Edgenet. The flag itself makes no requests. Use this checkout or a package built from it. The published 0.37.0 package predates this flag.
+
+Try this from the Agent Kit checkout. The archived transfer cannot leave the entire 8,192 byte budget free, so the command exits 1 with `insufficient-room`. It checks the saved balances and skips simulation.
+
+```sh
+node cli/readiness.mjs benchmarks/readiness-transfer.json \
+  --gate-network --min-free 8192 --simulate 1
+```
+
+For your own signed bytes, `qavvi-readiness signed.bin --gate-network --require-ml-payer --rpc --require-replay --simulate 1` makes two separate disclosure decisions.
+
+1. If a signer or size requirement fails, the CLI withholds the transaction ID and skips both lookup and simulation. It still checks supplied records. A skipped lookup creates no file and cannot feed a VM replay. The gate rejects `--id` before any request because the CLI needs local bytes first.
+2. If local policy passes, `--rpc` sends the ID to fetch evidence. A failed execution or a missing required balance replay then blocks simulation. This also applies to a local record. A completed lookup can still save a requested record. A permitted simulation exposes accounts and instruction data to Edgenet.
+
+Gated reports include `networkGate.rpc` and `networkGate.simulation`. Each is `not-requested`, `skipped` or `completed`. A completed call can report a failed transaction. Check `ok` and the exit code. For offline use, omit `--rpc`, `--id` and `--simulate`.
+
+Without this flag, a failed payer, all-signer or size check alone can still run requested network diagnostics. The existing [sender policy](#check-the-sol-sender-separately) retains its own restrictions.
+
 ## Benchmark without submitting
 
 ```sh
