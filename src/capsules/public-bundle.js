@@ -119,7 +119,9 @@ export async function verifyPublicPaymentBundle(options) {
     if (compare) {
       const second = copyEvidence(input.reference, recordLimit);
       rejectBom(second);
-      const result = compareEvidence(expectedSignature, record, second, referencePin);
+      const result = compareEvidence({
+        expectedSignature, record, reference: second, expectedReferenceSha256: referencePin,
+      });
       if (!result.matches) throw Error(invalid);
       referenceInfo = {
         referenceSha256: result.reference.recordSha256,

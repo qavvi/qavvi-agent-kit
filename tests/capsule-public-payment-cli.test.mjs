@@ -158,6 +158,9 @@ test("public payment help and invalid arguments never load the SDK", () => {
     ["compare", signature, "file"],
     ["compare", signature, "file", "https://example.invalid"],
     ["compare", signature, "file", "reference", "--sha256", "a".repeat(64)],
+    ["compare", signature, "file", "reference", "--reference-sha256", "b".repeat(64)],
+    ["compare", signature, "file", "reference", "--sha256", "a".repeat(64), "--sha256", "b".repeat(64)],
+    ["compare", signature, "file", "reference", "--sha256", "a".repeat(64), "--reference-sha256", "B".repeat(64)],
   ])
     run(args, 2, env);
 });
@@ -313,4 +316,36 @@ test("replay and compare require nonempty regular files of at most 5 MiB each", 
   reject(reference);
   writeFileSync(reference, text + " ");
   reject(reference);
+});
+
+test("compare checks both archived file digests in order and keeps mismatch diagnostics distinct", (t) => {
+  const file = scratch(t);
+  const reference = file + ".reference";
+  const source = "examples/solana/public-payment/";
+  const saved = JSON.parse(readFileSync(source + "audit.json"));
+  const first = readFileSync(source + "record.json");
+  const second = readFileSync(source + "reference.json");
+  writeFileSync(file, first);
+  writeFileSync(reference, second);
+  const args = ["compare", saved.signature, file, reference, "--sha256", sha256(first), "--reference-sha256"];
+  const compare = (digest, status) => {
+    const child = spawnSync(process.execPath, ["cli/public-payment.mjs", ...args, digest], {
+      encoding: "utf8", timeout: 15000,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, status, child.stderr);
+    return child;
+  };
+  const result = JSON.parse(compare(sha256(second), 0).stdout);
+  assert.equal(result.matches, true);
+  assert.equal(result.record.digestChecked, true);
+  assert.equal(result.reference.digestChecked, true);
+  const changed = second.toString().replaceAll("485853042", "485853043");
+  writeFileSync(reference, changed);
+  const stale = compare(sha256(second), 1);
+  assert.equal(stale.stdout, "");
+  assert.equal(stale.stderr.trim(), "Could not compare the public payment records.");
+  const conflict = JSON.parse(compare(sha256(changed), 1).stdout);
+  assert.equal(conflict.matches, false);
+  assert.deepEqual(conflict.differences, ["slot"]);
 });

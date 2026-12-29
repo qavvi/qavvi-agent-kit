@@ -24,7 +24,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (publicPaymentInbox !== undefined) {
     const replay = createPublicPaymentReader(publicPaymentInbox);
     server.registerTool('replay_public_payment', {
-      description: 'Replay an operator-pinned public SOL transfer offline by transaction signature. Checks the payer signature, recorded balances and block position. Finality comes from archived RPC data. This cannot verify consensus or hardware review, or authorize signing or credit.',
+      description: 'Replay an operator-pinned public SOL transfer offline by transaction signature. Checks the payer signature, recorded balances and block position. For paired records require digestChecked, referenceChecked and referenceDigestChecked. Agreement cannot establish independent sources. Finality comes from archived RPC data. This cannot verify consensus or hardware review, or authorize signing or credit.',
       inputSchema: publicPaymentInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(replay));

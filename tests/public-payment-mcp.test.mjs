@@ -222,3 +222,54 @@ test("stdio only exposes the payment replay tool with a configured inbox", async
     }
   }
 });
+
+test("a second operator pin requires agreement on every call without exposing either raw record", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+  const { dir, file, manifest } = inbox(t);
+  const reference = readFileSync(join(example, "reference.json"));
+  const referenceSha256 = digest(reference);
+  const second = join(dir, referenceSha256 + ".json");
+  const single = await connect(t, dir);
+  const original = JSON.parse((await call(single)).content[0].text);
+  writeFileSync(manifest, JSON.stringify([{ ...pins, referenceSha256 }]));
+  const client = await connect(t, dir);
+  await reject(client);
+  writeFileSync(second, reference);
+  const result = await call(client);
+  assert.ok(!result.isError);
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    ...original, referenceChecked: true, referenceSha256,
+    referenceDigestChecked: true, referenceIdenticalBytes: false,
+    referenceStatusContextSlot: 486908952, independentSourcesVerified: false,
+  });
+  assert.equal((await call(client, { signature, referenceSha256: recordSha256 })).isError, true);
+  writeFileSync(manifest, JSON.stringify([pins]));
+  writeFileSync(second, record);
+  await reject(client);
+  assert.deepEqual(JSON.parse((await call(single)).content[0].text), original);
+  writeFileSync(second, reference);
+  writeFileSync(file, reference);
+  await reject(client);
+  writeFileSync(file, record);
+  unlinkSync(second);
+  symlinkSync(join(example, "reference.json"), second);
+  await reject(client);
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("correctly pinned conflicting observations fail replay and identical copies are disclosed", async (t) => {
+  const { dir, manifest } = inbox(t);
+  const shifted = Buffer.from(record.toString().replaceAll("485853042", "485853043"));
+  const referenceSha256 = digest(shifted);
+  writeFileSync(join(dir, referenceSha256 + ".json"), shifted);
+  writeFileSync(manifest, JSON.stringify([{ ...pins, referenceSha256 }]));
+  await reject(await connect(t, dir));
+  writeFileSync(manifest, JSON.stringify([{ ...pins, referenceSha256: recordSha256 }]));
+  const result = JSON.parse((await call(await connect(t, dir))).content[0].text);
+  assert.equal(result.referenceIdenticalBytes, true);
+  assert.equal(result.independentSourcesVerified, false);
+  for (const value of [null, "", "bad", referenceSha256.toUpperCase()]) {
+    writeFileSync(manifest, JSON.stringify([{ ...pins, referenceSha256: value }]));
+    assert.throws(() => createServer({}, { publicPaymentInbox: dir }), { message: invalidConfig });
+  }
+});

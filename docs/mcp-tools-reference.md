@@ -9,7 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare a saved order and reported balances in an opt-in local directory |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check an operator-pinned lock snapshot through the buyer’s deadline |
-| `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against a fixed local record and digest |
+| `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
 | `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
 
 Discovery, inspection, quotes and preparation do not call the provider. Calls may have side effects and are never retried automatically. An HTTP 402 response returns `paymentRequired: true`, the challenge and `automaticallyPaid: false`. The local MCP server does not hold a wallet, sign transactions or accept treasury credentials.
@@ -50,8 +50,27 @@ Expect `lamports` of `"47729801"`, a `feeLamports` of `5000` and index `7` in sl
 For your own records, obtain the expected signature and lowercase SHA-256 digest separately from the evidence. Protect the directory and its parents from writes by agents and providers. Supply only public records. Anyone with tool access and a matching signature can see the amount, fee, slot and file and message hashes. The reply omits account addresses, balances, raw transactions and other signatures.
 
 - Set `QAVVI_PUBLIC_PAYMENT_INBOX` to an absolute directory to enable this tool. Leave it unset to keep the tool disabled.
-- Store a nonempty array of `signature` and `recordSha256` pairs in `pins.json` (64 KiB maximum). Invalid or duplicate signatures prevent startup. Restart the bridge to change or revoke pins.
+- Store a nonempty array of entries with `signature`, `recordSha256` and an optional `referenceSha256` in `pins.json` (64 KiB maximum). Invalid or duplicate signatures prevent startup. Restart the bridge to change or revoke pins.
 - Keep each original record in a regular file named `<recordSha256>.json` (5 MiB maximum). The bridge rereads the file on every request. An unknown signature, changed bytes including whitespace, or inconsistent evidence returns an error. The agent cannot choose a path, supply an RPC endpoint or replace a pin through this tool.
+
+### Require agreement with a second record
+
+Add `referenceSha256` to a payment entry to require [two exact files](../examples/solana/public-payment/README.md#pin-both-records-before-comparing). The agent still supplies only the signature. The bridge checks both file digests and both observations on every call. Missing files, changed bytes or conflicting balances, slots or block positions return a tool error. There is no fallback to a single record.
+
+To try it, stop the earlier bridge and run this from the same checkout with the example `sig` and `digest`. This uses a fresh directory so it leaves the original setup intact.
+
+```sh
+paired="$(mktemp -d)"
+ref=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b
+cp examples/solana/public-payment/record.json "$paired/$digest.json"
+cp examples/solana/public-payment/reference.json "$paired/$ref.json"
+printf '[{"signature":"%s","recordSha256":"%s","referenceSha256":"%s"}]\n' "$sig" "$digest" "$ref" > "$paired/pins.json"
+QAVVI_PUBLIC_PAYMENT_INBOX="$paired" node bin/qavvi.mjs mcp
+```
+
+Call `replay_public_payment` again. Require `digestChecked`, `referenceChecked` and `referenceDigestChecked` to be true for this policy. The example reports the same transfer slot, 485853042, at two different RPC read heights (`statusContextSlot` 486907661 and `referenceStatusContextSlot` 486908952). Single-record entries omit the reference fields.
+
+If `referenceIdenticalBytes` is true, the records are byte-for-byte copies. Different bytes can also come from one source. The tool always reports `independentSourcesVerified: false` for a pair. Agreement cannot substitute for a hardware audit, prove consensus or authorize credit.
 
 ## Verify a hardware audit offline
 

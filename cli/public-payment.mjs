@@ -15,7 +15,7 @@ const help = {
     "qavvi-public-payment verify SIGNATURE FILE",
     "qavvi-public-payment capture SIGNATURE NEW_FILE",
     "qavvi-public-payment replay SIGNATURE FILE [--sha256 HEX]",
-    "qavvi-public-payment compare SIGNATURE FILE REFERENCE",
+    "qavvi-public-payment compare SIGNATURE FILE REFERENCE [--sha256 HEX --reference-sha256 HEX]",
     "qavvi-public-payment bundle SIGNATURE RECORD AUDIT NEWFILE",
     "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE [--reference-sha256 HEX]]",
   ],
@@ -30,7 +30,7 @@ const help = {
   replay:
     "Check a saved record offline against an independently obtained signature. Optionally check its exact bytes with a trusted lowercase SHA-256 digest.",
   compare:
-    "Compare two local records offline against the same independently obtained signature. Agreement does not prove consensus.",
+    "Compare two local records offline against the same independently obtained signature. Supply both file digests in order or neither. Agreement does not prove consensus.",
   bundle:
     "Check a saved record and public audit together. Fetch fresh Intel collateral, save a new bundle and keep its SHA-256 separately.",
   "verify-bundle":
@@ -55,7 +55,14 @@ function validArguments([command, signature, ...args]) {
   if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)) return false;
   if (command === "inspect") return args.length === 0;
   if (!validPath(args[0])) return false;
-  if (command === "compare") return args.length === 2 && validPath(args[1]);
+  if (command === "compare") {
+    if (!validPath(args[1])) return false;
+    return args.length === 2 || (
+      args.length === 6 &&
+      args[2] === "--sha256" && /^[0-9a-f]{64}$/.test(args[3]) &&
+      args[4] === "--reference-sha256" && /^[0-9a-f]{64}$/.test(args[5])
+    );
+  }
   if (command === "bundle")
     return args.length === 3 && validPath(args[1]) && validPath(args[2]);
   if (args.length === 1)
@@ -178,9 +185,13 @@ async function main(args) {
     const record = readRecord(path);
     const input = { expectedSignature: signature, record };
     if (command === "compare") {
-      const reference = readRecord(options[0]);
+      input.reference = readRecord(options[0]);
+      if (options.length > 1) {
+        input.expectedSha256 = options[2];
+        input.expectedReferenceSha256 = options[4];
+      }
       failure = "Could not compare the public payment records.";
-      report = comparePublicPaymentRecords({ ...input, reference });
+      report = comparePublicPaymentRecords(input);
     } else {
       const [, expectedSha256] = options;
       failure = "Could not replay the public payment record.";

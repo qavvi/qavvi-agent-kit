@@ -150,15 +150,23 @@ export function replayPublicPaymentRecord(options) {
 }
 
 export function comparePublicPaymentRecords(options) {
-  const { expectedSignature, record, reference } = fields(options, [
-    "expectedSignature", "record", "reference",
-  ]);
-  return compareEvidence(expectedSignature, record, reference);
+  const names = ["expectedSignature", "record", "reference"];
+  const pinned = options && (Object.hasOwn(options, "expectedSha256") ||
+    Object.hasOwn(options, "expectedReferenceSha256"));
+  if (pinned) names.push("expectedSha256", "expectedReferenceSha256");
+  const input = fields(options, names);
+  if (pinned && (typeof input.expectedSha256 !== "string" ||
+      typeof input.expectedReferenceSha256 !== "string")) throw Error(invalid);
+  return compareEvidence(input);
 }
 
-export function compareEvidence(expectedSignature, record, reference, referencePin) {
-  const current = replay(expectedSignature, record);
-  const prior = replay(expectedSignature, reference, referencePin);
+// The bundle verifier already pins its enclosing file, so it can supply
+// only a reference digest. Standalone comparisons require both or neither.
+export function compareEvidence({
+  expectedSignature, record, reference, expectedSha256, expectedReferenceSha256,
+}) {
+  const current = replay(expectedSignature, record, expectedSha256);
+  const prior = replay(expectedSignature, reference, expectedReferenceSha256);
   // Independent queries can observe the same transfer at different context
   // slots. Report both read heights without treating that as a payment change.
   const differences = [

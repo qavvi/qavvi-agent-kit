@@ -2,7 +2,7 @@ import { lstatSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { readPacket, readVoteJson } from "../cli/vote-input.mjs";
-import { replayPublicPaymentRecord } from "./capsules/public-record.js";
+import { comparePublicPaymentRecords, replayPublicPaymentRecord } from "./capsules/public-record.js";
 import { decodeSignature } from "./capsules/public-transfer.js";
 
 const signature = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
@@ -12,7 +12,9 @@ export const publicPaymentInput = z.strictObject(
   { signature },
   { error: "Expected only a public transaction signature." },
 );
-const paymentPins = z.strictObject({ signature, recordSha256: digest });
+const paymentPins = z.strictObject({
+  signature, recordSha256: digest, referenceSha256: digest.optional(),
+});
 const auditPins = z.strictObject({
   signature, bundleSha256: digest, referenceSha256: digest.optional(),
 });
@@ -82,9 +84,24 @@ export function createPublicPaymentReader(directory) {
       const { root, pins } = lookup(signature);
       const expectedSha256 = pins.recordSha256;
       const record = readPacket(join(root, expectedSha256 + ".json"), recordLimit);
-      const report = replayPublicPaymentRecord({
-        expectedSignature: signature, expectedSha256, record,
-      });
+      const input = { expectedSignature: signature, expectedSha256, record };
+      if (pins.referenceSha256 !== undefined) {
+        const expectedReferenceSha256 = pins.referenceSha256;
+        const reference = readPacket(join(root, expectedReferenceSha256 + ".json"), recordLimit);
+        const pair = comparePublicPaymentRecords({ ...input, reference, expectedReferenceSha256 });
+        if (!pair.matches) throw Error();
+        return {
+          ...transferSummary(pair.record),
+          digestChecked: pair.record.digestChecked,
+          referenceChecked: true,
+          referenceSha256: pair.reference.recordSha256,
+          referenceDigestChecked: pair.reference.digestChecked,
+          referenceIdenticalBytes: pair.identicalBytes,
+          referenceStatusContextSlot: pair.reference.statusContextSlot,
+          independentSourcesVerified: pair.independentSourcesVerified,
+        };
+      }
+      const report = replayPublicPaymentRecord(input);
       return { ...transferSummary(report), digestChecked: report.digestChecked };
     } catch {
       throw Error("Could not replay the pinned public payment record.");

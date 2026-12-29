@@ -134,12 +134,15 @@ export function replayPublicPaymentRecord(options: {
   readonly expectedSha256?: string;
 }): PublicPaymentReplay;
 
-/** Both records must pass independently. Reader identity cannot be inferred. */
+/** Optionally pin both original files. Agreement cannot establish independent sources. */
 export function comparePublicPaymentRecords(options: {
   readonly expectedSignature: string;
   readonly record: Uint8Array;
   readonly reference: Uint8Array;
-}): PublicPaymentComparison;
+} & (
+  | { readonly expectedSha256?: never; readonly expectedReferenceSha256?: never }
+  | { readonly expectedSha256: string; readonly expectedReferenceSha256: string }
+)): PublicPaymentComparison;
 
 /** Compact JSON envelope. Preserve the exact bytes and pin their SHA-256 separately. */
 export interface PublicPaymentBundle {

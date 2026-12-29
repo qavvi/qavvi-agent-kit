@@ -53,6 +53,26 @@ console.log(replayPublicPaymentRecord({ expectedSignature, record, expectedSha25
 JS
 ```
 
+### Pin both records before comparing
+
+Use this option when you need to check the two exact files you saved. Different files can agree about a transfer even after someone changes a read height or reformats the JSON. Get the transaction signature and both SHA-256 values from trusted records separate from the files you are checking.
+
+The paired options require this source checkout. They are unavailable in the 0.37.0 release. From the repository root, run the following offline after installing dependencies.
+
+```sh
+sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
+dir=examples/solana/public-payment
+first=ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c
+second=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b
+node cli/public-payment.mjs compare "$sig" "$dir/record.json" "$dir/reference.json" --sha256 "$first" --reference-sha256 "$second"
+```
+
+Expect `record.digestChecked`, `reference.digestChecked` and `matches` to be true. In this example `identicalBytes` is false because the RPC read heights differ. Neither result proves the sources are independent or that consensus finalized the payment.
+
+- In the SDK, pass `expectedSha256` and `expectedReferenceSha256` together to `comparePublicPaymentRecords({ expectedSignature, record, reference, expectedSha256, expectedReferenceSha256 })`. Omit both for an unpinned comparison.
+- A wrong digest, even for a file with an extra newline, makes the SDK throw. The CLI exits with status 1 and no report. Supplying only one digest is a usage error with status 2.
+- If both digests match but the observations conflict, the SDK returns `matches: false`. The CLI prints the same report with the differing fields and exits with status 1. Investigate the disagreement before relying on either record.
+
 ## Verify the hardware audit offline
 
 A colleague can check the recorded transfer and Qavvi's signed audit together, even on a disconnected machine. Use public audits only. The file contains readable transaction data. Keep wallet backups, private reviews and order information out of it.
