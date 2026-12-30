@@ -543,6 +543,114 @@ test("stdio enables readiness with the three required pins alone", async () => {
 const budget = { ...transfer, expectedSolTransfer: order, maxFeeLamports: "5000" };
 const exact = Object.freeze({ firstSlot: 851974, lastSlot: 851974 });
 
+test("compute ceiling replays the pinned file and only the operator can set the limit", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+  const bytes = readFileSync(transfer.file);
+  const pins = {
+    ...fileIn(t, bytes, ".json"), expectedFeePayer: transfer.expectedFeePayer,
+    wireSha256: sha(parseReadinessRecord(bytes).wire),
+  };
+  const signed = await result(await connect(t, pins));
+  assert.equal(signed.scope, "signed-transaction-only");
+  assert.ok(!("reportedComputeWithinLimit" in signed));
+  const exactCap = { ...pins, maxComputeUnits: 150 };
+  const lowerCap = { ...pins, maxComputeUnits: 149 };
+  const good = await connect(t, exactCap);
+  const over = await connect(t, lowerCap);
+  exactCap.maxComputeUnits = 0;
+  lowerCap.maxComputeUnits = 150;
+  assert.deepEqual(await result(good), {
+    ...signed, scope: "signed-transaction-and-reported-balances",
+    balanceReplayVerified: true, reportedComputeWithinLimit: true,
+  });
+  for (const args of [{ maxComputeUnits: 73820194 }, { reportedComputeWithinLimit: true }]) {
+    const reply = await call(over, args);
+    assert.equal(reply.isError, true);
+    assert.doesNotMatch(JSON.stringify(reply), /73820194/);
+  }
+  await rejected(over);
+  const record = JSON.parse(bytes);
+  record.meta.computeUnitsConsumed = 149;
+  writeFileSync(pins.file, JSON.stringify(record));
+  await rejected(good);
+  await rejected(over);
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("compute ceiling supports the archived Edgenet swap and keeps migration decisions separate", async (t) => {
+  const { record, setup } = JSON.parse(readFileSync("examples/solana/edgenet-ml-dsa-swap.json"));
+  const check = (value, maxComputeUnits) => {
+    const bytes = Buffer.from(JSON.stringify(value));
+    const expectedFeePayer = inspectReadiness(parseReadinessRecord(bytes).wire).feePayer;
+    return connect(t, { ...fileIn(t, bytes, ".json"), expectedFeePayer, maxComputeUnits });
+  };
+  const report = await result(await check(record, 255));
+  assert.equal(report.reportedComputeWithinLimit, true);
+  assert.equal(report.balanceReplayVerified, true);
+  assert.ok(!("solTransferMatched" in report));
+  await rejected(await check(record, 254));
+  // The setup reports compute, but its balance changes are outside supported replay.
+  await rejected(await check(setup, Number.MAX_SAFE_INTEGER));
+
+  const archived = JSON.parse(readFileSync("examples/solana/public-payment/transaction.json"));
+  const payment = await result(await check(archived, 150));
+  assert.equal(payment.reportedComputeWithinLimit, true);
+  assert.equal(payment.passesPolicy, false);
+  assert.deepEqual(payment.issues, ["payer-not-ml"]);
+  assert.equal(payment.executionVerified, false);
+  assert.equal(payment.settlementVerified, false);
+  assert.equal(payment.currentAuthorityVerified, false);
+});
+
+test("compute ceiling requires explicit numeric evidence on a successful replay, including zero", async (t) => {
+  const original = JSON.parse(readFileSync(transfer.file));
+  const { meta } = original;
+  const read = (computeUnitsConsumed, maxComputeUnits, edits = {}) => {
+    const raw = JSON.stringify({ ...original, computeUnitsConsumed: 0,
+      meta: { ...meta, computeUnitsConsumed, ...edits } });
+    return connect(t, {
+      ...fileIn(t, raw, ".json"), expectedFeePayer: transfer.expectedFeePayer, maxComputeUnits,
+    });
+  };
+  const zero = await result(await read(0, 0));
+  assert.equal(zero.reportedComputeWithinLimit, true);
+  assert.deepEqual(await result(await read(73820194, Number.MAX_SAFE_INTEGER)), zero);
+  await rejected(await read(1, 0));
+  for (const units of [undefined, null, "150", false, 1.5, -1, Number.MAX_SAFE_INTEGER + 1])
+    await rejected(await read(units, 150));
+  await rejected(await read(1, 150, { postBalances: [2005001, 999999, 1] }));
+  await rejected(await read(1, 150, {
+    err: "AccountNotFound", status: { Err: "AccountNotFound" }, postBalances: [3005000, 0, 1],
+  }));
+});
+
+test("compute settings require a pinned JSON file and canonical nonnegative operator limits", () => {
+  const key = "QAVVI_READINESS_MAX_COMPUTE_UNITS";
+  const env = {
+    QAVVI_READINESS_FILE: transfer.file, QAVVI_READINESS_SHA256: transfer.sha256,
+    QAVVI_READINESS_FEE_PAYER: transfer.expectedFeePayer,
+  };
+  const badConfig = (readiness) => assert.throws(() => createServer({}, { readiness }), /Invalid readiness/);
+  const badEnv = (input) => assert.throws(() => createServer({}, {
+    readiness: readinessFromEnvironment(input),
+  }), /Invalid readiness/);
+  for (const n of [0, 150, Number.MAX_SAFE_INTEGER])
+    assert.deepEqual(readinessFromEnvironment({ ...env, [key]: String(n) }), { ...transfer, maxComputeUnits: n });
+  badEnv({ [key]: "0" });
+  badConfig({ ...transfer, file: resolve("transfer.bin"), maxComputeUnits: 0 });
+  for (const maxComputeUnits of [undefined, null, false, "150", -0, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])
+    badConfig({ ...transfer, maxComputeUnits });
+  for (const value of [null, 150, "", "01", "-0", "-1", "+1", "1.0", "1e2", " 1", "1\n", "9007199254740992"])
+    badEnv({ ...env, [key]: value });
+  let reads = 0;
+  for (const [base, name, value, reject] of [[transfer, "maxComputeUnits", 150, badConfig], [env, key, "150", badEnv]]) {
+    reject(Object.assign(Object.create({ [name]: value }), base));
+    reject(Object.defineProperty({ ...base }, name, { value }));
+    reject({ ...base, get [name]() { reads++; return value; } });
+  }
+  assert.equal(reads, 0);
+});
+
 test("the reported slot window includes both endpoints and requires replay even without a fee ceiling", async (t) => {
   const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
   const base = { ...transfer, expectedSolTransfer: order };
@@ -715,6 +823,8 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
   assert.deepEqual(readinessFromEnvironment({ ...env, ...slots }), { ...budget, paymentSlotWindow: exact });
   const args = [resolve("bin/qavvi.mjs"), "mcp"];
   for (const partial of [
+    { QAVVI_READINESS_MAX_COMPUTE_UNITS: "0" },
+    { ...env, QAVVI_READINESS_MAX_COMPUTE_UNITS: "" },
     { QAVVI_READINESS_FIRST_SLOT: "" },
     { ...env, QAVVI_READINESS_LAST_SLOT: "851974" },
     { ...env, ...slots, QAVVI_READINESS_FIRST_SLOT: "851975" },
@@ -730,20 +840,22 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
     assert.doesNotMatch(run.stderr, /private-invalid-flag/);
     for (const pin of Object.values(env)) assert.ok(!run.stderr.includes(pin));
   }
-  for (const limit of ["5000", "4999"]) {
+  for (const [limit, compute] of [["5000", "150"], ["4999", "150"], ["5000", "149"]]) {
     const c = client();
     try {
       await c.connect(new StdioClientTransport({
         command: process.execPath, args, env: {
+          QAVVI_READINESS_MAX_COMPUTE_UNITS: compute,
           ...env, ...slots, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit, QAVVI_READINESS_REQUIRE_ML_SENDER: "true",
           QAVVI_READINESS_WIRE_SHA256: "a6a17fa4d9d63bda00e6512ccaa54d26eb223af19f35819ef81d994c09260920",
         },
       }));
-      if (limit === "4999") await rejected(c);
+      if (limit === "4999" || compute === "149") await rejected(c);
       else {
         const report = await result(c);
         assert.equal(report.wireDigestChecked, true);
         assert.equal(report.reportedSlotInWindow, true);
+        assert.equal(report.reportedComputeWithinLimit, true);
         assert.equal(report.balanceReplayVerified, true);
         assert.equal(report.feeWithinLimit, true);
         assert.equal(report.solSenderScheme, "ML-DSA-44");

@@ -9,7 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
-| `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional [signed binary](#match-the-reviewed-signed-binary), SOL order and fee checks |
+| `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional [signed binary](#match-the-reviewed-signed-binary), SOL order, fee, slot and [compute checks](#limit-reported-compute-units) |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
 | `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
 
@@ -27,7 +27,7 @@ See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry.
 
 ## Check a signed transaction offline
 
-An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. Setting a fee limit or a slot window also requires an offline replay of the reported balances. These checks cannot establish execution or settlement.
+An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. A fee limit, slot window or compute limit also requires an offline replay of the reported balances. These checks cannot establish execution or settlement.
 
 For a reproducible check, start the local bridge from the Agent Kit root with this archived Edgenet fixture. These pins apply only to this file.
 
@@ -103,7 +103,7 @@ The saved Edgenet transfer reports a fee of 5,000 lamports. Call `verify_transac
 
 - Use a positive decimal u64 string without leading zeros. The bridge requires a pinned `.json` result, the expected payer and all three order fields. Empty limits, missing terms and binary files prevent startup. For an embedded server set `maxFeeLamports` on the same `readiness` object.
 - The checker requires a reported success and recomputes the account changes from the signed transfer and reported starting balances. A separate sponsor pays the fee. If the sender also pays the fee, its debit includes both amounts. Missing or inconsistent evidence fails the call.
-- Require `scope` to equal `signed-transaction-and-reported-balances` and both `balanceReplayVerified` and `feeWithinLimit` to be true. Older bridges can ignore the setting. The bridge omits `feeWithinLimit` without a fee limit. With neither a limit nor a slot window it returns `signed-transaction-only` and omits both flags.
+- Require `scope` to equal `signed-transaction-and-reported-balances` and both `balanceReplayVerified` and `feeWithinLimit` to be true. Older bridges can ignore the setting. The bridge omits `feeWithinLimit` without a fee limit. Without a fee limit, slot window or compute limit it returns `signed-transaction-only` and omits both flags.
 - Check `passesPolicy` separately. An Ed25519 payer can pass the fee check and fail the migration policy.
 
 The file digest identifies the reviewed bytes. It cannot authenticate the network or prove execution, settlement, finality or current authority. Never use this report to authorize a transfer or grant credit.
@@ -123,6 +123,26 @@ Call `verify_transaction_readiness` with `{}`. Require `solTransferMatched`, `ba
 - Supply both endpoints as positive decimal integers up to 9007199254740991 without leading zeros. Both endpoints count. Equal bounds select one slot. Reversed or incomplete bounds, binary files and incomplete orders prevent startup. Embedded servers use `paymentSlotWindow: { firstSlot: 851974, lastSlot: 852074 }` on `readiness`.
 - The bridge requires a pinned JSON record reporting a successful direct transfer. It checks the balance changes and compares the transaction’s reported `slot` against the order. A fee limit is optional. Check `feeWithinLimit` separately if required, and check `passesPolicy` for migration.
 - An older or unconfigured bridge can omit `reportedSlotInWindow`. Treat a missing flag as a failed requirement. The RPC supplies the slot. This check cannot prove finality, prevent reuse within the window or authorize credit.
+
+### Limit reported compute units
+
+An agent can check whether a reviewed transaction stayed within the operator’s compute budget. Start a fresh local bridge from this checkout. The archived Edgenet transfer reports 150 compute units (CU).
+
+```sh
+export QAVVI_READINESS_FILE="$(pwd -P)/benchmarks/readiness-transfer.json"
+export QAVVI_READINESS_SHA256=4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5
+export QAVVI_READINESS_FEE_PAYER=DB5Ye6VwZCGMnNzsGVuogg1ysGVPdGWJsaMQcfSVT2sL
+export QAVVI_READINESS_MAX_COMPUTE_UNITS=150
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_transaction_readiness` with `{}`. Require `scope` to equal `signed-transaction-and-reported-balances` and both `balanceReplayVerified` and `reportedComputeWithinLimit` to be true. Restart with `149` and the same file returns a tool error. The agent cannot change the ceiling. The response omits the count and ceiling.
+
+- Set a decimal integer from 0 to 9007199254740991 without leading zeros. An embedded server uses a number such as `maxComputeUnits: 150` on `readiness`. Omit the setting to disable the check. Empty settings and binary inputs prevent startup.
+- Supply a pinned JSON result with a successful System transfer or supported Edgenet swap. The bridge checks balance changes and requires an explicit JSON integer in `meta.computeUnitsConsumed`. Zero is valid. A missing, null or quoted count fails. The compute limit alone requires no order terms.
+- Check `passesPolicy` separately. A transfer with an Ed25519 payer can pass the compute check and fail the ML-DSA-44 payer requirement. Older or unconfigured bridges can omit the compute flag. Treat a missing flag as a failed requirement.
+
+Use the same reviewed record and ceiling in the [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/blob/82cae808fd72111f55f87c8a8925d9b07b66bc67/README.md#limit-reported-compute-units). Both tools compare a count supplied by the RPC. They cannot independently measure validator work, establish finality or predict how much compute a future signature scheme will use.
 
 ### Require an ML-DSA-44 sender
 
