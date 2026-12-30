@@ -149,13 +149,19 @@ export function replayEvidence(expectedSignature, input, pin, order) {
       authorizesSigning: false,
       authorizesCredit: false,
     });
-    return { summary, message };
+    return { summary, message, transaction };
   } catch {
     throw Error(invalid);
   }
 }
 
 export function replayPublicPaymentRecord(options) {
+  return replayPublicPaymentEvidence(options).summary;
+}
+
+// Internal only. Local execution must consume the same parsed transaction
+// that passed the digest, signature, order, status and block checks.
+export function replayPublicPaymentEvidence(options) {
   const names = ["expectedSignature", "record"];
   const pinned = options && Object.hasOwn(options, "expectedSha256");
   if (pinned) names.push("expectedSha256");
@@ -163,7 +169,7 @@ export function replayPublicPaymentRecord(options) {
   if (pinned && typeof input.expectedSha256 !== "string") throw Error(invalid);
   return replayEvidence(
     input.expectedSignature, input.record, input.expectedSha256, input.expectedSolTransfer,
-  ).summary;
+  );
 }
 
 export function comparePublicPaymentRecords(options) {

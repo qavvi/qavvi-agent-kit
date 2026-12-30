@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -92,9 +93,16 @@ const sdk = uri(`
 `);
 const offline = uri(`
   import {registerHooks} from "node:module";
+  import {writeFileSync} from "node:fs";
   globalThis.fetch = () => process.exit(81);
   registerHooks({
     resolve(id, context, next) {
+      if (id.endsWith("/readiness-vm.mjs")) {
+        if (process.env.TEST_NO_VM) process.exit(85);
+        if (process.env.TEST_REPLACE_RECORD) writeFileSync(process.argv[4], "replaced");
+      }
+      if (id === "litesvm" && process.env.TEST_MISSING_VM)
+        throw Error("sensitive-failure");
       if (!process.env.TEST_REAL_SDK && id.endsWith("/public-payment.js")) {
         if (process.env.TEST_NO_SDK) process.exit(82);
         return {shortCircuit:true, url:${JSON.stringify(sdk)}};
@@ -415,4 +423,102 @@ test("compare checks both archived file digests in order and keeps mismatch diag
   const env = { TEST_REAL_SDK: "1" };
   assert.equal(run([...args, sha256(second), ...order], 1, env), stale.stderr);
   assert.deepEqual(run([...args, sha256(changed), ...order], "mismatch", env), withOrder(conflict));
+});
+
+const publicDir = "examples/solana/public-payment/";
+const publicSignature = JSON.parse(readFileSync(publicDir + "audit.json")).signature;
+const archivePins = [
+  ["record.json", "ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c"],
+  ["reference.json", "92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b"],
+];
+
+test("payment VM requires one digest before --vm and optional order flags after it", () => {
+  const env = { TEST_NO_SDK: "1" };
+  const args = ["replay", publicSignature, "file"];
+  const pin = ["--sha256", archivePins[0][1]];
+  assert.match(run(["--help"], 0, env).replay, /--vm/);
+  for (const invalid of [
+    [...args, "--vm"],
+    [...args, "--vm", ...pin],
+    [...args, ...pin, "--vm", "--vm"],
+    [...args, ...pin, ...order, "--vm"],
+    ["compare", publicSignature, "file", "reference", ...pin, "--reference-sha256", pin[1], "--vm"],
+    ["verify-bundle", publicSignature, "file", ...pin, "--vm"],
+  ]) run(invalid, 2, env);
+});
+
+test("payment VM is loaded only after record, signature, digest and order checks", () => {
+  const env = { TEST_REAL_SDK: "1", TEST_NO_VM: "1" };
+  const [name, digest] = archivePins[0];
+  const pinned = ["replay", publicSignature, publicDir + name, "--sha256", digest];
+  assert.equal(Object.hasOwn(run(pinned, 0, env), "vm"), false);
+  for (const args of [
+    [...pinned.with(4, "0".repeat(64)), "--vm"],
+    [...pinned.with(1, otherSignature), "--vm"],
+    [...pinned, "--vm", ...order.with(5, "47729802")],
+  ]) assert.match(run(args, 1, env), /^Could not replay the public payment record/);
+  assert.match(run([...pinned, "--vm"], 1, {
+    TEST_REAL_SDK: "1", TEST_MISSING_VM: "1",
+  }), /LiteSVM/);
+});
+
+const loadOptional = createRequire(import.meta.url);
+let skipVm = false;
+try {
+  loadOptional.resolve("litesvm");
+  loadOptional.resolve("@solana/kit");
+} catch {
+  skipVm = "Install litesvm@1.6.4 and @solana/kit@8.7.0 for CLI VM tests.";
+}
+
+test("payment VM replays the exact signed snapshot without upgrading trust", { skip: skipVm }, (t) => {
+  const env = { TEST_REAL_SDK: "1" };
+  for (const [name, digest] of archivePins) {
+    const file = scratch(t);
+    writeFileSync(file, readFileSync(publicDir + name));
+    const args = ["replay", publicSignature, file, "--sha256", digest];
+    const pins = name === "record.json" ? order : [];
+    const ordinary = run([...args, ...pins], 0, env);
+    const { vm, ...report } = run([...args, "--vm", ...pins], 0, {
+      ...env, TEST_REPLACE_RECORD: "1",
+    });
+    assert.equal(readFileSync(file, "utf8"), "replaced");
+    assert.deepEqual(report, ordinary);
+    assert.equal(report.digestChecked, true);
+    assert.equal(report.finalitySource, "archived-solana-rpc");
+    for (const field of ["consensusVerified", "hardwareVerified", "preSigningReviewVerified",
+      "authorizesSigning", "authorizesCredit"]) assert.equal(report[field], false);
+    assert.equal(vm.method, "original");
+    assert.equal(vm.format, "v0");
+    assert.equal(vm.transactionId, publicSignature);
+    assert.equal(vm.vmSignatureVerification, true);
+    assert.equal(vm.originalSignaturesVerified, true);
+    assert.equal(vm.vmBlockhashCheck, false);
+    assert.equal(vm.balancesMatch, true);
+    assert.equal(vm.vmComputeUnitsConsumed, "150");
+    assert.equal(vm.feeLamports, String(report.feeLamports));
+    assert.deepEqual(vm.preBalances, report.preBalances.map(String));
+    assert.deepEqual(vm.postBalances, report.postBalances.map(String));
+    assert.equal(Object.hasOwn(report, "transaction"), false);
+  }
+});
+
+test("payment VM rejects synthetic balances that reconcile arithmetically", { skip: skipVm }, (t) => {
+  const env = { TEST_REAL_SDK: "1" };
+  const file = scratch(t);
+  for (const target of ["payer", "system"]) {
+    const synthetic = JSON.parse(readFileSync(publicDir + "record.json"));
+    const { preBalances, postBalances, fee } = synthetic.transaction.meta;
+    if (target === "payer") {
+      postBalances[0] = 1000;
+      preBalances[0] = Number(order[5]) + fee + postBalances[0];
+    } else {
+      preBalances[2] = postBalances[2] = 2;
+    }
+    const bytes = JSON.stringify(synthetic);
+    writeFileSync(file, bytes);
+    const args = ["replay", publicSignature, file, "--sha256", sha256(bytes)];
+    assert.equal(run([...args, ...order], 0, env).solTransferMatched, true);
+    assert.match(run([...args, "--vm", ...order], 1, env), /LiteSVM/);
+  }
 });

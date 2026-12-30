@@ -73,6 +73,25 @@ Expect `record.digestChecked`, `reference.digestChecked` and `matches` to be tru
 - A wrong digest, even for a file with an extra newline, makes the SDK throw. The CLI exits with status 1 and no report. Supplying only one digest is a usage error with status 2.
 - If both digests match but the observations conflict, the SDK returns `matches: false`. The CLI prints the same report with the differing fields and exits with status 1. Investigate the disagreement before relying on either record.
 
+### Execute the signed payment in a local VM
+
+Use `--vm` to check whether LiteSVM can reproduce the reported fee and balances from the original signed transaction. This option requires this source checkout and a trusted file digest. It is unavailable in 0.37.0. From the repository root, install the optional packages once.
+
+```sh
+npm install --no-save --ignore-scripts litesvm@1.6.4 @solana/kit@8.7.0
+```
+
+Run offline with `sig`, `dir`, `first` and `second` from [the paired example](#pin-both-records-before-comparing). Place any order flags after `--vm`.
+
+```sh
+node cli/public-payment.mjs replay "$sig" "$dir/record.json" --sha256 "$first" --vm
+node cli/public-payment.mjs replay "$sig" "$dir/reference.json" --sha256 "$second" --vm
+```
+
+Both files describe one v0 transfer. Look for `vm.method` equal to `original`, `vm.transactionId` equal to the wallet signature, and both `vm.vmSignatureVerification` and `vm.balancesMatch` equal to `true`. These examples consume 150 local compute units each. A rejected transfer, mismatched balances or missing VM dependency stops replay with exit 1 and no report. Omitting the digest with `--vm` is a usage error (exit 2).
+
+The VM starts from the supplied balances and assumes ordinary System accounts with empty data. It skips blockhash freshness checks. This can catch inconsistencies that balance arithmetic alone misses. It cannot prove historical state, mainnet execution or consensus. Finality still comes from archived RPC data. Replay never authorizes credit or signing.
+
 ### Match a transfer to an order
 
 Two records can agree about a real payment to the wrong recipient. Get the sender, recipient and exact amount from your own order before checking a receipt. This optional check runs offline in this source revision and is unavailable in the 0.37.0 release.

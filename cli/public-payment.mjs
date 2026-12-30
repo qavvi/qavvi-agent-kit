@@ -14,7 +14,7 @@ const help = {
     "qavvi-public-payment audit SIGNATURE NEWFILE",
     "qavvi-public-payment verify SIGNATURE FILE",
     "qavvi-public-payment capture SIGNATURE NEW_FILE",
-    "qavvi-public-payment replay SIGNATURE FILE [--sha256 HEX]",
+    "qavvi-public-payment replay SIGNATURE FILE [--sha256 HEX [--vm]]",
     "qavvi-public-payment compare SIGNATURE FILE REFERENCE [--sha256 HEX --reference-sha256 HEX]",
     "qavvi-public-payment bundle SIGNATURE RECORD AUDIT NEWFILE",
     "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE [--reference-sha256 HEX]]",
@@ -28,7 +28,7 @@ const help = {
   capture:
     "Save a public payment record from mainnet RPC and print its SHA-256. Keep the digest separately.",
   replay:
-    "Check a saved record offline against an independently obtained signature. Optionally check its exact bytes with a trusted lowercase SHA-256 digest.",
+    "Check a saved record offline against an independently obtained signature. Optionally check its exact bytes with a trusted lowercase SHA-256 digest. After the digest, --vm also runs the signed v0 transfer in LiteSVM using recorded balances. Local execution cannot verify historical state or finality.",
   compare:
     "Compare two local records offline against the same independently obtained signature. Supply both file digests in order or neither. Agreement does not prove consensus.",
   bundle:
@@ -70,7 +70,7 @@ function validArguments([command, signature, ...args]) {
   if (args.length === 1)
     return ["audit", "verify", "capture", "replay"].includes(command);
   if (args[1] !== "--sha256" || !/^[0-9a-f]{64}$/.test(args[2])) return false;
-  if (command === "replay") return args.length === 3;
+  if (command === "replay") return args.length === 3 || (args.length === 4 && args[3] === "--vm");
   if (command !== "verify-bundle") return false;
   if (args.length === 3) return true;
   if (args[3] !== "--reference" || !validPath(args[4])) return false;
@@ -112,6 +112,24 @@ async function save(file, snapshot, limit, kind) {
   failure = `Could not save the public ${kind}. Existing files are never replaced.`;
   const sha256 = await saveFinalityCheckpoint(file, snapshot);
   return { saved: true, sha256 };
+}
+
+async function replayInVm(input) {
+  const { replayPublicPaymentEvidence } = await import("../src/capsules/public-record.js");
+  const { summary, transaction } = replayPublicPaymentEvidence(input);
+  if (summary.digestChecked !== true || summary.recordSha256 !== input.expectedSha256 ||
+      (input.expectedSolTransfer && summary.solTransferMatched !== true)) throw Error();
+
+  failure = "Could not reproduce the payment in LiteSVM. Check the record and optional packages litesvm@1.6.4 and @solana/kit@8.7.0.";
+  const { signedBytesFromRecord } = await import("../src/capsules/readiness-execution.js");
+  const { replayReadinessVm } = await import("./readiness-vm.mjs");
+  const vm = await replayReadinessVm(signedBytesFromRecord(transaction), transaction);
+  // The general readiness tool also supports translated transactions. Only
+  // the original wallet-signed wire qualifies for public payment replay.
+  if (vm.method !== "original" || vm.format !== "v0" || vm.transactionId !== input.expectedSignature ||
+      vm.originalSignaturesVerified !== true || vm.vmSignatureVerification !== true ||
+      vm.balancesMatch !== true) throw Error();
+  return { ...summary, vm };
 }
 
 async function main(args) {
@@ -207,10 +225,10 @@ async function main(args) {
       failure = "Could not compare the public payment records.";
       report = comparePublicPaymentRecords(input);
     } else {
-      const [, expectedSha256] = options;
+      const [, expectedSha256, vmFlag] = options;
       failure = "Could not replay the public payment record.";
       if (expectedSha256 !== undefined) input.expectedSha256 = expectedSha256;
-      report = replayPublicPaymentRecord(input);
+      report = vmFlag === "--vm" ? await replayInVm(input) : replayPublicPaymentRecord(input);
     }
   }
   if (expectedSolTransfer && (!Object.hasOwn(report, "solTransferMatched") || report.solTransferMatched !== true))
