@@ -17,7 +17,7 @@ A wallet sent **0.047729801 SOL** in a public transfer selected from a finalized
 Install Capsules once in a clean directory with Node.js 24.22.1 on macOS or Linux.
 
 ```sh
-npm install --ignore-scripts @qavvi/capsules@0.37.0
+npm install --ignore-scripts @qavvi/capsules@0.38.0
 ```
 
 You can now disconnect. Replay the bundled [record.json](record.json) against the expected wallet signature and file SHA-256. For your own checks, obtain the signature and any trusted digest separately from the file.
@@ -57,7 +57,7 @@ JS
 
 Use this option when you need to check the two exact files you saved. Different files can agree about a transfer even after someone changes a read height or reformats the JSON. Get the transaction signature and both SHA-256 values from trusted records separate from the files you are checking.
 
-The paired options require this source checkout. They are unavailable in the 0.37.0 release. From the repository root, run the following offline after installing dependencies.
+Capsules 0.38.0 includes both digest options. From the repository root, run the following offline after installing dependencies.
 
 ```sh
 sig='4qh8N5kGsctD4iopRgdxtRubgZEV4TazpKgcBeqRyLSz19wVwDR9p9mkzsFpkoNwpqywx2yZ9dUYW5Cnr6BLybBF'
@@ -75,7 +75,7 @@ Expect `record.digestChecked`, `reference.digestChecked` and `matches` to be tru
 
 ### Execute the signed payment in a local VM
 
-Use `--vm` to check whether LiteSVM can reproduce the reported fee and balances from the original signed transaction. This option requires this source checkout and a trusted file digest. It is unavailable in 0.37.0. From the repository root, install the optional packages once.
+Use `--vm` to check whether LiteSVM can reproduce the reported fee and balances from the original signed transaction. This option requires Capsules 0.38.0 and a trusted file digest. From the repository root, install the optional packages once.
 
 ```sh
 npm install --no-save --ignore-scripts litesvm@1.6.4 @solana/kit@8.7.0
@@ -106,7 +106,7 @@ On disagreement, exit 1 includes `matches: false` and `differences`. There is no
 
 ### Match a transfer to an order
 
-Two records can agree about a real payment to the wrong recipient. Get the sender, recipient and exact amount from your own order before checking a receipt. This optional check runs offline in this source revision and is unavailable in the 0.37.0 release.
+Two records can agree about a real payment to the wrong recipient. Get the sender, recipient and exact amount from your own order before checking a receipt. This optional check runs offline in Capsules 0.38.0.
 
 From the repository root, reuse `sig`, `dir`, `first` and `second` from [the paired example](#pin-both-records-before-comparing). The following order is a test input for the archived transfer.
 
@@ -125,6 +125,27 @@ The signed instruction sends 47,729,801 lamports. The payer's reported debit of 
 - Require `solTransferMatched === true` when checking an order. The field is absent by default. For a comparison, also require `matches === true`. Both signed transfers can match the order while the reported slots or balances disagree.
 
 The order stays local. The historical hardware audit did not sign your order. A match cannot establish that a transfer belongs to a unique invoice, prove consensus or authorize credit.
+
+### Check an invoice slot window
+
+An older transfer can match the sender, recipient and amount on a new invoice. With Capsules 0.38.0 you can require the reported transfer slot to fall within an inclusive range. Set both bounds from your own invoice before accepting evidence.
+
+Reuse the variables from [the order example](#match-a-transfer-to-an-order). This test interval starts at the archived payment's reported slot.
+
+```sh
+node cli/public-payment.mjs compare "$sig" "$dir/record.json" "$dir/reference.json" \
+  --sha256 "$first" --reference-sha256 "$second" \
+  --expect-sender "$sender" --expect-recipient "$recipient" --expect-lamports 47729801 \
+  --first-slot 485853042 --last-slot 485853142
+```
+
+Expect `matches`, `solTransferMatched` and `reportedSlotInWindow` to be true. Raise the first slot to `485853043` and the command exits with status 1 without a report. Later RPC reads and hardware audits cannot extend the invoice period.
+
+- With `replay`, `compare` or `verify-bundle`, put both flags after all three order flags. Use decimal integers from 1 to 9007199254740991 without leading zeros. Equal bounds select one slot. Missing, reversed or malformed bounds are usage errors (status 2).
+- With the same three SDK functions above, supply `paymentSlotWindow: { firstSlot: 485853042, lastSlot: 485853142 }` alongside `expectedSolTransfer`. Use numbers for the slots. The SDK throws if either record falls outside the interval.
+- Require the window verdict on the top-level result. When both slots are in range but the records disagree, `compare` reports the differences and exits with status 1. The individual records can pass the window check while the joint verdict is absent. Without a window the field is always absent.
+
+The wallet signs the transfer message. The reported slot comes from RPC. Keep trusted file digests separately and track signatures already used for payment. A window cannot prove consensus, prevent reuse within the interval or authorize credit.
 
 ## Verify the hardware audit offline
 
@@ -153,7 +174,7 @@ The verifier uses the current system clock, the SDK's pinned worker and measurem
 
 ### Pin the exact reference file
 
-The CLI flag, SDK option and result fields in this section require the updated source checkout. They are unavailable in the 0.37.0 release. Run this command from the checkout root with the same `sig`, `payment.json` and trusted bundle `pin` as above. Use a separately trusted SHA-256 for the reference. This one belongs to the example [reference.json](reference.json).
+The CLI flag, SDK option and result fields in this section require Capsules 0.38.0. Run this command from the checkout root with the same `sig`, `payment.json` and trusted bundle `pin` as above. Use a separately trusted SHA-256 for the reference. This one belongs to the example [reference.json](reference.json).
 
 ```sh
 refPin=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b

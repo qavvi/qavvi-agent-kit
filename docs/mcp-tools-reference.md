@@ -9,7 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order, optionally [requiring an approved report](#pin-a-launch-guard-balance-report) |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
-| `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional [signed binary](#match-the-reviewed-signed-binary), SOL order, fee, slot and [compute checks](#limit-reported-compute-units) |
+| `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional [signed binary](#match-the-reviewed-signed-binary), SOL order, fee, slot, [compute limits](#limit-reported-compute-units) and [agreement between records](#compare-two-reports-of-a-sol-transfer) |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
 | `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
 
@@ -93,7 +93,7 @@ Embedded servers can use `guardSnapshotInbox: { directory, pinsSha256, requireBl
 
 ## Check a signed transaction offline
 
-An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. A fee limit, slot window or compute limit also requires an offline replay of the reported balances. These checks cannot establish execution or settlement.
+An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. A fee limit, slot window, compute limit or second SOL record also requires an offline replay of the reported balances. These checks cannot establish execution or settlement.
 
 For a reproducible check, start the local bridge from the Agent Kit root with this archived Edgenet fixture. These pins apply only to this file.
 
@@ -223,6 +223,40 @@ Call `verify_transaction_readiness` with `{}`. Require `passesPolicy`, `solTrans
 
 Only the operator can set this requirement. Use lowercase `true` or `false` in the environment, or a boolean `requireMlDsa44Sender` in the embedded readiness configuration. Enabling it requires all three order terms. With the setting unset or false, a matched order reports the sender scheme and `requiresMlDsa44Sender: false`. Both fields are absent without an order. The payer requirement stays enabled.
 
+### Compare two reports of a SOL transfer
+
+Two RPC reports can each balance while disagreeing about how much SOL the recipient started with. To catch this, pin both transaction results and the same order. The local bridge checks both files on every call. The agent supplies no arguments.
+
+Run this example from the Agent Kit checkout in a fresh shell with no other readiness settings. It extracts the transaction results from [two saved mainnet observations](../examples/solana/public-payment/README.md#pin-both-records-before-comparing) at slot 485853042. Their full archives differ, but these two results have identical bytes and therefore the same digest.
+
+```sh
+set -eu
+pair="$(mktemp -d)"
+node --input-type=module - "$pair" <<'NODE'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+for (const name of ['record.json', 'reference.json']) {
+  const archive = JSON.parse(readFileSync(join('examples/solana/public-payment', name), 'utf8'));
+  writeFileSync(join(process.argv[2], name), JSON.stringify(archive.transaction), { flag: 'wx' });
+}
+NODE
+export QAVVI_READINESS_FILE="$pair/record.json"
+export QAVVI_READINESS_SHA256=c3d15aff9ac70031b1eff1c16bd3fa0fee3ab28ee89f927b3a00ca49eac3c62f
+export QAVVI_READINESS_SOL_REFERENCE_FILE="$pair/reference.json"
+export QAVVI_READINESS_SOL_REFERENCE_SHA256=c3d15aff9ac70031b1eff1c16bd3fa0fee3ab28ee89f927b3a00ca49eac3c62f
+export QAVVI_READINESS_FEE_PAYER=8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk
+export QAVVI_READINESS_SENDER="$QAVVI_READINESS_FEE_PAYER"
+export QAVVI_READINESS_RECIPIENT=BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ
+export QAVVI_READINESS_LAMPORTS=47729801
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_transaction_readiness` with `{}`. Require `solReferenceMatched`, `solTransferMatched` and `balanceReplayVerified` to be true. Treat missing flags as a failed requirement. Check `passesPolicy` separately. Here both reports match, but the Ed25519 payer fails the ML-DSA-44 requirement with `payer-not-ml`.
+
+- For your own transfer, use separate unwrapped base64 `getTransaction` results from the same cluster. Approve each file digest independently. The [file rules](#check-a-signed-transaction-offline) apply to both. An embedded server sets `solReferenceFile` and `solReferenceSha256` on `readiness`. Either setting requires both, two distinct JSON files and [all three order terms](#match-a-direct-sol-order).
+- Both records must report success for the same direct SOL transfer. The bridge compares the full signed bytes, slot, fee and each account's starting and ending balances. If either reports `transactionIndex` or `meta.computeUnitsConsumed`, the other must report the same value. Use JSON integers. Zero counts and null means unreported. A mismatch returns a tool error.
+- The [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/blob/368b877dbadf0ebbcc8c3ae6a41668a22c04ce81/README.md#compare-two-observations-of-a-sol-payment) can check the same fields in CI. These checks exclude logs, block contents and confirmation status. Use [public payment replay](#replay-a-saved-sol-payment) for full supported archives. Agreement cannot establish independent sources, execution or finality, or authorize signing or credit.
+
 ## Replay a saved SOL payment
 
 Give an agent the public transaction signature from your records. The local `replay_public_payment` tool checks the payer’s Ed25519 signature and compares the amount, fee, balance changes, reported status and block position in an [archived mainnet record](../examples/solana/public-payment/README.md#replay-the-record-offline). It works offline and accepts only the simple, single-signer v0 SOL transfers supported by the public record verifier.
@@ -295,6 +329,26 @@ For example, this payment inbox checks the two files from the preceding example 
 Use distinct Ed25519 wallet addresses. Enter the amount in lamports as a positive decimal string, without leading zeros or the network fee. A partial order stops startup. A valid order for a different transfer fails the call.
 
 The agent supplies only the signature. Require `solTransferMatched: true` when an order is mandatory. The response omits the wallet addresses and still shows the public amount and fee. Without a configured order the marker is absent. A match cannot replace missing audit evidence, establish invoice uniqueness or authorize credit.
+
+### Check an invoice slot window
+
+A customer can send the same amount to the same address twice. To reject a transfer outside the invoice period, add `paymentSlotWindow` alongside `expectedSolTransfer` in the local `pins.json` entry. This works with both `replay_public_payment` and `verify_public_payment_audit`. Configure each inbox separately and restart the bridge.
+
+For the archived example above, add this field to the order entry.
+
+```json
+{
+  "paymentSlotWindow": { "firstSlot": 485853042, "lastSlot": 485853142 }
+}
+```
+
+Both bounds are inclusive. Use positive, safe integer slot numbers from the invoice terms. For a single slot, set both bounds to the same value. A missing order, a missing bound or a reversed range stops startup. The agent still supplies only the transaction signature.
+
+The example records place the transfer at slot `485853042`. Change `firstSlot` to `485853043` and restart the bridge. Replay now fails because the reported transfer predates the invoice. Later RPC read heights and the hardware audit timestamp cannot extend the window. Paired records must still agree.
+
+To reproduce this decision outside the bridge, [check the same invoice in the SDK or CLI](../examples/solana/public-payment/README.md#check-an-invoice-slot-window). Both use the same slot bounds as the local bridge.
+
+Require both `solTransferMatched: true` and `reportedSlotInWindow: true` when the window matters. The second field is absent without a window. This checks archived RPC observations. It cannot prove consensus or identify which invoice a customer meant to pay. Track used signatures separately and never issue credit from this result alone.
 
 ## Verify a hardware audit offline
 

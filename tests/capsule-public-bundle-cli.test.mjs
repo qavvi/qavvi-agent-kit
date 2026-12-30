@@ -58,6 +58,11 @@ const sdk = uri(`
       check(sender === "${sender}" && recipient === "${recipient}" && lamports === "9007199254740993");
       report.solTransferMatched = true;
     }
+    if (Object.hasOwn(input, "paymentSlotWindow") && process.env.TEST_MODE !== "order-only") {
+      const { firstSlot, lastSlot } = input.paymentSlotWindow;
+      check(firstSlot === 123 && lastSlot === 456);
+      report.reportedSlotInWindow = true;
+    }
     if (Object.hasOwn(input, "reference")) {
       check(JSON.parse(Buffer.from(input.reference)).slot === 123);
       report.referenceSha256 = digest(input.reference);
@@ -185,6 +190,15 @@ test("verify-bundle preserves the exact order with each permitted reference opti
   assert.match(run([...both, ...order], 1, "legacy"), /^Could not verify/);
   writeFileSync(source, record + "\n");
   assert.match(run([...both, ...order], 1), /^Could not verify/);
+});
+
+test("invoice slots reach verify-bundle and require an explicit window verdict", (t) => {
+  const { source, output, create } = files(t);
+  const args = [...verify(output, run(create).sha256), "--reference", source,
+    "--reference-sha256", sha256(record), ...order, "--first-slot", "123", "--last-slot", "456"];
+  assert.equal(run(args).reportedSlotInWindow, true);
+  assert.match(run(args, 1, "order-only"), /^Could not verify/);
+  assert.match(run(args, 1, "legacy"), /^Could not verify/);
 });
 
 test("verify-bundle forwards a separate digest for the exact reference file", (t) => {

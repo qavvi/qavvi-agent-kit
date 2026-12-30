@@ -317,3 +317,89 @@ test("payment inbox rejects malformed SOL order pins at startup", (t) => {
     assert.throws(() => createServer({}, { publicPaymentInbox: dir }), { message: invalidConfig });
   }
 });
+
+test("invoice windows use the reported transfer slot, never a later RPC read height", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+  const { dir, manifest } = inbox(t);
+  const reference = readFileSync(join(example, "reference.json"));
+  const referenceSha256 = digest(reference);
+  writeFileSync(join(dir, referenceSha256 + ".json"), reference);
+  const slot = 485853042;
+  for (const entry of [pins, { ...pins, referenceSha256 }]) {
+    const configure = (paymentSlotWindow, expectedSolTransfer = order) => {
+      writeFileSync(manifest, JSON.stringify([{ ...entry, expectedSolTransfer, paymentSlotWindow }]));
+      return connect(t, dir);
+    };
+    const original = JSON.parse((await call(await configure())).content[0].text);
+    assert.equal(original.slot, slot);
+    assert.equal(original.statusContextSlot, 486907661);
+    assert.equal(original.solTransferMatched, true);
+    assert.equal(original.consensusVerified, false);
+    assert.equal(original.authorizesCredit, false);
+    assert.ok(!Object.hasOwn(original, "reportedSlotInWindow"));
+    for (const paymentSlotWindow of [
+      { firstSlot: slot, lastSlot: slot },
+      { firstSlot: slot - 1, lastSlot: slot },
+      { firstSlot: slot, lastSlot: slot + 1 },
+      { firstSlot: 1, lastSlot: Number.MAX_SAFE_INTEGER },
+    ]) {
+      const reply = await call(await configure(paymentSlotWindow));
+      assert.deepEqual(JSON.parse(reply.content[0].text), {
+        ...original, reportedSlotInWindow: true,
+      });
+    }
+    // Both status queries were made during this window. The transfer was earlier.
+    const early = await configure({ firstSlot: slot + 1, lastSlot: 486908952 });
+    await reject(early);
+    await reject(await configure({ firstSlot: slot - 4, lastSlot: slot - 1 }));
+    const exact = { firstSlot: slot, lastSlot: slot };
+    await reject(await configure(exact, { ...order, lamports: "47729800" }));
+    await configure(exact);
+    await reject(early);
+    for (const override of [{ paymentSlotWindow: exact }, { reportedSlotInWindow: true }]) {
+      const reply = await call(early, { signature, ...override });
+      assert.equal(reply.isError, true);
+      assert.doesNotMatch(JSON.stringify(reply), /485853042|486908952/);
+    }
+  }
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("a window never excuses disagreement between independently pinned records", async (t) => {
+  const { dir, manifest } = inbox(t);
+  const shifted = Buffer.from(record.toString().replaceAll("485853042", "485853043"));
+  const referenceSha256 = digest(shifted);
+  writeFileSync(join(dir, referenceSha256 + ".json"), shifted);
+  const configure = (entry) => {
+    writeFileSync(manifest, JSON.stringify([{
+      ...entry, expectedSolTransfer: order,
+      paymentSlotWindow: { firstSlot: 485853042, lastSlot: 485853043 },
+    }]));
+    return connect(t, dir);
+  };
+  for (const recordSha256 of [pins.recordSha256, referenceSha256]) {
+    const reply = await call(await configure({ signature, recordSha256 }));
+    assert.equal(JSON.parse(reply.content[0].text).reportedSlotInWindow, true);
+  }
+  await reject(await configure({ ...pins, referenceSha256 }));
+});
+
+test("invoice windows require an exact order and two inclusive positive safe integers", (t) => {
+  const { dir, manifest } = inbox(t);
+  const valid = { firstSlot: 1, lastSlot: 485853042 };
+  const invalid = (entries) => {
+    writeFileSync(manifest, JSON.stringify(entries));
+    assert.throws(() => createServer({}, { publicPaymentInbox: dir }), { message: invalidConfig });
+  };
+  const entry = { ...pins, expectedSolTransfer: order, paymentSlotWindow: valid };
+  writeFileSync(manifest, JSON.stringify([entry]));
+  assert.doesNotThrow(() => createServer({}, { publicPaymentInbox: dir }));
+  invalid([{ ...pins, paymentSlotWindow: valid }]);
+  invalid([entry, { ...pins, signature: other, paymentSlotWindow: valid }]);
+  for (const paymentSlotWindow of [
+    null, {}, [], false, { ...valid, now: 1 }, { firstSlot: 2, lastSlot: 1 },
+    ...["firstSlot", "lastSlot"].flatMap((key) =>
+      [undefined, null, 0, -1, true, "1", 1.5, Number.MAX_SAFE_INTEGER + 1]
+        .map((value) => ({ ...valid, [key]: value }))),
+  ]) invalid([{ ...entry, paymentSlotWindow }]);
+});

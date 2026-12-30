@@ -169,6 +169,29 @@ test("an operator SOL order applies to the audited transfer with or without a re
   }
 });
 
+test("invoice windows use the audited transfer slot with or without a second record", async (t) => {
+  offline(t);
+  stubVerdict(t);
+  for (const second of [null, reference]) {
+    const { dir, pins, manifest } = inbox(t, bundle, second);
+    const configure = (paymentSlotWindow, expectedSolTransfer = order) => {
+      writeFileSync(manifest, json([{ ...pins, expectedSolTransfer, paymentSlotWindow }]));
+      return connect(t, dir);
+    };
+    const original = await result(await configure());
+    assert.equal(original.slot, 485853042);
+    assert.ok(!Object.hasOwn(original, "reportedSlotInWindow"));
+    const exact = { firstSlot: original.slot, lastSlot: original.slot };
+    const accepted = await configure(exact);
+    assert.deepEqual(await result(accepted), { ...original, reportedSlotInWindow: true });
+    await reject(await configure({ firstSlot: original.slot + 1, lastSlot: 486908952 }));
+    await reject(await configure({ firstSlot: 1, lastSlot: original.slot - 1 }));
+    await reject(await configure(exact, { ...order, lamports: "47729802" }));
+    assert.equal((await call(accepted, { signature, paymentSlotWindow: exact })).isError, true);
+    assert.equal((await result(accepted)).authorizesCredit, false);
+  }
+});
+
 test("the agent cannot drop the reference, replace its bytes or repin an active bridge", async (t) => {
   offline(t);
   const check = stubVerdict(t);
@@ -241,6 +264,9 @@ test("audit pin configuration fails closed before exposing stdio tools", (t) => 
     [{ ...pins, expectedSolTransfer: null }], [{ ...pins, expectedSolTransfer: false }],
     [{ ...pins, expectedSolTransfer: { ...order, recipient: order.sender } }],
     [{ ...pins, expectedSolTransfer: { ...order, extra: true } }],
+    [{ ...pins, paymentSlotWindow: { firstSlot: 1, lastSlot: 2 } }],
+    [{ ...pins, expectedSolTransfer: order, paymentSlotWindow: { firstSlot: 1 } }],
+    [{ ...pins, expectedSolTransfer: order, paymentSlotWindow: { firstSlot: 2, lastSlot: 1 } }],
     [{ ...pins, now: 0 }], [{ ...pins, path: "private-file" }],
   ]) {
     writeFileSync(manifest, json(entries));
@@ -274,6 +300,26 @@ test("stdio audit replay is opt-in and rejects expired data even with a matching
 });
 
 if (process.env.QAVVI_TEST_COLLATERAL) {
+  test("real cached Intel data cannot rescue an out-of-window transfer", async (t) => {
+    offline(t);
+    const fresh = readFileSync(process.env.QAVVI_TEST_COLLATERAL);
+    const bytes = json({ ...envelope, collateral: fresh.toString("base64") });
+    const { dir, pins, manifest } = inbox(t, bytes);
+    const configure = (firstSlot) => {
+      writeFileSync(manifest, json([{
+        ...pins, expectedSolTransfer: order, paymentSlotWindow: { firstSlot, lastSlot: 486908952 },
+      }]));
+      return connect(t, dir);
+    };
+    const accepted = await configure(485853042);
+    const report = await result(accepted);
+    assert.ok(report.hardwareVerified && report.reportedSlotInWindow && report.referenceChecked);
+    assert.equal(report.consensusVerified, false);
+    await reject(await configure(485853043));
+    t.mock.method(Date, "now", () => Date.parse("2040-01-01T00:00:00Z"));
+    await reject(accepted);
+  });
+
   test("real cached Intel data verifies offline and a later call rejects expiration", async (t) => {
     offline(t);
     const fresh = readFileSync(process.env.QAVVI_TEST_COLLATERAL);

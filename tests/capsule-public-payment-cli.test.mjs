@@ -158,6 +158,48 @@ function withOrder(report) {
   return expected;
 }
 
+test("invoice slot flags require a complete order followed by one canonical interval", () => {
+  const env = { TEST_NO_SDK: "1" };
+  const replay = ["replay", signature, "file"];
+  const bounds = ["--first-slot", "1", "--last-slot", "9007199254740991"];
+  const approved = [...replay, ...order];
+  for (const args of [
+    [...replay, ...bounds],
+    [...replay, ...bounds, ...order],
+    ["inspect", signature, ...order, ...bounds],
+    [...approved, ...bounds.slice(0, 2)],
+    [...approved, ...bounds.slice(2)],
+    [...approved, ...bounds, ...bounds],
+    [...approved, ...bounds.with(2, "--first-slot")],
+    [...approved, ...bounds.with(1, "3").with(3, "2")],
+    ...["0", "01", "-1", "1.5", "+1", " 1", "1e3", "1\n", "9007199254740992"]
+      .map((value) => [...approved, ...bounds.with(3, value)]),
+  ]) run(args, 2, env);
+  assert.match(run(["--help"], 0, env).window, /--first-slot N --last-slot N/);
+});
+
+test("invoice slot flags select the transfer instead of the later read in replay and compare", () => {
+  const source = "examples/solana/public-payment/";
+  const saved = JSON.parse(readFileSync(source + "audit.json"));
+  const file = source + "record.json";
+  const reference = source + "reference.json";
+  const pin = ["--sha256", sha256(readFileSync(file))];
+  const bounds = ["--first-slot", "485853042", "--last-slot", "485853042"];
+  const env = { TEST_REAL_SDK: "1" };
+  for (const args of [
+    ["replay", saved.signature, file, ...pin, ...order],
+    ["compare", saved.signature, file, reference, ...pin,
+      "--reference-sha256", sha256(readFileSync(reference)), ...order],
+  ]) {
+    const report = run([...args, ...bounds], 0, env);
+    assert.equal(report.reportedSlotInWindow, true);
+    assert.equal(report.solTransferMatched, true);
+    assert.equal(report.authorizesCredit, false);
+    assert.match(run([...args, ...bounds.with(1, "485853043").with(3, "490000000")], 1, env),
+      /^Could not (replay|compare)/);
+  }
+});
+
 test("only offline commands accept one complete SOL order as the final group", () => {
   const env = { TEST_NO_SDK: "1" };
   const replay = ["replay", signature, "file"];
@@ -576,6 +618,21 @@ test("payment VM comparison preserves mismatch diagnostics without loading LiteS
   assert.deepEqual(report, previous);
   assert.deepEqual(report.differences, ["preBalances", "postBalances"]);
   assert.equal(Object.hasOwn(report, "vm"), false);
+});
+
+test("payment VM respects the invoice window in both replay and comparison", { skip: skipVm }, () => {
+  const bounds = ["--first-slot", "485853042", "--last-slot", "485853042"];
+  const replay = ["replay", publicSignature, pair[2], "--sha256", pair[5]];
+  for (const command of [replay, pair]) {
+    const args = [...command, "--vm", ...order];
+    const report = run([...args, ...bounds], 0, { TEST_REAL_SDK: "1" });
+    assert.equal(report.reportedSlotInWindow, true);
+    assert.equal(report.solTransferMatched, true);
+    assert.equal(report.vm.balancesMatch, true);
+    assert.equal(report.authorizesCredit, false);
+    assert.match(run([...args, ...bounds.with(1, "485853043").with(3, "485853044")], 1,
+      { TEST_REAL_SDK: "1", TEST_NO_VM: "1" }), /^Could not (replay|compare)/);
+  }
 });
 
 test("payment VM comparison uses the pinned snapshots and retains both observations", { skip: skipVm }, (t) => {

@@ -1,15 +1,15 @@
 # Budget post-quantum transactions on Solana
 
-Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify signed transactions, measure program compute units (CU) and choose a limit before release. Capsules 0.37.0 supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
+Use `qavvi-quantum` or `@qavvi/capsules/quantum` to verify signed transactions, measure program compute units (CU) and choose a limit before release. The SDK supports the Vector v1 challenge profile on devnet and native v2 transactions with at least one ML-DSA-44 signer on Edgenet. All commands except `simulate` run offline. None sign or submit a payment.
 
-The npm examples use Capsules 0.37.0. The **0.38.0 source candidate** adds [checks before simulation](#check-a-file-before-sharing-it-with-edgenet) and [offline file verification](#verify-the-original-file-offline-in-javascript). To compare a signed v2 transaction across Capsules, Solana Kit and web3.js, see the [Wallet Compatibility Lab](../tests/interop/wallet-lab/README.md).
+Capsules 0.38.0 adds [checks before simulation](#check-a-file-before-sharing-it-with-edgenet) and [offline file verification](#verify-the-original-file-offline-in-javascript). To compare a signed v2 transaction across Capsules, Solana Kit and web3.js, see the [Wallet Compatibility Lab](../tests/interop/wallet-lab/README.md).
 
 ## Run the included records
 
 Install [Capsules from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project with Node.js 24. The package includes the public transaction records used below. These checks run without a wallet, credentials or network access after installation.
 
 ```sh
-npm install @qavvi/capsules@0.37.0
+npm install @qavvi/capsules@0.38.0
 sdk=node_modules/@qavvi/capsules
 q=node_modules/.bin/qavvi-quantum
 data="$sdk/examples/quantum-readiness"
@@ -71,10 +71,10 @@ This command accepts a signed v2 binary or a base64 RPC record with a `.json` ex
 
 ### Skip a simulation that cannot meet your sample policy
 
-In this source checkout, add `--require-feasible-samples` to `simulate` or pass `requireFeasibleSamples: true` to `simulateQuantumBudget`. The following example deliberately requests too few attempts. It exits with code 2 before the genesis check or any transaction upload.
+Add `--require-feasible-samples` to `simulate` or pass `requireFeasibleSamples: true` to `simulateQuantumBudget`. The following example deliberately requests too few attempts. It exits with code 2 before the genesis check or any transaction upload.
 
 ```sh
-node cli/quantum.mjs simulate --edgenet benchmarks/readiness-transfer.json \
+"$q" simulate --edgenet "$sdk/benchmarks/readiness-transfer.json" \
   --samples 1 --min-samples 2 --require-feasible-samples
 ```
 
@@ -84,10 +84,10 @@ Leave the option off to collect measurements even when there are too few attempt
 
 ### Check a file before sharing it with Edgenet
 
-These options require the 0.38.0 candidate. Run the command from the Agent Kit root after `npm ci`. It contacts Edgenet with a public example after the transaction ID and file digest match.
+Use the `q` and `sdk` variables from [the install example](#run-the-included-records). This command sends the public example to Edgenet only after the transaction ID and file digest match.
 
 ```sh
-node cli/quantum.mjs simulate --edgenet benchmarks/readiness-transfer.json \
+"$q" simulate --edgenet "$sdk/benchmarks/readiness-transfer.json" \
   --expect-id 156bbff38a6f13cb9ca1de20ba3fafb71f2180836cd18a35db67d9a85e0879ea \
   --transaction-sha256 4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5 \
   --require-evidence-pins --samples 1
@@ -101,17 +101,7 @@ For your own file, obtain the expected values independently from your review rec
 
 ### Verify the original file offline in JavaScript
 
-The 0.38.0 candidate includes `verifyQuantumSimulationInput`. To try it, build the package from the Agent Kit root and install the tarball in a temporary project.
-
-```sh
-project=$(mktemp -d)
-npm run capsules:pack -- "$project"
-cd "$project"
-npm init -y
-npm install ./qavvi-capsules-0.38.0.tgz
-```
-
-Save this example as `verify.mjs` in the temporary project and run `node verify.mjs`. It reads the packaged Edgenet record without contacting the network.
+After [installing Capsules 0.38.0](#run-the-included-records), save this example as `verify.mjs` in your project and run `node verify.mjs`. It reads the packaged Edgenet record without contacting the network.
 
 ```js
 import { readFileSync } from "node:fs";

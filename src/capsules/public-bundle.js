@@ -65,9 +65,9 @@ function rejectBom(record) {
     throw Error(invalid);
 }
 
-async function check(expectedSignature, record, audit, loadCollateral, order) {
+async function check(expectedSignature, record, audit, loadCollateral, order, bounds) {
   rejectBom(record);
-  const { summary, message } = replayEvidence(expectedSignature, record, undefined, order);
+  const { summary, message } = replayEvidence(expectedSignature, record, undefined, order, bounds);
   const saved = auditRecord(
     parseProjectJson(audit, auditLimit),
     expectedSignature,
@@ -108,7 +108,7 @@ export async function verifyPublicPaymentBundle(options) {
     if (compare) names.push("reference");
     if (pinned) names.push("expectedReferenceSha256");
     const input = publicRecordOptions(options, names);
-    const { expectedSignature, bundle, expectedSha256, expectedSolTransfer } = input;
+    const { expectedSignature, bundle, expectedSha256, expectedSolTransfer, paymentSlotWindow } = input;
     const referencePin = pinned ? input.expectedReferenceSha256 : undefined;
     if (pinned && (!compare || typeof referencePin !== "string")) throw Error(invalid);
     const { record, audit, collateral } = decodeEnvelope(
@@ -121,7 +121,7 @@ export async function verifyPublicPaymentBundle(options) {
       rejectBom(second);
       const result = compareEvidence({
         expectedSignature, record, reference: second, expectedReferenceSha256: referencePin,
-        expectedSolTransfer,
+        expectedSolTransfer, paymentSlotWindow,
       });
       if (!result.matches) throw Error(invalid);
       referenceInfo = {
@@ -137,6 +137,7 @@ export async function verifyPublicPaymentBundle(options) {
       audit,
       async () => readCollateral(collateral),
       expectedSolTransfer,
+      paymentSlotWindow,
     );
     const { digestChecked: _recordPin, ...transfer } = summary;
     return Object.freeze({

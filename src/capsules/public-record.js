@@ -11,7 +11,7 @@ import {
 import { checkPublicTransfer, readPublicTransferRecord } from "./public-transfer.js";
 import { decodePublicRecord, decodeRpcJson } from "./readiness-archive.js";
 import { fields } from "./wire.js";
-import { publicSolOrder } from "./payment-terms.js";
+import { publicPaymentSlotWindow, publicSolOrder } from "./payment-terms.js";
 
 const version = "qavvi-public-payment-record-v1";
 const invalid = "Invalid public payment record for this signature.";
@@ -99,14 +99,21 @@ function checkShape(snapshot) {
 // Reject an explicitly empty pin, including on otherwise unpinned replays.
 export function publicRecordOptions(options, names) {
   const ordered = options && Object.hasOwn(options, "expectedSolTransfer");
-  const input = fields(options, ordered ? [...names, "expectedSolTransfer"] : names);
-  if (ordered) input.expectedSolTransfer = publicSolOrder(input.expectedSolTransfer);
-  return input;
+  const windowed = options && Object.hasOwn(options, "paymentSlotWindow");
+  if (windowed && !ordered) throw Error("A payment slot window requires a SOL order.");
+  if (ordered) names.push("expectedSolTransfer");
+  if (windowed) names.push("paymentSlotWindow");
+  const input = fields(options, names);
+  return {
+    ...input,
+    expectedSolTransfer: ordered ? publicSolOrder(input.expectedSolTransfer) : undefined,
+    paymentSlotWindow: windowed ? publicPaymentSlotWindow(input.paymentSlotWindow) : undefined,
+  };
 }
 
 // Use one owned byte snapshot for the digest and parser, including for
 // offset Buffer views. Never hash a stringification of the supplied object.
-export function replayEvidence(expectedSignature, input, pin, order) {
+export function replayEvidence(expectedSignature, input, pin, order, bounds) {
   try {
     if (tag.call(input) !== "Uint8Array" || size.call(input) > 5 * 1024 * 1024)
       throw Error();
@@ -128,10 +135,15 @@ export function replayEvidence(expectedSignature, input, pin, order) {
     const position = checkPublicBlock(
       expectedSignature, transfer.slot, transfer.transactionIndex, block,
     );
+    // Only the RPC-reported transfer slot is relevant. A later status read
+    // or a fresh hardware audit cannot move an older payment into the window.
+    if (bounds && (transfer.slot < bounds.firstSlot || transfer.slot > bounds.lastSlot))
+      throw Error(invalid);
     const summary = Object.freeze({
       ...transfer,
       ...position,
       ...(order && { solTransferMatched: true }),
+      ...(bounds && { reportedSlotInWindow: true }),
       scope: "archived-public-transfer",
       network: "mainnet-beta",
       messageSha256: digest(message),
@@ -169,6 +181,7 @@ export function replayPublicPaymentEvidence(options) {
   if (pinned && typeof input.expectedSha256 !== "string") throw Error(invalid);
   return replayEvidence(
     input.expectedSignature, input.record, input.expectedSha256, input.expectedSolTransfer,
+    input.paymentSlotWindow,
   );
 }
 
@@ -197,12 +210,13 @@ export function compareEvidence(input) {
 
 function comparePair({
   expectedSignature, record, reference, expectedSha256, expectedReferenceSha256, expectedSolTransfer,
+  paymentSlotWindow,
 }) {
   const { summary: current, transaction } = replayEvidence(
-    expectedSignature, record, expectedSha256, expectedSolTransfer,
+    expectedSignature, record, expectedSha256, expectedSolTransfer, paymentSlotWindow,
   );
   const { summary: prior } = replayEvidence(
-    expectedSignature, reference, expectedReferenceSha256, expectedSolTransfer,
+    expectedSignature, reference, expectedReferenceSha256, expectedSolTransfer, paymentSlotWindow,
   );
   // Independent queries can observe the same transfer at different context
   // slots. Report both read heights without treating that as a payment change.
@@ -213,6 +227,7 @@ function comparePair({
   const summary = Object.freeze({
     matches: differences.length === 0,
     ...(expectedSolTransfer && { solTransferMatched: true }),
+    ...(paymentSlotWindow && differences.length === 0 && { reportedSlotInWindow: true }),
     identicalBytes: current.recordSha256 === prior.recordSha256,
     differences: Object.freeze(differences),
     record: current,

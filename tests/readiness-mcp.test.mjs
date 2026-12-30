@@ -543,6 +543,182 @@ test("stdio enables readiness with the three required pins alone", async () => {
 const budget = { ...transfer, expectedSolTransfer: order, maxFeeLamports: "5000" };
 const exact = Object.freeze({ firstSlot: 851974, lastSlot: 851974 });
 
+function referenceIn(t, bytes) {
+  const { file, sha256 } = fileIn(t, bytes, ".json");
+  return { solReferenceFile: file, solReferenceSha256: sha256 };
+}
+
+test("SOL reference forces both replays and captures operator pins without exposing either file", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+  const bytes = readFileSync(transfer.file);
+  const reference = referenceIn(t, bytes);
+  const pins = { ...transfer, expectedSolTransfer: order, ...reference };
+  const single = await result(await connect(t, { ...transfer, expectedSolTransfer: order }));
+  const paired = await connect(t, pins);
+  pins.solReferenceFile = resolve("other-private-file.json");
+  pins.solReferenceSha256 = "0".repeat(64);
+  const expected = {
+    ...single, scope: "signed-transaction-and-reported-balances",
+    balanceReplayVerified: true, solReferenceMatched: true,
+  };
+  assert.deepEqual(await result(paired), expected);
+  for (const args of [reference, { solReferenceMatched: true }, { solReferenceFile: transfer.file }]) {
+    const reply = await call(paired, args);
+    assert.equal(reply.isError, true);
+    for (const secret of [transfer.file, ...Object.values(reference)]) assert.ok(!JSON.stringify(reply).includes(secret));
+  }
+  writeFileSync(reference.solReferenceFile, Buffer.concat([bytes, Buffer.from(" ")]));
+  await rejected(paired);
+  writeFileSync(reference.solReferenceFile, bytes);
+  assert.deepEqual(await result(paired), expected);
+  const combined = {
+    ...budget, ...reference, wireSha256: sha(parseReadinessRecord(bytes).wire),
+    maxComputeUnits: 150, paymentSlotWindow: exact,
+  };
+  assert.deepEqual(await result(await connect(t, combined)), {
+    ...expected, feeWithinLimit: true, reportedSlotInWindow: true, wireDigestChecked: true,
+    reportedComputeWithinLimit: true,
+  });
+  for (const change of [
+    { expectedSolTransfer: { ...order, lamports: "2" } }, { maxComputeUnits: 149 },
+    { maxFeeLamports: "4999" }, { wireSha256: "0".repeat(64) },
+    { paymentSlotWindow: { firstSlot: 1, lastSlot: 2 } },
+  ]) await rejected(await connect(t, { ...combined, ...change }));
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("SOL reference rejects any divergent reported position, usage or account balance", async (t) => {
+  const original = JSON.parse(readFileSync(transfer.file));
+  const check = (a, b) => connect(t, {
+    ...fileIn(t, JSON.stringify(a), ".json"), expectedFeePayer: order.sender, expectedSolTransfer: order,
+    ...referenceIn(t, JSON.stringify(b)),
+  });
+  for (const change of [
+    r => r.slot++, r => r.transactionIndex++, r => delete r.transactionIndex,
+    r => r.transactionIndex = "0", r => r.meta.computeUnitsConsumed = 0,
+    r => delete r.meta.computeUnitsConsumed, r => r.meta.computeUnitsConsumed = "150",
+    r => { r.meta.fee++; r.meta.postBalances[0]--; },
+    ...[0, 1, 2].map(i => r => { r.meta.preBalances[i]++; r.meta.postBalances[i]++; }),
+  ]) {
+    const changed = structuredClone(original);
+    change(changed);
+    await rejected(await check(original, changed));
+    await rejected(await check(changed, original));
+  }
+  const none = structuredClone(original);
+  delete none.meta.computeUnitsConsumed;
+  delete none.transactionIndex;
+  const empty = structuredClone(none);
+  empty.transactionIndex = null;
+  empty.meta.computeUnitsConsumed = null;
+  empty.meta.logMessages = ["private provider text"];
+  const match = await result(await check(none, empty));
+  assert.equal(match.solReferenceMatched, true);
+  assert.ok(!JSON.stringify(match).includes("private provider text"));
+  const failed = structuredClone(original);
+  failed.meta.err = "InsufficientFundsForFee";
+  failed.meta.status = { Err: failed.meta.err };
+  failed.meta.postBalances = [...failed.meta.preBalances];
+  failed.meta.postBalances[0] -= failed.meta.fee;
+  await rejected(await check(failed, failed));
+  const malformed = { ...original, transactionIndex: "0" };
+  await rejected(await check(malformed, malformed));
+});
+
+test("SOL reference requires identical signature bytes even for the same verified transaction ID", async (t) => {
+  const [first, second] = JSON.parse(readFileSync("tests/interop/solana-kit/fixtures/mixed.json"));
+  // Synthetic balance evidence for two signed versions of the same sponsored message.
+  const bytes = row => JSON.stringify({
+    slot: 1, version: 2, transaction: [row.wireBase64, "base64"],
+    meta: { fee: 10000, err: null, preBalances: [20000, 5, 0, 1], postBalances: [10000, 4, 1, 1] },
+  });
+  const pins = {
+    ...fileIn(t, bytes(first), ".json"), expectedFeePayer: first.payer, requireMlDsa44Sender: true,
+    expectedSolTransfer: {
+      sender: "Bow1CGKGDB9mNxeWdw85E2aCthQ1oZX4oFEe7fYT17ew",
+      recipient: "79cu2QNvp92chEmBhBgcUfERDT9KHnUcr8eiJb5WzKML", lamports: "1",
+    },
+  };
+  const report = await result(await connect(t, { ...pins, ...referenceIn(t, bytes(first)) }));
+  assert.equal(report.solReferenceMatched, true);
+  assert.equal(report.passesPolicy, false);
+  assert.deepEqual(report.issues, ["sender-not-ml"]);
+  await rejected(await connect(t, { ...pins, ...referenceIn(t, bytes(second)) }));
+});
+
+test("SOL reference compares archived mainnet transaction results separately from migration policy", async (t) => {
+  const tx = name => JSON.stringify(JSON.parse(readFileSync("examples/solana/public-payment/" + name + ".json")).transaction);
+  const sender = "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk";
+  const pins = {
+    ...fileIn(t, tx("record"), ".json"), expectedFeePayer: sender,
+    expectedSolTransfer: { sender, recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ", lamports: "47729801" },
+    ...referenceIn(t, tx("reference")),
+  };
+  const report = await result(await connect(t, pins));
+  assert.equal(report.solReferenceMatched, true);
+  assert.equal(report.balanceReplayVerified, true);
+  assert.equal(report.passesPolicy, false);
+  assert.deepEqual(report.issues, ["payer-not-ml"]);
+  assert.equal(report.executionVerified, false);
+  assert.equal(report.settlementVerified, false);
+  assert.equal(report.currentAuthorityVerified, false);
+  const alt = resolve("examples/solana/public-payment/transaction.json");
+  // This archive also reports compute units. The two projections above omit them.
+  await rejected(await connect(t, { ...pins, solReferenceFile: alt, solReferenceSha256: sha(readFileSync(alt)) }));
+});
+
+test("SOL reference requires two private operator file pins and all three terms at startup", (t) => {
+  const ref = referenceIn(t, readFileSync(transfer.file));
+  const pins = { ...transfer, expectedSolTransfer: order, ...ref };
+  const file = "QAVVI_READINESS_SOL_REFERENCE_FILE", hash = "QAVVI_READINESS_SOL_REFERENCE_SHA256";
+  const env = {
+    QAVVI_READINESS_FILE: transfer.file, QAVVI_READINESS_SHA256: transfer.sha256,
+    QAVVI_READINESS_FEE_PAYER: order.sender, QAVVI_READINESS_SENDER: order.sender,
+    QAVVI_READINESS_RECIPIENT: order.recipient, QAVVI_READINESS_LAMPORTS: order.lamports,
+    [file]: ref.solReferenceFile, [hash]: ref.solReferenceSha256,
+  };
+  assert.deepEqual(readinessFromEnvironment(env), pins);
+  const invalid = readiness => assert.throws(() => createServer({}, { readiness }), /Invalid readiness file or pins/);
+  let reads = 0;
+  for (const key of Object.keys(ref)) {
+    const partial = { ...pins };
+    delete partial[key];
+    invalid(partial);
+    invalid(Object.assign(Object.create(ref), partial));
+    invalid(Object.defineProperty(partial, key, { value: ref[key] }));
+    invalid({ ...pins, get [key]() { reads++; return ref[key]; } });
+  }
+  for (const key of [file, hash]) {
+    const partial = { ...env };
+    delete partial[key];
+    for (const input of [partial, { [key]: "" }, Object.assign(Object.create(env), partial),
+      { ...env, get [key]() { reads++; return env[key]; } }])
+      assert.throws(() => createServer({}, { readiness: readinessFromEnvironment(input) }), /Invalid readiness/);
+  }
+  assert.equal(reads, 0);
+  invalid({ ...transfer, ...ref });
+  invalid({ ...pins, file: resolve("signed.bin") });
+  for (const solReferenceFile of [transfer.file, "other.json", "", resolve("other.bin"), "/tmp/../other.json"])
+    invalid({ ...pins, solReferenceFile });
+  for (const solReferenceSha256 of ["", "abc", transfer.sha256.toUpperCase(), transfer.sha256 + "\n"])
+    invalid({ ...pins, solReferenceSha256 });
+});
+
+test("SOL reference fails closed on bad files without exposing reference data", async (t) => {
+  const raw = readFileSync(transfer.file, "utf8"), pins = { ...transfer, expectedSolTransfer: order };
+  const ref = referenceIn(t, raw);
+  const link = ref.solReferenceFile + ".link.json";
+  symlinkSync(ref.solReferenceFile, link);
+  await rejected(await connect(t, { ...pins, ...ref, solReferenceFile: link }));
+  linkSync(ref.solReferenceFile, link + ".hard.json");
+  await rejected(await connect(t, { ...pins, ...ref }));
+  for (const bytes of [
+    "private-invalid-file", raw + " ".repeat(65536), '{"slot":851974,' + raw.slice(1),
+    JSON.stringify({ ...JSON.parse(raw), signature: "private-incorrect-label" }),
+    JSON.stringify({ ...JSON.parse(raw), meta: undefined }),
+  ]) await rejected(await connect(t, { ...pins, ...referenceIn(t, bytes) }));
+});
+
 test("compute ceiling replays the pinned file and only the operator can set the limit", async (t) => {
   const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
   const bytes = readFileSync(transfer.file);
@@ -808,7 +984,8 @@ test("budget startup requires positive decimal lamports, a complete order and JS
   assert.equal(reads, 0);
 });
 
-test("stdio requires an explicit success marker for the pinned fee budget", async () => {
+test("stdio requires an explicit success marker for the pinned fee budget", async (t) => {
+  const reference = referenceIn(t, readFileSync(transfer.file));
   const env = {
     QAVVI_READINESS_FILE: transfer.file,
     QAVVI_READINESS_SHA256: transfer.sha256,
@@ -823,6 +1000,8 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
   assert.deepEqual(readinessFromEnvironment({ ...env, ...slots }), { ...budget, paymentSlotWindow: exact });
   const args = [resolve("bin/qavvi.mjs"), "mcp"];
   for (const partial of [
+    { ...env, QAVVI_READINESS_SOL_REFERENCE_FILE: reference.solReferenceFile },
+    { ...env, QAVVI_READINESS_SOL_REFERENCE_SHA256: reference.solReferenceSha256 },
     { QAVVI_READINESS_MAX_COMPUTE_UNITS: "0" },
     { ...env, QAVVI_READINESS_MAX_COMPUTE_UNITS: "" },
     { QAVVI_READINESS_FIRST_SLOT: "" },
@@ -846,6 +1025,8 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
       await c.connect(new StdioClientTransport({
         command: process.execPath, args, env: {
           QAVVI_READINESS_MAX_COMPUTE_UNITS: compute,
+          QAVVI_READINESS_SOL_REFERENCE_FILE: reference.solReferenceFile,
+          QAVVI_READINESS_SOL_REFERENCE_SHA256: reference.solReferenceSha256,
           ...env, ...slots, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit, QAVVI_READINESS_REQUIRE_ML_SENDER: "true",
           QAVVI_READINESS_WIRE_SHA256: "a6a17fa4d9d63bda00e6512ccaa54d26eb223af19f35819ef81d994c09260920",
         },
@@ -854,6 +1035,7 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
       else {
         const report = await result(c);
         assert.equal(report.wireDigestChecked, true);
+        assert.equal(report.solReferenceMatched, true);
         assert.equal(report.reportedSlotInWindow, true);
         assert.equal(report.reportedComputeWithinLimit, true);
         assert.equal(report.balanceReplayVerified, true);

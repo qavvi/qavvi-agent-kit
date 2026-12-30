@@ -93,10 +93,22 @@ export interface PublicSolOrder {
   readonly lamports: string;
 }
 
+/** Inclusive bounds on the RPC-reported transfer slot. Both must be positive safe integers. */
+export interface PublicPaymentSlotWindow {
+  readonly firstSlot: number;
+  readonly lastSlot: number;
+}
+
+type PublicOrderOptions =
+  | { readonly expectedSolTransfer?: PublicSolOrder; readonly paymentSlotWindow?: never }
+  | { readonly expectedSolTransfer: PublicSolOrder; readonly paymentSlotWindow: PublicPaymentSlotWindow };
+
 export interface PublicPaymentReplay extends Omit<PublicTransfer, "finalitySource"> {
   readonly scope: "archived-public-transfer";
   /** Present only if the caller supplied an order and the signed transfer matched. */
   readonly solTransferMatched?: true;
+  /** Present only when the reported transfer slot satisfies the caller's invoice bounds. */
+  readonly reportedSlotInWindow?: true;
   readonly finalitySource: "archived-solana-rpc";
   readonly hardwareVerified: false;
   readonly authorizesCredit: false;
@@ -111,6 +123,8 @@ export interface PublicPaymentReplay extends Omit<PublicTransfer, "finalitySourc
 export interface PublicPaymentComparison {
   /** Checks the signed terms in both records. Check matches separately for RPC agreement. */
   readonly solTransferMatched?: true;
+  /** Present only when both records agree and satisfy the caller's invoice bounds. */
+  readonly reportedSlotInWindow?: true;
   readonly matches: boolean;
   readonly identicalBytes: boolean;
   readonly differences: readonly (
@@ -140,16 +154,14 @@ export function importPublicPaymentRecord(options: {
 }): PublicPaymentRecord;
 
 /** Verify original UTF-8 file bytes offline with a separately obtained signature. */
-export function replayPublicPaymentRecord(options: {
-  readonly expectedSolTransfer?: PublicSolOrder;
+export function replayPublicPaymentRecord(options: PublicOrderOptions & {
   readonly expectedSignature: string;
   readonly record: Uint8Array;
   readonly expectedSha256?: string;
 }): PublicPaymentReplay;
 
 /** Optionally pin both original files. Agreement cannot establish independent sources. */
-export function comparePublicPaymentRecords(options: {
-  readonly expectedSolTransfer?: PublicSolOrder;
+export function comparePublicPaymentRecords(options: PublicOrderOptions & {
   readonly expectedSignature: string;
   readonly record: Uint8Array;
   readonly reference: Uint8Array;
@@ -194,8 +206,7 @@ export function createPublicPaymentBundle(options: {
 }): Promise<PublicPaymentBundle>;
 
 /** Replays an archived public audit offline using the current clock and SDK trust pins. */
-export function verifyPublicPaymentBundle(options: {
-  readonly expectedSolTransfer?: PublicSolOrder;
+export function verifyPublicPaymentBundle(options: PublicOrderOptions & {
   readonly expectedSignature: string;
   readonly bundle: Uint8Array;
   readonly expectedSha256: string;

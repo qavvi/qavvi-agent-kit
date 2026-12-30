@@ -29,7 +29,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   const readOnly = { readOnlyHint: true, openWorldHint: true };
   if (readiness !== undefined) {
     server.registerTool('verify_transaction_readiness', {
-      description: 'Check one operator-pinned transaction offline. Require wireDigestChecked to match a separately reviewed signed binary. Require passesPolicy for the ML-DSA-44 fee payer and migration size checks. For direct SOL orders require solTransferMatched. For sender migration also require requiresMlDsa44Sender and an ML-DSA-44 solSenderScheme. For approved fee limits require balanceReplayVerified and feeWithinLimit. For slot windows require balanceReplayVerified and reportedSlotInWindow. For compute limits require balanceReplayVerified and reportedComputeWithinLimit. Compute usage comes from the pinned RPC record. These checks cannot establish execution, settlement or current authority. Never use them to authorize payment or credit.',
+      description: 'Check one operator-pinned transaction offline. Require wireDigestChecked to match a separately reviewed signed binary. Require passesPolicy for the ML-DSA-44 fee payer and migration size checks. For direct SOL orders require solTransferMatched. For sender migration also require requiresMlDsa44Sender and an ML-DSA-44 solSenderScheme. For approved fee limits require balanceReplayVerified and feeWithinLimit. For slot windows require balanceReplayVerified and reportedSlotInWindow. For compute limits require balanceReplayVerified and reportedComputeWithinLimit. For paired SOL records require balanceReplayVerified and solReferenceMatched. RPC reports can agree without independent sources. These checks cannot establish execution, settlement or current authority. Never use them to authorize payment or credit.',
       inputSchema: z.strictObject({}, { error: 'This tool accepts no arguments.' }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(createReadinessReader(readiness)));
@@ -37,7 +37,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (publicPaymentInbox !== undefined) {
     const replay = createPublicPaymentReader(publicPaymentInbox);
     server.registerTool('replay_public_payment', {
-      description: 'Replay an operator-pinned public SOL transfer offline by transaction signature. Checks the payer signature, recorded balances and block position. For an operator-pinned sender, recipient and amount, require solTransferMatched to be true. For paired records require digestChecked, referenceChecked and referenceDigestChecked. Agreement cannot establish independent sources. Finality comes from archived RPC data. This cannot verify consensus or hardware review, or authorize signing or credit.',
+      description: 'Replay an operator-pinned public SOL transfer offline by transaction signature. Checks the payer signature, recorded balances and block position. For an operator-pinned sender, recipient and amount, require solTransferMatched to be true. For an invoice slot window also require reportedSlotInWindow to be true. For paired records require digestChecked, referenceChecked and referenceDigestChecked. Agreement cannot establish independent sources. Finality comes from archived RPC data. This cannot verify consensus or hardware review, or authorize signing or credit.',
       inputSchema: publicPaymentInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(replay));
@@ -45,7 +45,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (publicAuditInbox !== undefined) {
     const verify = createPublicAuditReader(publicAuditInbox);
     server.registerTool('verify_public_payment_audit', {
-      description: 'Verify a pinned post-settlement ML-DSA-65 audit of a public SOL payment offline, including Intel TDX evidence. For an operator-pinned sender, recipient and amount, require solTransferMatched to be true. The wallet signed with Ed25519. Finality is RPC-reported. This cannot establish a pre-signing review, prove consensus or authorize credit. Never substitute a record replay for a failed audit.',
+      description: 'Verify a pinned post-settlement ML-DSA-65 audit of a public SOL payment offline, including Intel TDX evidence. For an operator-pinned sender, recipient and amount, require solTransferMatched to be true. For an invoice slot window also require reportedSlotInWindow to be true. The wallet signed with Ed25519. Finality is RPC-reported. This cannot establish a pre-signing review, prove consensus or authorize credit. Never substitute a record replay for a failed audit.',
       inputSchema: publicPaymentInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(verify));

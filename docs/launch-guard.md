@@ -14,7 +14,7 @@ node cli/launch-guard.mjs --demo
 npm run test:launch-guard
 ```
 
-The first command after installation measures actual signed packets. The second builds the [Solana program](../programs/launch-guard/src/lib.rs), runs host tests, loads the compiled program in Mollusk and checks the SDK output independently in Rust. Capsules 0.37.0 includes `@qavvi/capsules/launch-guard` and the packet demo. Run `npx --no-install qavvi-launch-guard --demo` after installing the SDK. The Rust tests require the repository checkout.
+The first command after installation measures actual signed packets. The second builds the [Solana program](../programs/launch-guard/src/lib.rs), runs host tests, loads the compiled program in Mollusk and checks the SDK output independently in Rust. Capsules 0.38.0 includes `@qavvi/capsules/launch-guard` and the packet demo. Run `npx --no-install qavvi-launch-guard --demo` after installing the SDK. The Rust tests require the repository checkout.
 
 ## Replay a guarded purchase
 
@@ -55,7 +55,7 @@ node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json"
 
 At simulated slot 1000, the capture shows no pending withdrawal and 50,000,000 raw units locked through Unix time 1800003600. The [VM test](../programs/vault-tests/tests/typed_guard.rs) hashes the exact program bytes it loads and checks that the guard, mint and vault remain unchanged. Using the same signed order and success report with the failed run's snapshot falls one raw unit short and is rejected for both SPL and Token-2022.
 
-This example uses Capsules 0.37.0. The 0.35.0 snapshot report omits `reportedBlockTimeStatus`. If you validate the exact set of fields in your integration, allow this extra field when upgrading.
+This example uses Capsules 0.38.0. The 0.35.0 snapshot report omits `reportedBlockTimeStatus`. If you validate the exact set of fields in your integration, allow this extra field when upgrading.
 
 ```js
 import { verifyGuardedOrderSnapshot } from "@qavvi/capsules/launch-guard";
@@ -80,7 +80,7 @@ Keep the order digest at approval time. Select the allowed program digest from a
 
 The signed order fixes the terms of a purchase. You can also check that a later replay uses the exact report you previously accepted. Save its SHA-256 separately at that time, including any final newline in the bytes you hash. Recomputing the expected digest from the file under review would allow a replacement to pass.
 
-Both commands below use the synthetic VM recording. Run them from the updated source checkout. The `--result-sha256` flag is unavailable in the 0.37.0 release. It takes 64 lowercase hexadecimal characters and follows all required arguments.
+Both commands below use the synthetic VM recording. Run them from the Agent Kit root to use the included files. In your own project, install `@qavvi/capsules@0.38.0` and use `npx --no-install qavvi-launch-guard` with your own files. The `--result-sha256` flag takes 64 lowercase hexadecimal characters and follows all required arguments.
 
 ```sh
 id=2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083
@@ -100,7 +100,7 @@ A matching digest cannot prove that the reporter told the truth, that the progra
 
 ### Require a matching block time
 
-If your workflow needs a second timestamp for the lock deadline, use this checkout’s `verify-snapshot` with `--require-block-time` after the result pin. Keep the variables from [the pinned example](#pin-the-exact-balance-report).
+If your workflow needs a second timestamp for the lock deadline, use `verify-snapshot` with `--require-block-time` after the result pin. Keep the variables from [the pinned example](#pin-the-exact-balance-report).
 
 ```sh
 node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json" "$id" \
@@ -109,13 +109,13 @@ node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json"
 
 **Expect exit 1 and no JSON for this VM recording.** Its report omits `blockTime`. The default check above accepts a missing or null time. Both modes reject a conflicting time. Never fill in missing evidence from the snapshot.
 
-For the SDK built from this checkout, add `requireBlockTime: true` and the independently saved `resultSha256` to [the byte reader](#check-a-report-in-a-browser). Only `verifyGuardedOrderSnapshotBytes` supports this option. The report must supply the same Unix second as the pinned snapshot’s `now`, as an integer or its decimal string. Omit the option to retain the default check.
+In Capsules 0.38.0, add `requireBlockTime: true` and the independently saved `resultSha256` to [the byte reader](#check-a-report-in-a-browser). Only `verifyGuardedOrderSnapshotBytes` supports this option. The report must supply the same Unix second as the pinned snapshot’s `now`, as an integer or its decimal string. Omit the option to retain the default check.
 
 Require `blockTimeRequired: true`, `resultDigestChecked: true` and `reportedBlockTimeStatus: "matched"` for a strict pass. Balance checks alone cannot meet this requirement. Agreement between the two files cannot establish an independent clock, execution or current custody.
 
 ## Check a report in a browser
 
-Use the SDK built from this checkout for these byte readers. They are not in the 0.37.0 release. Read the original UTF-8 result object without a JSON-RPC wrapper. Parsing and reserializing it first can hide duplicate fields or round a slot number. Both readers accept a non-shared `Uint8Array` of 1 to 131072 bytes. They check the digest and parse the same copy. They reject ambiguous JSON, invalid UTF-8, a byte order mark and nesting deeper than 32 levels. Use `JSON.stringify` spellings for strings and numbers. Pretty printing is fine, but changes the digest.
+Capsules 0.38.0 exports both byte readers from `@qavvi/capsules/launch-guard`. Read the original UTF-8 result object without a JSON-RPC wrapper. Parsing and reserializing it first can hide duplicate fields or round a slot number. Both readers accept a non-shared `Uint8Array` of 1 to 131072 bytes. They check the digest and parse the same copy. They reject ambiguous JSON, invalid UTF-8, a byte order mark and nesting deeper than 32 levels. Use `JSON.stringify` spellings for strings and numbers. Pretty printing is fine, but changes the digest.
 
 For a saved capture, supply the original order, capture and program pins from your own records. This example also requires a previously saved result digest.
 
@@ -181,7 +181,7 @@ if (receipt.exactFeeMatched !== true) throw Error("Missing fee check");
 
 Use a positive decimal string without leading zeros, at most the ceiling. A different reported fee fails even if the buyer balance changes by the same amount. For a direct check, call `verifyGuardedSaleSettlement({ ...approval, record })`. Omit the quote for fee-free VM rehearsals.
 
-This checkout writes `qavvi.launch-guard.order.v2` for exact fees. The format works with both legacy and v2 transactions. Older readers reject it. Omitting the quote preserves the original v1 order bytes and digest. Keep each saved order intact. Passing a fee override to `verifyGuardedOrderReport` fails.
+Capsules 0.38.0 writes `qavvi.launch-guard.order.v2` for exact fees. The format works with both legacy and v2 transactions. Older readers reject it. Omitting the quote preserves the original v1 order bytes and digest. Keep each saved order intact. Passing a fee override to `verifyGuardedOrderReport` fails.
 
 Both CLI commands and both guarded purchase MCP tools apply the saved policy. Require `exactFeeMatched` to be true when a quote is mandatory. Ceiling-only reports omit it. The match checks the reported debit against your local quote. It cannot authenticate a quote, enforce fees on chain or prove settlement.
 

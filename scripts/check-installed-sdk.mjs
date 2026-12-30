@@ -70,6 +70,29 @@ assert.partialDeepStrictEqual(comparison, {
     recordSha256: "92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b" },
   consensusVerified: false, authorizesSigning: false, authorizesCredit: false,
 });
+// Compare the installed CLI with the SDK for an exact invoice slot, then
+// move the invoice one slot later. Both read heights are still in range.
+const expectedSolTransfer = {
+  sender: "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+  recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+  lamports: "47729801",
+};
+const compareInvoice = (firstSlot, lastSlot) => comparePublicPaymentRecords({
+  ...input, reference: readFileSync(reference), expectedSolTransfer,
+  paymentSlotWindow: { firstSlot, lastSlot },
+});
+const cliInvoice = (firstSlot, lastSlot) => payment("compare", reference,
+  "--expect-sender", expectedSolTransfer.sender, "--expect-recipient", expectedSolTransfer.recipient,
+  "--expect-lamports", expectedSolTransfer.lamports,
+  "--first-slot", String(firstSlot), "--last-slot", String(lastSlot),
+);
+const invoice = compareInvoice(485853042, 485853042);
+assert.deepEqual(cliInvoice(485853042, 485853042), invoice);
+assert.partialDeepStrictEqual(invoice, {
+  matches: true, solTransferMatched: true, reportedSlotInWindow: true, authorizesCredit: false,
+});
+assert.throws(() => compareInvoice(485853043, 490000000));
+assert.throws(() => cliInvoice(485853043, 490000000), { status: 1, stdout: "" });
 // A valid record by itself can never pass as a hardware audit bundle.
 await assert.rejects(verifyPublicPaymentBundle({
   expectedSignature, bundle: input.record, expectedSha256,
@@ -104,6 +127,7 @@ try {
   const file = join(dir, "exports.mts");
   writeFileSync(file, declarations.join("\n") + `
     import { verifyPublicPaymentBundle } from "@qavvi/capsules/public-payment";
+    import type { PublicSolOrder, PublicPaymentSlotWindow } from "@qavvi/capsules/public-payment";
     declare const input: { expectedSignature: string; expectedSha256: string; bundle: Uint8Array };
     declare const optional: { reference?: Uint8Array };
     declare const reference: Uint8Array;
@@ -114,6 +138,12 @@ try {
     const digest: string | undefined = result.referenceSha256;
     const pinned: boolean | undefined = result.referenceDigestChecked;
     const identical: boolean | undefined = result.referenceIdenticalBytes;
+    declare const expectedSolTransfer: PublicSolOrder;
+    const paymentSlotWindow: PublicPaymentSlotWindow = { firstSlot: 1, lastSlot: 10 };
+    const invoice = await verifyPublicPaymentBundle({ ...input, expectedSolTransfer, paymentSlotWindow });
+    const inRange: true | undefined = invoice.reportedSlotInWindow;
+    // @ts-expect-error A slot window requires an approved order.
+    verifyPublicPaymentBundle({ ...input, paymentSlotWindow });
     // @ts-expect-error A reference digest cannot be used without a reference file.
     verifyPublicPaymentBundle({ ...input, expectedReferenceSha256 });
   `);

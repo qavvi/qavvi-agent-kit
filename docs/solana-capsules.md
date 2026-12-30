@@ -9,7 +9,7 @@ Check a Solana payment before your app asks a wallet to sign. The SDK encrypts t
 Use Node.js 24.22.1 or later on macOS or Linux for the live hardware checks. Install [the SDK from npm](https://www.npmjs.com/package/@qavvi/capsules) in your project and commit your lockfile.
 
 ```sh
-npm install @qavvi/capsules
+npm install @qavvi/capsules@0.38.0
 ```
 
 Check your installed version and run a live SOL review.
@@ -37,9 +37,11 @@ The file reports slot 485853042 and index 7. The payer’s Ed25519 signature cov
 
 ## Wallet compatibility in 0.38.0
 
-[Run the Wallet Compatibility Lab](https://github.com/qavvi/qavvi-agent-kit/tree/main/tests/interop/wallet-lab) or import `verifyWalletCompatibility` from `@qavvi/capsules/wallet-lab`. Supply the Solana Kit and web3.js previews separately. The SDK checks the signed v2 bytes, ordered signers, signatures and transaction ID offline. It leaves the transaction and addresses out of the returned report.
+[Run the Wallet Compatibility Lab](https://github.com/qavvi/qavvi-agent-kit/tree/main/tests/interop/wallet-lab) or import `verifyWalletCompatibility` from `@qavvi/capsules/wallet-lab`. Supply the [Solana Kit and web3.js previews](https://github.com/qavvi/qavvi-agent-kit/blob/main/tests/interop/wallet-lab/package.json) separately. The SDK checks the signed v2 bytes, ordered signers, signatures and transaction ID offline. It leaves the transaction and addresses out of the returned report.
 
 You can also [check a saved simulation input](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/quantum.md) against both the expected file hash and the message ID. [Check sponsored SOL transfers](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/readiness.md) against the approved sender, recipient, amount and fee payer before contacting an RPC. These local checks cannot establish settlement.
+
+For a completed SOL payment, [compare two pinned records](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/public-payment/README.md#pin-both-records-before-comparing) against the approved sender, recipient and amount. For optional local replay, install `litesvm@1.6.4` and `@solana/kit@8.7.0` in a separate project with Capsules. Add `--vm` immediately after both file digests to replay the signed v0 transaction if the records agree. Local replay uses the supplied starting balances and cannot prove finality.
 
 ## Available since 0.37.0
 

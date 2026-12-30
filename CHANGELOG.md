@@ -2,6 +2,11 @@
 
 ## 0.38.0
 
+- [Compare two saved mainnet SOL records](examples/solana/public-payment/README.md#pin-both-records-before-comparing) against the original order and invoice slot range. The optional CLI replay checks the agreed transaction in LiteSVM. Local replay cannot prove network finality.
+- [Check two SOL observations in Agent Kit](docs/mcp-tools-reference.md#compare-two-reports-of-a-sol-transfer). Apply trusted file hashes and limits on fees, reported slots and compute units before accepting an agent report.
+- [Pin Launch Guard evidence](docs/launch-guard.md) for the lock and balance reports. Agents can require the reported block time to match across observations.
+- [Check Vector settlement](docs/vector-settlement.md) against a trusted slot range. Reject incomplete execution and swap records, and check simulation sample counts before contacting Edgenet.
+
 - Test signed Solana v2 transactions across Capsules, Solana Kit and web3.js with [Wallet Compatibility Lab](tests/interop/wallet-lab/README.md) and the new `@qavvi/capsules/wallet-lab` entry point. The app supplies the preview libraries.
 - Match the sender, fee payer, recipient and lamports independently in signed SOL transfers. Check fee ceilings during balance replay.
 - Reproduce the [published reader checks](tests/interop/wallet-lab/solpq-result.json) on SolPQ data. The separate [Go replay](tests/interop/solana-go/README.md) covers the same 38 files as the JavaScript matrix.

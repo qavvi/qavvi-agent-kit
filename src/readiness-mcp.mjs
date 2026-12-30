@@ -11,10 +11,21 @@ import { address, amount, fields } from "./capsules/wire.js";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const validDigest = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 
-function wirePin(descriptor) {
+function digestPin(descriptor) {
   if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || !validDigest(descriptor.value))
     throw Error("Invalid readiness file or pins.");
   return descriptor.value;
+}
+
+function referencePins(input, pathKey, digestKey) {
+  if (!(pathKey in input) && !(digestKey in input)) return;
+  const path = Object.getOwnPropertyDescriptor(input, pathKey);
+  if (!path?.enumerable || !Object.hasOwn(path, "value") || typeof path.value !== "string" || !path.value)
+    throw Error("Invalid readiness file or pins.");
+  return {
+    solReferenceFile: path.value,
+    solReferenceSha256: digestPin(Object.getOwnPropertyDescriptor(input, digestKey)),
+  };
 }
 
 function slotWindow(input) {
@@ -58,14 +69,15 @@ export function readinessFromEnvironment(env) {
   const hasWindow = slots.some(supplied);
   const hasSenderFlag = supplied(senderFlag);
   const hasWire = supplied(wire);
-  if (!hasWire && !hasSenderFlag && !hasLimit && !hasCompute && !hasWindow && !hasOrder && !base.some(supplied))
+  const reference = referencePins(env, "QAVVI_READINESS_SOL_REFERENCE_FILE", "QAVVI_READINESS_SOL_REFERENCE_SHA256");
+  if (!reference && !hasWire && !hasSenderFlag && !hasLimit && !hasCompute && !hasWindow && !hasOrder && !base.some(supplied))
     return undefined;
   const [file, sha256, expectedFeePayer] = base.map(value);
   const config = {
-    file, sha256, expectedFeePayer,
+    file, sha256, expectedFeePayer, ...reference,
     ...(hasCompute && { maxComputeUnits: countFromEnvironment(env, compute) }),
   };
-  if (hasWire) config.wireSha256 = wirePin(Object.getOwnPropertyDescriptor(env, wire));
+  if (hasWire) config.wireSha256 = digestPin(Object.getOwnPropertyDescriptor(env, wire));
   if (hasOrder) {
     const [sender, recipient, lamports] = order.map(value);
     config.expectedSolTransfer = { sender, recipient, lamports };
@@ -84,11 +96,59 @@ export function readinessFromEnvironment(env) {
   return config;
 }
 
+function approvedPath(file) {
+  if (!isAbsolute(file) || resolve(file) !== file || file.includes("\0") ||
+      ![".bin", ".json"].includes(extname(file))) throw Error();
+  // Match the macOS aliases accepted by the public payment CLI.
+  return process.platform === "darwin" && /^\/(tmp|var)\//.test(file) ? "/private" + file : file;
+}
+
+function readPinned(file, sha256, limit, prior) {
+  const stat = lstatSync(file, { bigint: true });
+  if (!stat.isFile() || stat.nlink !== 1n || realpathSync(file) !== file ||
+      (prior && stat.dev === prior.dev && stat.ino === prior.ino)) throw Error();
+  // Authenticate and parse one bounded buffer from the checked file.
+  const bytes = readPacket(file, limit, stat);
+  if (digest(bytes) !== sha256) throw Error();
+  return { bytes, stat };
+}
+
+function transferPosition(record, replay) {
+  const index = Object.hasOwn(record, "transactionIndex") ? record.transactionIndex : null;
+  const { meta } = record;
+  // Match the Action's numeric JSON format even when a single-file reader
+  // could normalize decimal strings. Missing metadata cannot stand in for zero.
+  const units = Object.hasOwn(meta, "computeUnitsConsumed") ? meta.computeUnitsConsumed : null;
+  if (replay.execution !== "success" || replay.verification !== "system-transfers" ||
+      !replay.balanceReplayVerified || replay.transfers.length !== 1 ||
+      (index !== null && !validCount(index)) || record.slot !== replay.slot ||
+      meta.fee !== replay.feeLamports || units !== replay.computeUnitsConsumed ||
+      !meta.preBalances.every(validCount) || !meta.postBalances.every(validCount)) throw Error();
+  return index;
+}
+
+function checkReference(reference, stat, wire, record, replay) {
+  const index = transferPosition(record, replay);
+  const { bytes } = readPinned(reference.solReferenceFile, reference.solReferenceSha256, 65536, stat);
+  const other = parseReadinessRecord(bytes);
+  // A v2 transaction ID can identify the same message with different signatures.
+  if (!Buffer.from(wire).equals(other.wire)) throw Error();
+  const observed = verifyReadinessExecution(other.wire, other.record);
+  if (transferPosition(other.record, observed) !== index || replay.slot !== observed.slot ||
+      replay.feeLamports !== observed.feeLamports || replay.computeUnitsConsumed !== observed.computeUnitsConsumed ||
+      replay.accountDeltas.length !== observed.accountDeltas.length ||
+      !replay.accountDeltas.every((account, i) => {
+        const otherAccount = observed.accountDeltas[i];
+        return account.address === otherAccount.address && account.preLamports === otherAccount.preLamports &&
+          account.postLamports === otherAccount.postLamports;
+      })) throw Error();
+}
+
 // Capture the operator's pins once. An unset, inherited or computed property
 // must not silently disable a check or change it between calls.
 export function createReadinessReader(config) {
   let file, sha256, wireSha256, expectedFeePayer, expectedSolTransfer, json, budget, bounds;
-  let maxComputeUnits;
+  let maxComputeUnits, reference;
   let requireMlDsa44Sender = false;
   try {
     expectedSolTransfer = transferPin(config);
@@ -97,24 +157,24 @@ export function createReadinessReader(config) {
     const hasWindow = "paymentSlotWindow" in config;
     const hasSenderFlag = "requireMlDsa44Sender" in config;
     const hasWire = "wireSha256" in config;
+    reference = referencePins(config, "solReferenceFile", "solReferenceSha256");
     const count = 3 + [expectedSolTransfer, hasLimit, hasCompute, hasWindow, hasSenderFlag, hasWire].filter(Boolean).length;
     const own = Object.getOwnPropertyDescriptors(config);
-    if (Reflect.ownKeys(own).length !== count) throw Error();
-    file = own.file?.value;
+    if (Reflect.ownKeys(own).length !== count + (reference ? 2 : 0)) throw Error();
+    file = approvedPath(own.file?.value);
     sha256 = own.sha256?.value;
     if (hasWire) {
       if (!Object.hasOwn(own, "wireSha256")) throw Error();
-      wireSha256 = wirePin(own.wireSha256);
+      wireSha256 = digestPin(own.wireSha256);
     }
     expectedFeePayer = address(own.expectedFeePayer?.value);
-    if (
-      !isAbsolute(file) ||
-      resolve(file) !== file ||
-      file.includes("\0") ||
-      ![".bin", ".json"].includes(extname(file)) ||
-      !validDigest(sha256)
-    ) throw Error();
+    if (!validDigest(sha256)) throw Error();
     json = extname(file) === ".json";
+    if (reference) {
+      const path = approvedPath(reference.solReferenceFile);
+      if (!json || !expectedSolTransfer || path === file || extname(path) !== ".json") throw Error();
+      reference.solReferenceFile = path;
+    }
     if (hasCompute) {
       if (!json || !Object.hasOwn(own, "maxComputeUnits")) throw Error();
       const cap = own.maxComputeUnits;
@@ -141,23 +201,15 @@ export function createReadinessReader(config) {
       amount(maxFeeLamports);
       budget = { expectedFeePayer, expectedSolTransfer, maxFeeLamports };
     }
-    // Match the macOS aliases accepted by the public payment CLI.
-    if (process.platform === "darwin" && /^\/(tmp|var)\//.test(file))
-      file = "/private" + file;
   } catch {
     throw Error("Invalid readiness file or pins.");
   }
 
-  const needsReplay = Boolean(budget || bounds) || maxComputeUnits !== undefined;
+  const needsReplay = Boolean(budget || bounds || reference) || maxComputeUnits !== undefined;
   return () => {
     try {
       if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK) throw Error();
-      const stat = lstatSync(file, { bigint: true });
-      if (!stat.isFile() || stat.nlink !== 1n || realpathSync(file) !== file)
-        throw Error();
-      // Only parse the same bounded buffer whose exact digest was approved.
-      const bytes = readPacket(file, json ? 65536 : 8192, stat);
-      if (digest(bytes) !== sha256) throw Error();
+      const { bytes, stat } = readPinned(file, sha256, json ? 65536 : 8192);
       // Bind the reviewed signature bytes separately from the archive that carries them.
       let wire = bytes, record;
       if (needsReplay) ({ wire, record } = parseReadinessRecord(bytes));
@@ -186,10 +238,13 @@ export function createReadinessReader(config) {
           throw Error();
       }
 
+      if (reference) checkReference(reference, stat, wire, record, replay);
+
       // Do not forward raw inspection data, RPC metadata or operator pins.
       return {
         scope: replay ? "signed-transaction-and-reported-balances" : "signed-transaction-only",
         ...(wireSha256 && { wireDigestChecked: true }),
+        ...(reference && { solReferenceMatched: true }),
         ...(replay && { balanceReplayVerified: replay.balanceReplayVerified }),
         ...(budget && { feeWithinLimit: replay.transferBudget.feeWithinLimit }),
         ...(bounds && { reportedSlotInWindow: true }),

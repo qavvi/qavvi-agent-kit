@@ -9,11 +9,15 @@
 Install [`@qavvi/capsules` from npm](https://www.npmjs.com/package/@qavvi/capsules) in your app. For a live hardware review, use Node.js 24.22.1 or later on macOS or Linux.
 
 ```sh
-npm install @qavvi/capsules@0.37.0
+npm install @qavvi/capsules@0.38.0
 npx --no-install qavvi-check-payment
 ```
 
 The [payment check](mainnet-payments.md#check-the-integration) uses example accounts and sends no funds. For a direct download, [verify the SDK archive](solana-capsules.md#verify-an-sdk-archive).
+
+## Check a wallet handoff
+
+Use `verifyWalletCompatibility` from `@qavvi/capsules/wallet-lab` with your own [Solana Kit and web3.js previews](../tests/interop/wallet-lab/package.json). Compare a signed Solana v2 transaction offline and [check the sender and fee payer separately](readiness.md#check-the-sol-sender-separately) for a sponsored SOL transfer.
 
 ## Measure post-quantum transactions
 
@@ -22,7 +26,7 @@ Use the [compute toolkit](quantum.md) to compare program CU, enforce budget limi
 <a id="build-the-031-sdk"></a>
 ## Build the SDK from source
 
-Use a trusted Agent Kit checkout on macOS or Linux. Tag `v0.37.0` reproduces the previous published SDK. The 0.38.0 checkout includes the [Wallet Compatibility Lab](../tests/interop/wallet-lab/README.md).
+Use a trusted Agent Kit checkout on macOS or Linux. Use tag `v0.38.0` to build this release. The checkout also includes the [Wallet Compatibility Lab](../tests/interop/wallet-lab/README.md) and its separate lockfile.
 
 ```sh
 npm ci --ignore-scripts &&

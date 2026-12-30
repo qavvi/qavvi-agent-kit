@@ -36,7 +36,9 @@ const help = {
   "verify-bundle":
     "Check the bundle offline with an independently obtained signature and trusted lowercase SHA-256 digest. Intel collateral must still be valid. An optional reference record must agree. Use --reference-sha256 to also check its exact bytes. This does not prove consensus or authorize credit.",
   order:
-    "For replay, compare and verify-bundle, append --expect-sender ADDRESS --expect-recipient ADDRESS --expect-lamports DECIMAL to check an independently approved order. All three flags must come last in this order. Use a positive whole number of lamports without leading zeros. Require solTransferMatched to be true. A match does not authorize credit.",
+    "For replay, compare and verify-bundle, append --expect-sender ADDRESS --expect-recipient ADDRESS --expect-lamports DECIMAL to check an independently approved order. Supply all three flags in this order after any file digests. Use a positive whole number of lamports without leading zeros. Require solTransferMatched to be true. A match does not authorize credit.",
+  window:
+    "After the complete order, optionally append --first-slot N --last-slot N. Use positive safe decimal integers without leading zeros. Both endpoints count. Require reportedSlotInWindow to be true and, for compare, matches to be true. The window checks the RPC-reported transfer slot.",
   files:
     "Use regular UTF-8 JSON files in a trusted local directory. Each audit is limited to 64 KiB, each record to 5 MiB and each bundle to 8 MiB. Existing files are never replaced. Never supply keys, passphrases or private recovery files.",
   scope:
@@ -148,6 +150,14 @@ async function main(args) {
     return console.log(JSON.stringify(help, null, 2));
 
   process.exitCode = 2;
+  let paymentSlotWindow;
+  if (args.at(-4) === "--first-slot") {
+    const [, first, lastFlag, last] = args.splice(-4);
+    if (lastFlag !== "--last-slot" ||
+        ![first, last].every((n) => /^[1-9][0-9]{0,15}$/.test(n) && Number.isSafeInteger(Number(n))) ||
+        Number(first) > Number(last)) throw Error();
+    paymentSlotWindow = { firstSlot: Number(first), lastSlot: Number(last) };
+  }
   let expectedSolTransfer;
   if (args.at(-6) === "--expect-sender") {
     const [, sender, recipientFlag, recipient, lamportsFlag, lamports] = args.splice(-6);
@@ -158,7 +168,7 @@ async function main(args) {
     ) throw Error();
     expectedSolTransfer = { sender, recipient, lamports };
   }
-  if (!validArguments(args)) throw Error();
+  if ((paymentSlotWindow && !expectedSolTransfer) || !validArguments(args)) throw Error();
   const [command, signature, path, ...options] = args;
 
   process.exitCode = 1;
@@ -218,6 +228,7 @@ async function main(args) {
     const bundle = readPacket(localFile(path, false), bundleLimit);
     const input = { expectedSignature: signature, bundle, expectedSha256 };
     if (expectedSolTransfer) input.expectedSolTransfer = expectedSolTransfer;
+    if (paymentSlotWindow) input.paymentSlotWindow = paymentSlotWindow;
     if (referencePath !== undefined) input.reference = readRecord(referencePath);
     if (expectedReferenceSha256 !== undefined)
       input.expectedReferenceSha256 = expectedReferenceSha256;
@@ -227,6 +238,7 @@ async function main(args) {
     const record = readRecord(path);
     const input = { expectedSignature: signature, record };
     if (expectedSolTransfer) input.expectedSolTransfer = expectedSolTransfer;
+    if (paymentSlotWindow) input.paymentSlotWindow = paymentSlotWindow;
     if (command === "compare") {
       input.reference = readRecord(options[0]);
       if (options.length > 1) {
@@ -243,6 +255,11 @@ async function main(args) {
     }
   }
   if (expectedSolTransfer && (!Object.hasOwn(report, "solTransferMatched") || report.solTransferMatched !== true))
+    throw Error();
+  // Keep comparison diagnostics on disagreement, but never accept a verifier
+  // that ignores the window and returns only a signed order match.
+  if (paymentSlotWindow && report.matches !== false &&
+      (!Object.hasOwn(report, "reportedSlotInWindow") || report.reportedSlotInWindow !== true))
     throw Error();
   console.log(JSON.stringify(report));
   process.exitCode = report.matches === false ? 1 : 0;
