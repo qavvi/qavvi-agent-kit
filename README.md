@@ -320,7 +320,7 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | `quote_mainnet_swap` | Estimate WSOL to USDC from one small mainnet pool without a wallet |
 | `quote_devnet_swap` | Estimate a WSOL/USDC trade in either direction on devnet |
 | `verify_guarded_purchase` | [Compare a saved order with reported balance changes](docs/launch-guard.md#let-an-agent-check-a-purchase) or [require the exact report you reviewed](docs/mcp-tools-reference.md#pin-a-launch-guard-balance-report) |
-| `verify_guarded_purchase_snapshot` | [Check the lock through the buyer’s deadline](docs/launch-guard.md#check-a-pinned-lock-with-an-agent) and [keep approvals fixed across restarts](docs/mcp-tools-reference.md#pin-a-launch-guard-snapshot-manifest) |
+| `verify_guarded_purchase_snapshot` | [Check the lock through the buyer’s deadline](docs/launch-guard.md#check-a-pinned-lock-with-an-agent) against a local snapshot approved by the operator |
 | `verify_transaction_readiness` | [Check a signed transaction offline](docs/mcp-tools-reference.md#check-a-signed-transaction-offline) against an approved file digest and fee payer, with optional [SOL order and fee checks](docs/mcp-tools-reference.md#check-a-reported-fee-against-a-limit) |
 | `replay_public_payment` | [Replay a saved SOL payment](docs/mcp-tools-reference.md#replay-a-saved-sol-payment), [compare two records](docs/mcp-tools-reference.md#require-agreement-with-a-second-record) or [check an order](docs/mcp-tools-reference.md#check-the-payment-against-your-order) offline |
 | `verify_public_payment_audit` | [Verify a hardware audit offline](docs/mcp-tools-reference.md#verify-a-hardware-audit-offline) for a completed SOL transfer |
@@ -330,6 +330,8 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | `prepare_service_call` | Validate input and prepare a short-lived request for review |
 | `execute_service_call` | Execute an approved plan once after rechecking its quote |
 | `cancel_service_call` | Revoke a pending approval at the gateway |
+
+For Launch Guard, [keep snapshot approvals fixed across restarts](docs/mcp-tools-reference.md#pin-a-launch-guard-snapshot-manifest) by storing the manifest digest outside the evidence folder. This prevents a replacement snapshot from changing the reported lock deadline without a new approval.
 
 The CLI also supports provider configuration publishing and updates, plus local **ML-DSA-65 manifest signing and verification**. These are separate from the MCP tools.
 

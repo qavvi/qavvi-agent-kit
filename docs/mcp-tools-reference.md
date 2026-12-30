@@ -8,7 +8,7 @@
 | `quote_devnet_swap` | `direction`, `amountIn`, `slippageBps`, `allowPublicRpc` | Read a WSOL/USDC Raydium estimate on Solana devnet |
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order, optionally [requiring an approved report](#pin-a-launch-guard-balance-report) |
-| `verify_guarded_purchase_snapshot` | `orderSha256` | Check the purchase, fee and lock through the buyer’s deadline with an optional [independent manifest digest](#pin-a-launch-guard-snapshot-manifest) |
+| `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
 | `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional SOL order and fee checks |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
 | `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
@@ -51,7 +51,7 @@ For your own records, use an absolute, read-only directory with one `<orderSha25
 2. Save the SHA-256 of the reviewed manifest bytes in trusted configuration outside the inbox. Include whitespace and the final newline. Never recalculate the expected digest from the inbox at startup.
 3. Set both variables shown above, or pass `guardInbox: { directory, pinsSha256 }` to `createServer`. The bridge refuses incomplete or conflicting settings, a mismatched digest, a malformed manifest or a manifest larger than 64 KiB. Both balance modes are off by default.
 
-The bridge loads approvals once, then rereads both evidence files on each call. Unknown orders and changed files fail without falling back to the standard inbox. To revoke or replace an approval, update the manifest and its trusted digest and restart the bridge. The snapshot tool has separate settings.
+The bridge loads approvals once, then rereads both evidence files on each call. Unknown orders and changed files fail without falling back to the standard inbox. To revoke or replace an approval, update the manifest and its trusted digest and restart the bridge. For lock checks, [pin the snapshot manifest separately](#pin-a-launch-guard-snapshot-manifest).
 
 ## Pin a Launch Guard snapshot manifest
 
