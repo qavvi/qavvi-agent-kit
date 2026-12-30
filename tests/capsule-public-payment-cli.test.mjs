@@ -99,7 +99,10 @@ const offline = uri(`
     resolve(id, context, next) {
       if (id.endsWith("/readiness-vm.mjs")) {
         if (process.env.TEST_NO_VM) process.exit(85);
-        if (process.env.TEST_REPLACE_RECORD) writeFileSync(process.argv[4], "replaced");
+        if (process.env.TEST_REPLACE_RECORD) {
+          writeFileSync(process.argv[4], "replaced");
+          if (process.argv[2] === "compare") writeFileSync(process.argv[5], "replaced");
+        }
       }
       if (id === "litesvm" && process.env.TEST_MISSING_VM)
         throw Error("sensitive-failure");
@@ -442,7 +445,6 @@ test("payment VM requires one digest before --vm and optional order flags after 
     [...args, "--vm", ...pin],
     [...args, ...pin, "--vm", "--vm"],
     [...args, ...pin, ...order, "--vm"],
-    ["compare", publicSignature, "file", "reference", ...pin, "--reference-sha256", pin[1], "--vm"],
     ["verify-bundle", publicSignature, "file", ...pin, "--vm"],
   ]) run(invalid, 2, env);
 });
@@ -521,4 +523,102 @@ test("payment VM rejects synthetic balances that reconcile arithmetically", { sk
     assert.equal(run([...args, ...order], 0, env).solTransferMatched, true);
     assert.match(run([...args, "--vm", ...order], 1, env), /LiteSVM/);
   }
+});
+
+const pair = [
+  "compare", publicSignature, publicDir + archivePins[0][0], publicDir + archivePins[1][0],
+  "--sha256", archivePins[0][1], "--reference-sha256", archivePins[1][1],
+];
+
+test("payment VM comparison requires both file pins before the flag", () => {
+  const env = { TEST_NO_SDK: "1" };
+  assert.match(run(["--help"], 0, env).compare, /--vm/);
+  for (const args of [
+    [...pair.slice(0, 4), "--vm"],
+    [...pair.slice(0, 6), "--vm"],
+    [...pair.slice(0, 4), ...pair.slice(6), "--vm"],
+    [...pair.slice(0, 6), "--vm", ...pair.slice(6)],
+    [...pair.with(7, "A".repeat(64)), "--vm"],
+    [...pair, "--vm", "--vm"],
+    [...pair, ...order, "--vm"],
+  ]) run(args, 2, env);
+});
+
+test("payment VM comparison verifies both records and the order before execution", (t) => {
+  const env = { TEST_REAL_SDK: "1", TEST_NO_VM: "1" };
+  const file = scratch(t);
+  const saved = JSON.parse(readFileSync(pair[3]));
+  saved.transaction.meta.fee++;
+  saved.transaction.meta.preBalances[0]++;
+  const bytes = JSON.stringify(saved);
+  writeFileSync(file, bytes);
+  for (const args of [
+    [...pair.with(5, pair[7]), "--vm"],
+    [...pair.with(7, pair[5]), "--vm"],
+    [...pair.with(1, otherSignature), "--vm"],
+    [...pair.with(3, file).with(7, sha256(bytes)), "--vm"],
+    [...pair, "--vm", ...order.with(5, "47729800")],
+  ]) assert.match(run(args, 1, env), /^Could not compare the public payment records/);
+  assert.match(run([...pair, "--vm"], 1, { TEST_REAL_SDK: "1", TEST_MISSING_VM: "1" }), /LiteSVM/);
+});
+
+test("payment VM comparison preserves mismatch diagnostics without loading LiteSVM", (t) => {
+  const env = { TEST_REAL_SDK: "1", TEST_NO_VM: "1" };
+  const file = scratch(t);
+  const saved = JSON.parse(readFileSync(pair[3]));
+  saved.transaction.meta.preBalances[0]++;
+  saved.transaction.meta.postBalances[0]++;
+  const bytes = JSON.stringify(saved);
+  writeFileSync(file, bytes);
+  const args = pair.with(3, file).with(7, sha256(bytes));
+  const previous = run([...args, ...order], "mismatch", env);
+  const report = run([...args, "--vm", ...order], "mismatch", env);
+  assert.deepEqual(report, previous);
+  assert.deepEqual(report.differences, ["preBalances", "postBalances"]);
+  assert.equal(Object.hasOwn(report, "vm"), false);
+});
+
+test("payment VM comparison uses the pinned snapshots and retains both observations", { skip: skipVm }, (t) => {
+  const env = { TEST_REAL_SDK: "1" };
+  const files = [scratch(t), scratch(t)];
+  for (const i of [0, 1]) writeFileSync(files[i], readFileSync(pair[2 + i]));
+  const args = pair.with(2, files[0]).with(3, files[1]);
+  const previous = run([...args, ...order], 0, env);
+  const { vm, ...result } = run([...args, "--vm", ...order], 0, { ...env, TEST_REPLACE_RECORD: "1" });
+  for (const file of files) assert.equal(readFileSync(file, "utf8"), "replaced");
+  assert.deepEqual(result, previous);
+  assert.equal(result.matches, true);
+  assert.equal(result.identicalBytes, false);
+  assert.equal(result.solTransferMatched, true);
+  assert.equal(result.independentSourcesVerified, false);
+  assert.equal(result.consensusVerified, false);
+  assert.equal(result.authorizesCredit, false);
+  assert.equal(result.authorizesSigning, false);
+  assert.notEqual(result.record.statusContextSlot, result.reference.statusContextSlot);
+  for (const item of [result.record, result.reference]) {
+    assert.equal(item.digestChecked, true);
+    assert.equal(item.solTransferMatched, true);
+    assert.equal(item.signature, vm.transactionId);
+    assert.equal(item.hardwareVerified, false);
+    assert.deepEqual(item.postBalances.map(String), vm.postBalances);
+  }
+  const single = run(["replay", publicSignature, pair[2], "--sha256", pair[5], "--vm"], 0, env);
+  assert.deepEqual(vm, single.vm);
+});
+
+test("payment VM comparison rejects matching synthetic records with an impossible payer balance", { skip: skipVm }, (t) => {
+  const env = { TEST_REAL_SDK: "1" };
+  const files = [scratch(t), scratch(t)];
+  const args = pair.with(2, files[0]).with(3, files[1]);
+  for (const i of [0, 1]) {
+    const saved = JSON.parse(readFileSync(pair[2 + i]));
+    const { preBalances, postBalances, fee } = saved.transaction.meta;
+    postBalances[0] = 1000;
+    preBalances[0] = Number(order[5]) + fee + postBalances[0];
+    const bytes = JSON.stringify(saved);
+    writeFileSync(files[i], bytes);
+    args[5 + 2 * i] = sha256(bytes);
+  }
+  assert.equal(run(args, 0, env).matches, true);
+  assert.match(run([...args, "--vm"], 1, env), /LiteSVM/);
 });

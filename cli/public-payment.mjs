@@ -15,7 +15,7 @@ const help = {
     "qavvi-public-payment verify SIGNATURE FILE",
     "qavvi-public-payment capture SIGNATURE NEW_FILE",
     "qavvi-public-payment replay SIGNATURE FILE [--sha256 HEX [--vm]]",
-    "qavvi-public-payment compare SIGNATURE FILE REFERENCE [--sha256 HEX --reference-sha256 HEX]",
+    "qavvi-public-payment compare SIGNATURE FILE REFERENCE [--sha256 HEX --reference-sha256 HEX [--vm]]",
     "qavvi-public-payment bundle SIGNATURE RECORD AUDIT NEWFILE",
     "qavvi-public-payment verify-bundle SIGNATURE FILE --sha256 HEX [--reference FILE [--reference-sha256 HEX]]",
   ],
@@ -30,7 +30,7 @@ const help = {
   replay:
     "Check a saved record offline against an independently obtained signature. Optionally check its exact bytes with a trusted lowercase SHA-256 digest. After the digest, --vm also runs the signed v0 transfer in LiteSVM using recorded balances. Local execution cannot verify historical state or finality.",
   compare:
-    "Compare two local records offline against the same independently obtained signature. Supply both file digests in order or neither. Agreement does not prove consensus.",
+    "Compare two local records offline against the same independently obtained signature. Supply both file digests in order or neither. After both digests, --vm runs the transfer once in LiteSVM only if the records agree. Disagreement reports the differences and exits 1 without VM execution. Agreement does not prove consensus.",
   bundle:
     "Check a saved record and public audit together. Fetch fresh Intel collateral, save a new bundle and keep its SHA-256 separately.",
   "verify-bundle":
@@ -60,7 +60,7 @@ function validArguments([command, signature, ...args]) {
   if (command === "compare") {
     if (!validPath(args[1])) return false;
     return args.length === 2 || (
-      args.length === 6 &&
+      (args.length === 6 || (args.length === 7 && args[6] === "--vm")) &&
       args[2] === "--sha256" && /^[0-9a-f]{64}$/.test(args[3]) &&
       args[4] === "--reference-sha256" && /^[0-9a-f]{64}$/.test(args[5])
     );
@@ -115,10 +115,21 @@ async function save(file, snapshot, limit, kind) {
 }
 
 async function replayInVm(input) {
-  const { replayPublicPaymentEvidence } = await import("../src/capsules/public-record.js");
-  const { summary, transaction } = replayPublicPaymentEvidence(input);
-  if (summary.digestChecked !== true || summary.recordSha256 !== input.expectedSha256 ||
+  const { comparePublicPaymentEvidence, replayPublicPaymentEvidence } =
+    await import("../src/capsules/public-record.js");
+  const paired = Object.hasOwn(input, "reference");
+  const { summary, transaction } = paired
+    ? comparePublicPaymentEvidence(input)
+    : replayPublicPaymentEvidence(input);
+  const record = paired ? summary.record : summary;
+  if (record.digestChecked !== true || record.recordSha256 !== input.expectedSha256 ||
       (input.expectedSolTransfer && summary.solTransferMatched !== true)) throw Error();
+  if (paired) {
+    if (summary.reference.digestChecked !== true ||
+        summary.reference.recordSha256 !== input.expectedReferenceSha256) throw Error();
+    if (summary.matches === false) return summary;
+    if (summary.matches !== true) throw Error();
+  }
 
   failure = "Could not reproduce the payment in LiteSVM. Check the record and optional packages litesvm@1.6.4 and @solana/kit@8.7.0.";
   const { signedBytesFromRecord } = await import("../src/capsules/readiness-execution.js");
@@ -223,7 +234,7 @@ async function main(args) {
         input.expectedReferenceSha256 = options[4];
       }
       failure = "Could not compare the public payment records.";
-      report = comparePublicPaymentRecords(input);
+      report = options[5] === "--vm" ? await replayInVm(input) : comparePublicPaymentRecords(input);
     } else {
       const [, expectedSha256, vmFlag] = options;
       failure = "Could not replay the public payment record.";

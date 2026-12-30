@@ -173,6 +173,12 @@ export function replayPublicPaymentEvidence(options) {
 }
 
 export function comparePublicPaymentRecords(options) {
+  return comparePublicPaymentEvidence(options).summary;
+}
+
+// The CLI can replay the agreed transaction without opening either file
+// again. Keep the parsed transaction out of the public SDK and bundle reports.
+export function comparePublicPaymentEvidence(options) {
   const names = ["expectedSignature", "record", "reference"];
   const pinned = options && (Object.hasOwn(options, "expectedSha256") ||
     Object.hasOwn(options, "expectedReferenceSha256"));
@@ -180,15 +186,19 @@ export function comparePublicPaymentRecords(options) {
   const input = publicRecordOptions(options, names);
   if (pinned && (typeof input.expectedSha256 !== "string" ||
       typeof input.expectedReferenceSha256 !== "string")) throw Error(invalid);
-  return compareEvidence(input);
+  return comparePair(input);
 }
 
 // The bundle verifier already pins its enclosing file, so it can supply
 // only a reference digest. Standalone comparisons require both or neither.
-export function compareEvidence({
+export function compareEvidence(input) {
+  return comparePair(input).summary;
+}
+
+function comparePair({
   expectedSignature, record, reference, expectedSha256, expectedReferenceSha256, expectedSolTransfer,
 }) {
-  const { summary: current } = replayEvidence(
+  const { summary: current, transaction } = replayEvidence(
     expectedSignature, record, expectedSha256, expectedSolTransfer,
   );
   const { summary: prior } = replayEvidence(
@@ -200,7 +210,7 @@ export function compareEvidence({
     "messageSha256", "slot", "blockhash", "transactionIndex",
     "blockSignaturesSha256", "preBalances", "postBalances",
   ].filter((key) => JSON.stringify(current[key]) !== JSON.stringify(prior[key]));
-  return Object.freeze({
+  const summary = Object.freeze({
     matches: differences.length === 0,
     ...(expectedSolTransfer && { solTransferMatched: true }),
     identicalBytes: current.recordSha256 === prior.recordSha256,
@@ -212,4 +222,7 @@ export function compareEvidence({
     authorizesCredit: false,
     authorizesSigning: false,
   });
+  // Both snapshots authenticate the same signature, message, fixed fee
+  // and balances on a match. A disagreement has no common input to run.
+  return { summary, transaction: summary.matches ? transaction : undefined };
 }

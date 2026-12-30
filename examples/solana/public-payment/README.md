@@ -92,6 +92,18 @@ Both files describe one v0 transfer. Look for `vm.method` equal to `original`, `
 
 The VM starts from the supplied balances and assumes ordinary System accounts with empty data. It skips blockhash freshness checks. This can catch inconsistencies that balance arithmetic alone misses. It cannot prove historical state, mainnet execution or consensus. Finality still comes from archived RPC data. Replay never authorizes credit or signing.
 
+### Compare both observations before execution
+
+Two files can each replay successfully using different starting balances. Two files can also agree on a balance change that LiteSVM rejects. Use `compare` with `--vm` to require both agreement and local execution in one offline check. Use the same checkout, optional packages and variables as above.
+
+```sh
+node cli/public-payment.mjs compare "$sig" "$dir/record.json" "$dir/reference.json" --sha256 "$first" --reference-sha256 "$second" --vm
+```
+
+The command checks both digests, the signed transfer and any order supplied after `--vm`. It compares the block, position and balances before running the agreed transaction once. These two observations were read at different heights. Expect exit 0, `matches: true`, `identicalBytes: false` and a single top-level `vm` result with `balancesMatch: true`. The comparison cannot verify that the sources are independent or establish consensus.
+
+On disagreement, exit 1 includes `matches: false` and `differences`. There is no VM run. An invalid record, wrong digest, order mismatch or failed VM check exits 1 without a report. Omitting either digest with `--vm` exits 2. Require exit 0 before using the result.
+
 ### Match a transfer to an order
 
 Two records can agree about a real payment to the wrong recipient. Get the sender, recipient and exact amount from your own order before checking a receipt. This optional check runs offline in this source revision and is unavailable in the 0.37.0 release.

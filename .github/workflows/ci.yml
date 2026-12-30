@@ -284,6 +284,10 @@ jobs:
           payment_pin=ae22b38e5059fd8f13df21ee6376d443b834e472f8b5a7fea239d685de6b830c
           node_modules/.bin/qavvi-public-payment replay "$payment_sig" "$payment" --sha256 "$payment_pin" --vm > payment-vm.json
           node -e 'const r = require("./payment-vm.json"); require("node:assert/strict").deepEqual([r.vm.method, r.vm.vmSignatureVerification, r.vm.balancesMatch, r.consensusVerified, r.authorizesCredit], ["original", true, true, false, false])'
+          reference=node_modules/@qavvi/capsules/examples/solana/public-payment/reference.json
+          reference_pin=92d5065831153afdd82c8be77f4c1846a46288568b56272096fdbe24f5adce0b
+          node_modules/.bin/qavvi-public-payment compare "$payment_sig" "$payment" "$reference" --sha256 "$payment_pin" --reference-sha256 "$reference_pin" --vm > pair-vm.json
+          node -e 'const r = require("./pair-vm.json"); require("node:assert/strict").deepEqual([r.matches, r.identicalBytes, r.independentSourcesVerified, r.vm], [true, false, false, require("./payment-vm.json").vm])'
           readiness=node_modules/.bin/qavvi-readiness
           transfer_pin=4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5
           "$readiness" "$sample" --require-ml --replay --transaction-sha256 "$transfer_pin" --max-vm-compute-units 150 > measured.json
