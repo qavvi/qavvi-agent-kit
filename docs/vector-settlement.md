@@ -27,6 +27,8 @@ The CLI checks the [original JSON](readiness.md#read-a-saved-result-without-losi
 
 The same CLI checks [prior state and policy](vector.md#supply-your-own-trusted-inputs) separately before any devnet request. Each file has a 32 KiB limit. A repeated field such as `minOutputUnits` fails even if one value matches the signed minimum.
 
+For JavaScript replay, supply the full balance and inner instruction arrays, including each token’s raw amount and decimals. The verifier rejects gaps in arrays and ignores inherited values. Swap reconciliation checks `meta.computeUnitsConsumed` against the compute limit when present. Only the [compute profiler](vector.md#measure-compute-in-a-vector-transaction) requires that field.
+
 ## Read the amounts
 
 | Report field | Observed value | Meaning |

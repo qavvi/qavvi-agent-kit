@@ -54,6 +54,8 @@ node cli/vector.mjs compute "$d/02-transfer.json"
 node cli/vector.mjs compute "$d/06-swap.json" --max-cu 240000
 ```
 
+When passing a JavaScript object, supply the slot, version, transaction and metadata directly on the record. Include `meta.err: null`, `meta.computeUnitsConsumed` and every entry in `meta.logMessages`. The profiler reads each log by index. Inherited values cannot fill gaps in the record.
+
 The first transfer used 167,950 CU. Falcon verification consumed 163,298 CU, Vector Advance used 1,171 CU and Passthrough used 3,481 CU. Each stage includes nested calls. The swap report counts the token and Raydium calls inside their parent instructions only once.
 
 The command exits with 0 on success, 1 when the observed total exceeds the specified ceiling and 2 on invalid input. A ceiling failure still prints the complete JSON report. The signed limit sets the budget. The RPC supplies the actual cost.

@@ -1,4 +1,4 @@
-import { checkResult } from "./readiness-archive.js";
+import { denseArray, executionRecord, ownField } from "./readiness-archive.js";
 
 // Solana reports inclusive CU at each call depth. Only top-level calls
 // correspond to signed instructions. Children are already in their parent.
@@ -21,12 +21,18 @@ function positive(value) {
 }
 
 function costs(logs, instructions, limit, units) {
-  check(Array.isArray(logs) && logs.length > 0 && logs.length <= 2048);
+  check(
+    Array.isArray(logs) &&
+      logs.length > 0 &&
+      logs.length <= 2048 &&
+      denseArray(logs, logs.length),
+  );
   const stack = [];
   const totals = [];
   let budget = limit;
   let size = 0;
-  for (const line of logs) {
+  for (let i = 0; i < logs.length; i++) {
+    const line = logs[i];
     check(typeof line === "string" && (size += line.length) <= 65536);
     const frame = stack.at(-1);
     // Program output is never a runtime event, even if the text looks like one.
@@ -72,12 +78,14 @@ function costs(logs, instructions, limit, units) {
   return totals;
 }
 
-export function computeReport(record, { tx, report, first, index }) {
-  checkResult(record, tx.transactionId);
+export function computeReport(input, { tx, report, first, index }) {
+  const record = executionRecord(input, tx);
   const { meta, version } = record;
   check(version === 1 && meta?.err === null);
-  if (Object.hasOwn(meta, "status"))
-    check(meta.status?.Ok === null && Object.keys(meta.status).length === 1);
+  if (Object.hasOwn(meta, "status")) {
+    const keys = Object.keys(meta.status ?? {});
+    check(keys.length === 1 && keys[0] === "Ok" && meta.status.Ok === null);
+  }
   const slot = positive(record.slot);
   check(BigInt(slot) <= BigInt(report.validUntilSlot));
   const units = positive(meta.computeUnitsConsumed);
@@ -86,8 +94,8 @@ export function computeReport(record, { tx, report, first, index }) {
   check(tx.config.mask & 4 && limit <= 1_400_000 && units <= limit);
   if (meta.loadedAddresses != null) {
     for (const keys of [
-      meta.loadedAddresses.readonly,
-      meta.loadedAddresses.writable,
+      ownField(meta.loadedAddresses, "readonly"),
+      ownField(meta.loadedAddresses, "writable"),
     ])
       check(Array.isArray(keys) && !keys.length);
   }

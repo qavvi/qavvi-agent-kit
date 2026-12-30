@@ -2,7 +2,7 @@
 // instructions. The RPC supplies all claims about execution and commitment.
 import bs58 from "bs58";
 import { devnetRpc, genesis } from "./devnet-rpc.js";
-import { checkResult } from "./readiness-archive.js";
+import { denseArray, executionRecord, ownField } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 import { createSwapMessage } from "./swap.js";
 import { TOKEN_PROGRAM_ID as token } from "./token.js";
@@ -17,9 +17,8 @@ const balances = "Vector swap balance mismatch.";
 const calls = "Unexpected Vector swap inner instructions.";
 const encode = (data) => btoa(String.fromCharCode(...data));
 const decode = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-const list = (value, n) => Array.isArray(value) && value.length === n;
 const same = (a, b) =>
-  list(a, b.length) && b.every((v, i) => Object.is(v, a[i]));
+  denseArray(a, b.length) && b.every((v, i) => Object.is(v, a[i]));
 
 function check(ok, reason = invalid) {
   if (!ok) throw Error(reason);
@@ -144,14 +143,14 @@ function prepare(expected) {
   };
 }
 
-function inspectRecord(record, path) {
-  if (record === null)
+function inspectRecord(input, path) {
+  if (input === null)
     throw Object.assign(Error("No devnet swap record found."), {
       code: "QAVVI_NOT_FINALIZED",
     });
   const { report, encoded, fee } = path;
-  checkResult(record, report.transactionId);
-  const slot = unsigned(record?.slot);
+  const record = executionRecord(input, report);
+  const slot = unsigned(record.slot);
   check(
     slot > 0n &&
       slot <= BigInt(Number.MAX_SAFE_INTEGER) &&
@@ -173,9 +172,9 @@ function inspectRecord(record, path) {
       "writable",
       "readonly",
     ]);
-    check(list(writable, 0) && list(readonly, 0));
+    check(denseArray(writable, 0) && denseArray(readonly, 0));
   }
-  check(meta.rewards == null || list(meta.rewards, 0));
+  check(meta.rewards == null || denseArray(meta.rewards, 0));
   return { slot: Number(slot), meta };
 }
 
@@ -189,7 +188,8 @@ function checkLamports(meta, path) {
     report: { feePayer, swap },
   } = path;
   check(
-    list(meta.preBalances, keys.length) && list(meta.postBalances, keys.length),
+    denseArray(meta.preBalances, keys.length) &&
+      denseArray(meta.postBalances, keys.length),
     balances,
   );
   const before = new Map(
@@ -248,11 +248,12 @@ function checkTokens(meta, path, funds) {
     [swap.outputAccount, [swap.wallet, swap.outputMint, outputDecimals]],
   ]);
   function read(rows, missingOutput) {
-    check(list(rows, missingOutput ? 2 : 3), balances);
+    check(denseArray(rows, missingOutput ? 2 : 3), balances);
     const values = new Map();
     if (missingOutput) values.set(swap.outputAccount, 0n);
-    for (const row of rows) {
-      const index = row?.accountIndex;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const index = ownField(row, "accountIndex");
       check(
         Number.isInteger(index) && index >= 0 && index < keys.length,
         balances,
@@ -260,16 +261,17 @@ function checkTokens(meta, path, funds) {
       const key = keys[index];
       check(assets.has(key) && !values.has(key), balances);
       const [owner, mint, decimals] = assets.get(key);
-      const value = row.uiTokenAmount;
+      const value = ownField(row, "uiTokenAmount");
+      const units = ownField(value, "amount");
       check(
-        row.owner === owner &&
-          row.mint === mint &&
-          row.programId === token &&
-          Object.is(value?.decimals, decimals) &&
-          typeof value.amount === "string",
+        ownField(row, "owner") === owner &&
+          ownField(row, "mint") === mint &&
+          ownField(row, "programId") === token &&
+          Object.is(ownField(value, "decimals"), decimals) &&
+          typeof units === "string",
         balances,
       );
-      values.set(key, unsigned(value.amount));
+      values.set(key, unsigned(units));
     }
     return values;
   }
@@ -310,37 +312,41 @@ function checkCalls(groups, path, funds, output) {
   } = path;
   const { wallet, outputAccount, outputMint } = report.swap;
   let cursor = 0;
-  check(list(groups, funds.created ? 3 : 2), calls);
+  check(denseArray(groups, funds.created ? 3 : 2), calls);
   function group(index, size) {
     const g = groups[cursor++];
-    check(Object.is(g?.index, index) && list(g.instructions, size), calls);
-    return g.instructions;
+    const instructions = ownField(g, "instructions");
+    check(
+      Object.is(ownField(g, "index"), index) && denseArray(instructions, size),
+      calls,
+    );
+    return instructions;
   }
   function call(ix, program, accounts, data, depth = 2) {
     check(
-      ix?.programIdIndex === keys.indexOf(program) &&
-        ix.stackHeight === depth &&
+      ownField(ix, "programIdIndex") === keys.indexOf(program) &&
+        ownField(ix, "stackHeight") === depth &&
         same(
-          ix.accounts,
+          ownField(ix, "accounts"),
           accounts.map((key) => keys.indexOf(key)),
         ) &&
-        ix.data === bs58.encode(data),
+        ownField(ix, "data") === bs58.encode(data),
       calls,
     );
   }
   function setup(index, account, mint) {
-    const [size, allocate, immutableOwner, initialize] = group(index, 4);
+    const setupCalls = group(index, 4);
     // System CreateAccount, rent (u64), SPL account layout (165 bytes), owner.
     const create = new Uint8Array(52);
     const view = new DataView(create.buffer);
     view.setBigUint64(4, funds.rent, true);
     view.setBigUint64(12, 165n, true);
     create.set(bs58.decode(token), 20);
-    call(size, token, [mint], Uint8Array.of(21, 7, 0));
-    call(allocate, system, [report.feePayer, account], create);
-    call(immutableOwner, token, [account], Uint8Array.of(22));
+    call(setupCalls[0], token, [mint], Uint8Array.of(21, 7, 0));
+    call(setupCalls[1], system, [report.feePayer, account], create);
+    call(setupCalls[2], token, [account], Uint8Array.of(22));
     call(
-      initialize,
+      setupCalls[3],
       token,
       [account, mint],
       Uint8Array.of(18, ...bs58.decode(wallet)),
