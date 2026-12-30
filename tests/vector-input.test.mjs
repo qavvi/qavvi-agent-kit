@@ -165,6 +165,35 @@ test("checkpoint checks the original account numbers and accepts an RPC envelope
   }
 });
 
+test("only checkpoint accepts a complete pair of canonical slot bounds", (t) => {
+  const file = temporary(t);
+  const snapshot = read(
+    path("../examples/quantum-readiness/evidence/10-snapshot.json"),
+  );
+  const address = read(vector("07-airlock-keys"))[1].vector;
+  const value = snapshot.value[snapshot.addresses.indexOf(address)];
+  const slot = Number(snapshot.slot);
+  const command = ["vector", "checkpoint", address, file];
+  const result = { context: { slot }, value };
+  const bounds = ["--first-slot", String(slot), "--last-slot", String(slot)];
+  writeFileSync(file, JSON.stringify(result));
+  const expected = check(command, 0);
+  writeFileSync(file, JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+  assert.deepEqual(check([...command, ...bounds], 0), expected);
+  for (const flags of [
+    bounds.slice(0, 2),
+    bounds.slice(2),
+    [...bounds, ...bounds],
+    ["--first-slot", "1", "--last-slot", String(slot - 1)],
+    ["--first-slot", "01", "--last-slot", String(slot)],
+    ["--first-slot", "1e2", "--last-slot", String(slot)],
+    ["--first-slot", "1", "--last-slot", "9007199254740992"],
+  ])
+    check([...command, ...flags]);
+  check(["vector", "compute", rpc, ...bounds]);
+  check(["vector", "swap", swap, ...pins, ...bounds]);
+});
+
 test(
   "Vector does not wait for a writer on a named pipe",
   { skip: process.platform === "win32" },

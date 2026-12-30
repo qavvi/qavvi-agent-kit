@@ -324,33 +324,86 @@ export function verifyVectorAuthorization(wire, priorState) {
   return verifyParsed(parse(wire), priorState, true);
 }
 
+// Check only the fields we consume. Other RPC fields such as rentEpoch
+// need not fit in a JavaScript integer. Never call a property getter.
+const invalidAccount = "Expected a base64 Vector account observation.";
+function checkpointField(source, key) {
+  check(
+    source &&
+      typeof source === "object" &&
+      Array.isArray(source) === (typeof key === "number"),
+    invalidAccount,
+  );
+  const field = Object.getOwnPropertyDescriptor(source, key);
+  check(field?.enumerable && Object.hasOwn(field, "value"), invalidAccount);
+  return field.value;
+}
+
 // Save the public state before each payment. Initialize and Migrate install
 // fresh nonces that cannot be read from their signed transaction bytes.
 // The caller must trust the source and timing of the account observation.
 export function readVectorCheckpoint(result, expectedVector) {
-  const slot = result?.context?.slot;
-  const account = result?.value;
-  const encoded = account?.data;
+  return extractCheckpoint(result, expectedVector);
+}
+
+// A distinct export prevents older SDKs from silently ignoring a third argument.
+export function readVectorCheckpointInWindow(
+  result,
+  expectedVector,
+  slotWindow,
+) {
+  const bounds = fields(slotWindow, ["firstSlot", "lastSlot"]);
+  return extractCheckpoint(result, expectedVector, bounds);
+}
+
+function extractCheckpoint(result, expectedVector, bounds) {
+  const context = checkpointField(result, "context");
   check(
-    Number.isSafeInteger(slot) &&
-      slot > 0 &&
-      account?.owner === vector &&
-      account.executable === false &&
+    !["error", "result", "jsonrpc"].some((key) => Object.hasOwn(result, key)),
+    "Expected a bare getAccountInfo result.",
+  );
+  const slot = checkpointField(context, "slot");
+  check(Number.isSafeInteger(slot) && slot > 0, invalidAccount);
+  if (bounds) {
+    // A later read can still contain the original initialization slot.
+    const { firstSlot, lastSlot } = bounds;
+    check(
+      Number.isSafeInteger(firstSlot) &&
+        Number.isSafeInteger(lastSlot) &&
+        firstSlot > 0 &&
+        firstSlot <= slot &&
+        slot <= lastSlot,
+      "Vector observation does not match the required slot window.",
+    );
+  }
+
+  const account = checkpointField(result, "value");
+  const encoded = checkpointField(account, "data");
+  check(
+    checkpointField(account, "owner") === vector &&
+      checkpointField(account, "executable") === false &&
       Array.isArray(encoded) &&
       encoded.length === 2 &&
-      encoded[1] === "base64" &&
-      typeof encoded[0] === "string" &&
-      encoded[0].length <= 4 * Math.ceil(21968 / 3),
-    "Expected a base64 Vector account observation.",
+      checkpointField(encoded, 1) === "base64",
+    invalidAccount,
   );
-  const bytes = decode(encoded[0]);
+  const text = checkpointField(encoded, 0);
+  check(
+    typeof text === "string" && text.length <= 4 * Math.ceil(21968 / 3),
+    invalidAccount,
+  );
+  const bytes = decode(text);
   const view = new DataView(bytes.buffer);
+  if (Object.hasOwn(account, "space")) {
+    const space = checkpointField(account, "space");
+    check(
+      space === bytes.length || space === String(bytes.length),
+      invalidAccount,
+    );
+  }
   check(
     (bytes.length === 157 || bytes.length === 21968) &&
-      b64(bytes) === encoded[0] &&
-      (account.space === undefined ||
-        account.space === bytes.length ||
-        account.space === String(bytes.length)) &&
+      b64(bytes) === text &&
       view.getBigUint64(96, true) > 0n &&
       view.getBigUint64(96, true) <= BigInt(slot),
     "Invalid Vector account snapshot.",

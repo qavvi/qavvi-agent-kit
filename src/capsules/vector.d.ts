@@ -97,6 +97,15 @@ export function readVectorCheckpoint(
   result: unknown,
   expectedVector: string,
 ): VectorHistoryState["xmss"] | VectorHistoryState["replacement"];
+/**
+ * Require the reported context.slot to fall within both inclusive bounds.
+ * This cannot authenticate the source or order events in the same slot.
+ */
+export function readVectorCheckpointInWindow(
+  result: unknown,
+  expectedVector: string,
+  slotWindow: { readonly firstSlot: number; readonly lastSlot: number },
+): VectorHistoryState["xmss"] | VectorHistoryState["replacement"];
 export interface VaultIntent {
   transactionId: string;
   recipient: string;

@@ -92,7 +92,29 @@ node cli/vector.mjs checkpoint "$VECTOR_ADDRESS" account.json
 
 The reader validates account owner, address derivation, bumps, layout and initialization. It trusts the RPC observation and does not authenticate the RPC server, capture time or membership. Save it before another authorization changes the nonce.
 
-The CLI accepts a bare account result or one response containing `result`. An RPC error or a second top-level `context` or `value` beside `result` makes the file invalid. Use a positive integer for `context.slot`. If present, `value.space` must exactly match the byte length as an integer or decimal string. The reader ignores `rentEpoch` when extracting the checkpoint.
+The CLI accepts a bare account result or one response containing `result`. An RPC error or a second top-level `context` or `value` beside `result` makes the file invalid. Pass only the bare result to the SDK. Supply the account fields and both base64 array entries as the object's own enumerable data. The reader ignores inherited defaults and unrelated fields such as `rentEpoch`. Omit `value.space` or supply the exact byte length as an integer or decimal string. Use a positive safe integer for `context.slot`.
+
+### Check when the account was observed
+
+A snapshot taken after a payment can still show the original migration slot inside the account. To reject late or stale reads, choose bounds from an independent record of the operation. This checkout adds an optional check on the RPC's reported `context.slot`. Both endpoints count. Set them equal to require a single slot.
+
+```sh
+node cli/vector.mjs checkpoint "$VECTOR_ADDRESS" account.json \
+  --first-slot 535978563 --last-slot 535978581
+```
+
+```js
+import { readVectorCheckpointInWindow } from "qavvi-agent-kit/solana/vector";
+
+const checkpoint = readVectorCheckpointInWindow(result, vectorAddress, {
+  firstSlot: 535978563,
+  lastSlot: 535978581,
+});
+```
+
+Use `@qavvi/capsules/vector` with a build that exports this function. The original two-argument `readVectorCheckpoint` performs no slot range check. Supply both bounds as positive safe integers. The CLI requires decimal digits without leading zeros. Out-of-range observations fail with exit code 2 and no checkpoint. A successful check returns the same prior-state fields as before.
+
+The example allows only slots strictly between the recorded migration at 535978562 and payment at 535978582. The later devnet observation at 535992255 fails this check. A slot range cannot authenticate the RPC, establish the order of changes within a slot or prove there was no intervening update.
 
 The public devnet archive lacks the two pre-payment snapshots for the rotating member. [Vector initialization and migration](https://github.com/tiago18c/vector/blob/01ff26a2e534227039ebb5707552da252cf146d4/programs/vector/src/instructions/mod.rs) use the account seed and a [parent bank hash from SlotHashes](https://solana.com/developers/docs/core/accounts/account-types) for a fresh nonce. A transaction blockhash cannot substitute. Qavvi’s [later snapshot](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/quantum-readiness/evidence/10-snapshot.json) already contains the second payment’s digest. Use the narrower comparison above for these historical records.
 
@@ -106,6 +128,7 @@ The public devnet archive lacks the two pre-payment snapshots for the rotating m
 | `swap TX --state STATE --policy POLICY` | `verifyVectorSwap` | Prior state and the app’s expected accounts and trading limits |
 | `rotation BEFORE CHANGE AFTER --keys KEYS` | `compareVectorRotation` | Three signed records and original public keys in signing order |
 | `checkpoint ADDRESS ACCOUNT` | `readVectorCheckpoint` | Trusted XMSS or ML-DSA account observation and expected Vector address |
+| `checkpoint ADDRESS ACCOUNT --first-slot N --last-slot M` | `readVectorCheckpointInWindow` | The same inputs and independent bounds on the reported observation slot |
 | `history BEFORE CHANGE AFTER --state STATE --policy POLICY` | `verifyVectorRotation` | Three signed records, checkpoints and exact vault payment policy |
 | `history SWAP BEFORE CHANGE AFTER --state STATE --policy POLICY` | `verifyVectorHistory` | Four signed records, checkpoints and both swap and rotation policies |
 

@@ -14,6 +14,7 @@ import {
   verifyVectorSwap,
   compareVectorRotation,
   readVectorCheckpoint,
+  readVectorCheckpointInWindow,
   verifyVectorHistory,
   verifyVectorRotation,
 } from "../src/capsules/vector.js";
@@ -24,7 +25,7 @@ qavvi-vector signatures TX --keys PUBLIC_KEYS.json
 qavvi-vector verify TX --state PRIOR_STATE.json
 qavvi-vector swap TX --state PRIOR_STATE.json --policy SWAP_POLICY.json
 qavvi-vector rotation BEFORE CHANGE AFTER --keys ORIGINAL_PUBLIC_KEYS.json
-qavvi-vector checkpoint VECTOR_ADDRESS GET_ACCOUNT_INFO.json
+qavvi-vector checkpoint VECTOR_ADDRESS GET_ACCOUNT_INFO.json [--first-slot N --last-slot N]
 qavvi-vector history [SWAP] BEFORE CHANGE AFTER --state CHECKPOINTS.json --policy POLICY.json
 
 TX is a signed v1 binary file or a base64 getTransaction result (.json).
@@ -34,6 +35,7 @@ Compute checks RPC-reported costs against the signed envelope and runtime logs.
 Verify binds the signed digest to the instructions and supplied prior state.
 Rotation compares Squads intents and checks the member change only.
 Checkpoint reads a trusted XMSS or ML-DSA-44 account snapshot.
+Both optional bounds are inclusive positive integers for the reported context slot.
 History binds both payments and the migration to the supplied state and policy.
 None establish execution, historical account state or finality.`;
 
@@ -71,11 +73,7 @@ function accountResult(path) {
         (!Object.hasOwn(data, "jsonrpc") || data.jsonrpc === "2.0"),
     );
   }
-  const result = wrapped ? data.result : data;
-  requireValid(
-    !["error", "result", "jsonrpc"].some((key) => Object.hasOwn(result, key)),
-  );
-  return result;
+  return wrapped ? data.result : data;
 }
 const wire = (path) =>
   path.toLowerCase().endsWith(".json")
@@ -93,6 +91,8 @@ function run() {
       state: str,
       policy: str,
       "max-cu": str,
+      "first-slot": str,
+      "last-slot": str,
       help: { type: "boolean" },
     },
     tokens: true,
@@ -106,6 +106,22 @@ function run() {
   requireValid(
     tokens.filter((t) => t.kind === "option").length === Object.keys(v).length,
   );
+  const first = v["first-slot"];
+  const last = v["last-slot"];
+  if (mode === "checkpoint") {
+    requireValid(inputs.length === 2);
+    if (!Object.keys(v).length)
+      return readVectorCheckpoint(accountResult(inputs[1]), inputs[0]);
+    const decimal = /^[1-9][0-9]{0,15}$/;
+    requireValid(
+      Object.keys(v).length === 2 && decimal.test(first) && decimal.test(last),
+    );
+    return readVectorCheckpointInWindow(accountResult(inputs[1]), inputs[0], {
+      firstSlot: Number(first),
+      lastSlot: Number(last),
+    });
+  }
+  requireValid(first === undefined && last === undefined);
   if (mode === "compute") {
     requireValid(
       inputs.length === 1 && Object.keys(v).every((k) => k === "max-cu"),
@@ -136,10 +152,6 @@ function run() {
     const check =
       inputs.length === 4 ? verifyVectorHistory : verifyVectorRotation;
     return check(...inputs.map(wire), pin(v.state), pin(v.policy));
-  }
-  if (mode === "checkpoint") {
-    requireValid(inputs.length === 2 && Object.keys(v).length === 0);
-    return readVectorCheckpoint(accountResult(inputs[1]), inputs[0]);
   }
   requireValid(inputs.length === (mode === "rotation" ? 3 : 1));
   requireValid((mode === "swap") === (v.policy !== undefined));

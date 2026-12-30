@@ -13,6 +13,7 @@ import {
 } from "qavvi-agent-kit/solana/readiness";
 import {
   readVectorCheckpoint,
+  readVectorCheckpointInWindow,
   inspectVectorAuthorization,
   verifyVectorRotation,
   verifyVectorHistory,
@@ -219,6 +220,108 @@ test("the actual archived devnet checkpoint is post-payment and cannot supply ei
       }),
     /prior state/,
   );
+});
+
+test("a checkpoint window checks the observation slot, even when migration is in range", () => {
+  const slot = observed.context.slot;
+  const expected = readVectorCheckpoint(observed, member);
+  const read = (bounds) =>
+    readVectorCheckpointInWindow(observed, member, bounds);
+  for (const bounds of [
+    { firstSlot: slot, lastSlot: slot },
+    { firstSlot: 1, lastSlot: slot },
+    { firstSlot: slot, lastSlot: Number.MAX_SAFE_INTEGER },
+  ])
+    assert.deepEqual(read(bounds), expected);
+
+  // This account was initialized at migration but read after the payment.
+  assert.throws(
+    () =>
+      read({
+        firstSlot: devnet("08-rotation").slot,
+        lastSlot: devnet("08-proof").slot - 1,
+      }),
+    /slot window/,
+  );
+  assert.throws(
+    () => read({ firstSlot: slot + 1, lastSlot: slot + 2 }),
+    /slot window/,
+  );
+  const valid = { firstSlot: slot, lastSlot: slot };
+  for (const bad of [
+    undefined,
+    null,
+    [],
+    {},
+    { firstSlot: slot },
+    { lastSlot: slot },
+    { ...valid, extra: true },
+    Object.create(valid),
+    { firstSlot: slot, lastSlot: slot - 1 },
+    { firstSlot: 0, lastSlot: slot },
+    { firstSlot: 1.5, lastSlot: slot },
+    { firstSlot: String(slot), lastSlot: slot },
+    { firstSlot: slot, lastSlot: 2 ** 53 },
+    { firstSlot: slot, lastSlot: Infinity },
+  ])
+    assert.throws(() => read(bad));
+});
+
+test("checkpoint metadata and account bytes come from the supplied data fields", () => {
+  const read = (record) => readVectorCheckpoint(record, member);
+  const expected = read(observed);
+  for (const path of [
+    "context",
+    "context.slot",
+    "value",
+    "value.owner",
+    "value.executable",
+    "value.data",
+    "value.data.0",
+    "value.data.1",
+    "value.space",
+  ]) {
+    const record = structuredClone(observed);
+    const keys = path.split(".");
+    const key = keys.pop();
+    const target = keys.reduce((obj, field) => obj[field], record);
+    const original = target[key];
+    delete target[key];
+    let reads = 0;
+    const descriptor = {
+      enumerable: true,
+      get() {
+        reads++;
+        return original;
+      },
+    };
+    const proto = Object.create(Object.getPrototypeOf(target));
+    Object.defineProperty(proto, key, descriptor);
+    Object.setPrototypeOf(target, proto);
+    if (key === "space") assert.deepEqual(read(record), expected);
+    else assert.throws(() => read(record), path);
+    Object.defineProperty(target, key, descriptor);
+    assert.throws(() => read(record), path);
+    assert.equal(reads, 0, path);
+  }
+});
+
+test("a checkpoint result cannot also be an RPC error or wrapper", () => {
+  assert.deepEqual(
+    readVectorCheckpoint(
+      Object.assign(Object.create({ error: true }), observed),
+      member,
+    ),
+    readVectorCheckpoint(observed, member),
+  );
+  for (const patch of [
+    { result: observed },
+    { error: null },
+    { jsonrpc: "2.0" },
+  ])
+    assert.throws(() =>
+      readVectorCheckpoint({ ...observed, ...patch }, member),
+    );
 });
 
 test("XMSS checkpoint reads its leaf and key, with the program seed from the real signed initialization", () => {
