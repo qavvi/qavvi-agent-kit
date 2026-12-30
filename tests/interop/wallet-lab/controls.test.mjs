@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Socket } from "node:net";
 import test from "node:test";
 import * as kit from "@solana/kit";
+import mixed from "../solana-kit/fixtures/mixed.json" with { type: "json" };
 import * as web3 from "@solana/web3.js";
 import { verifyWalletCompatibility as check } from "../../../src/capsules/wallet-lab.js";
 
@@ -143,7 +154,7 @@ test("CLI reads the fixture offline with writes disabled", () => {
 
 test("CLI errors exclude paths, contents and stack traces", () => {
   for (const [args, code, message] of [
-    [[], 2, "Usage: node check.mjs <signed-v2.bin>"],
+    [[], 2, "Usage: node check.mjs <signed-v2.bin> [options]"],
     [
       ["private-missing.bin"],
       2,
@@ -158,7 +169,85 @@ test("CLI errors exclude paths, contents and stack traces", () => {
   }
 });
 
-test("current wire compatibility is distinct from projected migration size", async () => {
+const id = "fcc5f0e28d42ac273daa8d4110fa3226a5a746702313a16b23e843ffbeee9f03";
+const digest = mixed[0].wireSha256;
+const required = ["--require-transaction-id", "--require-evidence-pins"];
+
+function saveWire(t, bytes) {
+  const dir = mkdtempSync(join(tmpdir(), "private-lab-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "private.bin");
+  writeFileSync(path, bytes);
+  return path;
+}
+
+function rejected(args, code, diagnostic) {
+  const { status, stdout, stderr } = cli(...args);
+  assert.equal(status, code);
+  assert.equal(stdout, "");
+  assert.equal(stderr.trim(), diagnostic);
+}
+
+test("the reviewed digest distinguishes two signatures over one message", (t) => {
+  const [original, resigned, refreshed] = mixed.map(({ wireBase64 }) =>
+    saveWire(t, Buffer.from(wireBase64, "base64")),
+  );
+  const filePin = ["--transaction-sha256", digest];
+  const messagePin = ["--expect-id", id];
+  const unpinned = JSON.parse(cli(original).stdout);
+  const ok = cli(...required, original, ...messagePin, ...filePin);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stderr, "");
+  assert.deepEqual(JSON.parse(ok.stdout), {
+    ...unpinned,
+    transactionPinned: true,
+    expectedTransactionIdMatched: true,
+  });
+  assert.deepEqual(JSON.parse(cli(original, ...filePin).stdout), {
+    ...unpinned,
+    transactionPinned: true,
+  });
+  assert.deepEqual(JSON.parse(cli(resigned, ...messagePin).stdout), {
+    ...unpinned,
+    expectedTransactionIdMatched: true,
+  });
+  rejected(
+    [resigned, ...filePin, ...messagePin],
+    1,
+    "Transaction file digest mismatch.",
+  );
+  rejected([refreshed, ...messagePin], 1, "Signed transaction ID mismatch.");
+});
+
+test("CLI pins cannot substitute for verification or admit ambiguous inputs", (t) => {
+  const input = Buffer.from(wire);
+  input[input.length - 1] ^= 1;
+  const path = saveWire(t, input);
+  const sha = createHash("sha256").update(input).digest("hex");
+  const pin = ["--transaction-sha256", sha];
+  rejected([path, ...pin], 1, "Wallet compatibility check failed in Capsules.");
+  symlinkSync(path, path + ".link");
+  linkSync(path, path + ".hard");
+  for (const file of [path + ".link", path + ".hard", path])
+    rejected([file, ...pin], 2, "Expected one regular file with no links.");
+  const usage = "Usage: node check.mjs <signed-v2.bin> [options]";
+  for (const flags of [
+    ["--require-transaction-id", ...pin],
+    ["--require-evidence-pins", "--expect-id", id],
+    ["--expect-id", id, "--expect-id", id],
+    [...pin, ...pin],
+    ["--require-evidence-pins", "--require-evidence-pins", ...pin],
+    ["--expect-id", id.toUpperCase()],
+    ["--transaction-sha256="],
+    ["--expect-id", id + "0"],
+    ["--expect-id", id, "--private"],
+    ["--transaction-sha256", sha.toUpperCase()],
+    ["--transaction-sha256"],
+  ])
+    rejected([fixture, ...flags], 2, usage);
+});
+
+test("current wire compatibility is distinct from projected migration size", async (t) => {
   const [payer, first, second, recipient] = await Promise.all(
     Array.from({ length: 4 }, () => web3.Keypair.generate()),
   );
@@ -176,4 +265,18 @@ test("current wire compatibility is distinct from projected migration size", asy
   const report = await check(signed, libraries);
   assert.deepEqual(report.signerSchemes, ["Ed25519", "Ed25519", "Ed25519"]);
   await assert.rejects(check(signed, libraries, {}), /over-limit/);
+  const result = cli(
+    saveWire(t, signed),
+    ...required,
+    "--transaction-sha256",
+    createHash("sha256").update(signed).digest("hex"),
+    "--expect-id",
+    tx.id,
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    ...report,
+    transactionPinned: true,
+    expectedTransactionIdMatched: true,
+  });
 });

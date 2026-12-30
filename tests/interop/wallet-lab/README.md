@@ -16,6 +16,28 @@ Replace the last path with a fully signed raw v2 transaction up to 8,192 bytes. 
 
 Capsules verifies the signatures and identifies the fee payer and ordered signers. Kit decodes and re-encodes the message and transaction. web3.js checks the ID, verifies signatures and serializes the original transaction. These Solana previews share a Kit dependency. The [Go replay](../solana-go/README.md) uses a separate implementation. The lab does not check expiry, fee availability, instruction authorization, network acceptance or finality.
 
+## Match a reviewed file
+
+Two valid signatures over the same v2 message can produce different files with the same transaction ID. To check a handoff against a review, obtain the expected ID and file digest independently. Hashing the incoming file and trusting that value defeats the comparison.
+
+Run this example from the repository root with the [archived two-signer file](../../../examples/solana/edgenet-two-signers.bin) and its [recorded values](matrix-result.json).
+
+```sh
+node tests/interop/wallet-lab/check.mjs examples/solana/edgenet-two-signers.bin \
+  --expect-id 04bf4e3b9ea3e01e52b99a37a39eb52e37c445d29e1570ca60fdf5ec9bfade39 \
+  --transaction-sha256 f179d4e8668895511a6b2b59bfbac91d269b0178f39bbb79995654a6be017dbf \
+  --require-transaction-id --require-evidence-pins
+```
+
+| Reviewed value | Require the option in CI | Additional field on success |
+| --- | --- | --- |
+| `--expect-id` checks the signed message ID | `--require-transaction-id` | `expectedTransactionIdMatched: true` |
+| `--transaction-sha256` checks every byte, including signatures | `--require-evidence-pins` | `transactionPinned: true` |
+
+Each supplied value must be 64 lowercase hex digits. With either check, use a regular file with no symbolic link at the final path and no other hard links. Use both requirement flags to catch an omitted option. The lab exits 2 for invalid arguments or files and 1 for a mismatch or failed verification. It emits no JSON on failure.
+
+Without these options, `transactionIdMatched` and `exactBytesMatched` describe agreement between libraries only. The additional fields appear only for values you supplied. The CLI still checks the current signed file even if upgrading every signer would exceed 8 KiB. The [Readiness Action](https://github.com/qavvi/solana-readiness-action/tree/6df0eb8017ae2663b79bb60874e9011e74b9acde) accepts the same pins as `expected-transaction-id` and `transaction-sha256` and separately gates the projected size. Neither result proves settlement.
+
 ## Run all cases
 
 ```sh
