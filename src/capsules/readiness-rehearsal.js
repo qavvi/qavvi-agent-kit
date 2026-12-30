@@ -11,6 +11,7 @@ import {
   inspectEdgenetTransfer,
 } from "./edgenet.js";
 import { inspectEdgenetSettlement } from "./edgenet-settlement.js";
+import { checkEdgenetCompute } from "./readiness-inspect.js";
 import { edgenetReadRpc } from "./devnet-rpc.js";
 import { decodeRpcJson } from "./readiness-archive.js";
 
@@ -200,12 +201,14 @@ export async function rehearseEdgenetTransfer(options) {
     const minContextSlot = slot(simulation, slot(fee));
     check(
       simulation.value?.err === null &&
+        Object.hasOwn(simulation.value, "unitsConsumed") &&
         Number.isSafeInteger(simulation.value.unitsConsumed) &&
         simulation.value.unitsConsumed > 0 &&
         (simulation.value.fee === undefined ||
           simulation.value.fee === edgenetFee),
       "The signed test payment failed preflight.",
     );
+    checkEdgenetCompute(wire, simulation.value.unitsConsumed);
     await pin();
     onStage("sending", transactionId);
     const start = performance.now();

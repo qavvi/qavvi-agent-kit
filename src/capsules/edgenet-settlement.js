@@ -5,6 +5,7 @@ import {
   inspectEdgenetTransfer,
 } from "./edgenet.js";
 import { edgenetReadRpc } from "./devnet-rpc.js";
+import { checkEdgenetCompute } from "./readiness-inspect.js";
 import { fields } from "./wire.js";
 
 function check(ok) {
@@ -29,9 +30,9 @@ function validate(expected) {
       result.recipient === recipient &&
       result.lamports === lamports,
   );
-  return { result, encoded: encode(copy) };
+  return { result, wire: copy };
 }
-function inspect(record, { result, encoded }, finalized) {
+function inspect(record, { result, wire }, finalized) {
   if (record === null)
     throw Object.assign(Error("No finalized Edgenet transaction found."), {
       code: "QAVVI_NOT_FINALIZED",
@@ -43,7 +44,7 @@ function inspect(record, { result, encoded }, finalized) {
       slot > 0 &&
       Array.isArray(transaction) &&
       transaction.length === 2 &&
-      transaction[0] === encoded &&
+      transaction[0] === encode(wire) &&
       transaction[1] === "base64",
   );
   check(
@@ -52,6 +53,8 @@ function inspect(record, { result, encoded }, finalized) {
       balances(meta.preBalances) &&
       balances(meta.postBalances),
   );
+  if (Object.hasOwn(meta, "computeUnitsConsumed"))
+    checkEdgenetCompute(wire, meta.computeUnitsConsumed);
   if (Object.hasOwn(meta, "status"))
     check(meta.status?.Ok === null && Object.keys(meta.status).length === 1);
   if (meta.loadedAddresses != null)

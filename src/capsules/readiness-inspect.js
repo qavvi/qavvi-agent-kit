@@ -349,14 +349,31 @@ export function inspectReadiness(wire) {
   return inspect(wire, 4096);
 }
 
-// Internal to replay and simulation. An omitted v1/v2 limit also decodes
-// to zero, so only the signed configuration mask can establish a limit.
+// An omitted v1/v2 limit also decodes to zero. Only the signed
+// configuration mask can establish a limit.
 export function checkSignedComputeLimit(config, units) {
   if (units != null && (config?.mask & 4))
     check(
       units <= config.computeUnitLimit,
       "Reported usage exceeds the signed compute limit.",
     );
+}
+
+// Only after the transfer or swap inspector has verified the exact v2 wire.
+// Both fixed profiles sign mask 12, so the CU word follows the account keys.
+// Read it from that same copy without changing the measured guest or
+// repeating signature verification.
+export function checkEdgenetCompute(wire, units) {
+  if (units === null) return;
+  check(
+    Number.isSafeInteger(units) && units >= 0 && !Object.is(units, -0),
+    "Invalid reported compute usage.",
+  );
+  const view = new DataView(wire.buffer, wire.byteOffset, wire.byteLength);
+  const mask = view.getUint32(4, true);
+  check(wire[0] === 0x82 && mask === 12, "Unexpected Edgenet compute profile.");
+  const computeUnitLimit = view.getUint32(v2Header + wire[41] * 32, true);
+  checkSignedComputeLimit({ mask, computeUnitLimit }, units);
 }
 
 // Internal, isolated to the SIMD-0772 size rehearsal under SIMD-0742.

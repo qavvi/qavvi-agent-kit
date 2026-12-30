@@ -73,6 +73,8 @@ export async function verifyPayment(wire, {sender, recipient, lamports, transact
 
 Amounts are positive decimal strings in lamports. The profile requires one canonical ML-DSA-44 signer, one System transfer of at most 1 test SOL, fixed compute settings and a 5,000 lamport settlement fee. The network identity is checked separately because the signed wire contains no genesis hash. The [typed signer inspector](typed-signers.md) also supports general v2 inspection. See the [merged SIMD-0759 text](https://github.com/solana-foundation/solana-improvement-documents/blob/74c50984158b8fd7271cd4af95e274aa9b0e96e7/proposals/0759-typed-transaction-signers.md).
 
+In this checkout, `inspectEdgenetSettlement` and `verifyEdgenetSettlement` check the reported compute count against the 20,000 CU limit signed by the payer. A report of 20,001 CU fails even when every balance matches. An omitted or null count stays unknown. Supply counts as nonnegative integers. Quoted numbers fail. This checks consistency with the signed message. It cannot independently measure execution or prove finality. Capsules 0.38.0 predates this check.
+
 ## Run the pilot intentionally
 
 Only the repository example can request faucet funds. `npm run capsules:edgenet` prints help. Passing `-- --send-on-edgenet` explicitly creates disposable keys, requests 0.003 test SOL, checks [proof of control](migration.md), funds the ML-DSA-44 account, reviews a fresh native transfer and submits each simulated transaction once. It accepts no wallet, network or amount overrides. Keys are discarded and remaining faucet balances cannot be recovered.

@@ -232,6 +232,22 @@ test("offline settlement accounts for transfer and fee but never asserts finalit
   });
 });
 
+test("transfer settlement checks reported compute against the signed 20,000 CU limit", () => {
+  const { record, expected } = sample();
+  const inspect = () => inspectEdgenetSettlement(record, expected);
+  const baseline = inspect();
+  Object.setPrototypeOf(record.meta, { computeUnitsConsumed: 20_001 });
+  assert.deepEqual(inspect(), baseline);
+  for (const units of [null, 0, 150, 20_000]) {
+    record.meta.computeUnitsConsumed = units;
+    assert.deepEqual(inspect(), baseline);
+  }
+  for (const units of [20_001, -1, -0, 1.5, "150", true, [1], {}, undefined, NaN]) {
+    record.meta.computeUnitsConsumed = units;
+    assert.throws(inspect, /compute/);
+  }
+});
+
 test("settlement rejects changed wire, failed execution, wrong fee, unbalanced accounts and hidden effects", () => {
   const { record, expected } = sample();
   for (const patch of [
@@ -349,6 +365,11 @@ test("only the pinned Edgenet genesis and the exact finalized v2 record establis
     "getGenesisHash",
     "getTransaction",
   ]);
+  response = record;
+  record.meta.computeUnitsConsumed = 20_001;
+  await assert.rejects(verifyEdgenetSettlement(expected), /compute/);
+  record.meta.computeUnitsConsumed = 20_000;
+  assert.deepEqual(await verifyEdgenetSettlement(expected), final);
 });
 
 test("the Edgenet reader refuses writes and rejects an unrelated RPC reply", async () => {

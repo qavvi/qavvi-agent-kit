@@ -357,6 +357,8 @@ if (simulation.failed) throw Error("Review simulation failures");
 
 The separate rehearsal module is the only write path in this tool. It creates two disposable ML-DSA-44 addresses and requests public test funds. With explicit opt-in, it signs a new System Program transfer between those addresses, simulates it with signature verification, sends once with preflight enabled and checks the exact finalized transaction and deltas. A small reserve allows follow-up simulations. The original accounts, instructions and signatures are never used for sending. An imported simple payment can supply only its integer amount from 1,000,000 to 10,000,000 test lamports. The SDK accepts no custom destination, RPC URL, seed or wallet. Mainnet is outside the tool.
 
+In this checkout, the rehearsal requires a simulation count from 1 to 20,000 CU before it can submit the transfer. The [settlement reader](edgenet.md) checks any reported execution count separately against the same signed limit. If that check fails after submission, look up the original transaction ID. The transfer may already have executed. The rehearsal never retries the send. Capsules 0.38.0 predates these limit checks.
+
 ```js
 import { rehearseEdgenetTransfer } from "@qavvi/capsules/readiness/rehearsal";
 import { writeFileSync } from "node:fs";

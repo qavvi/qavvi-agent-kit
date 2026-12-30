@@ -124,7 +124,7 @@ function fixture({ mode, amount = lamports, editSimulation } = {}) {
             err: null,
             fee: 5000,
             status: { Ok: null },
-            computeUnitsConsumed: 150,
+            computeUnitsConsumed: mode === "over-limit" ? 20_001 : 150,
             preBalances: [funding, 0, 1],
             postBalances: [
               funding - amount - 5000,
@@ -254,6 +254,26 @@ test("unexpected funding, fee, stale slot or rejected simulation prevents submis
     );
     assert.equal(count("sendTransaction"), 0);
   }
+});
+
+test("rehearsal checks the signed compute limit independently before and after sending", async () => {
+  for (const units of [0, 20_000, 20_001]) {
+    const { count, stages, run } = fixture({
+      editSimulation: (s) => s.replace('"unitsConsumed":150', '"unitsConsumed":' + units),
+    });
+    if (units === 20_000) {
+      await run();
+      assert.equal(count("sendTransaction"), 1);
+    } else {
+      await assert.rejects(run(), /preflight|compute/);
+      assert.equal(count("sendTransaction"), 0);
+      assert.ok(!stages.some(([stage]) => stage === "sending"));
+    }
+  }
+  const { count, run } = fixture({ mode: "over-limit" });
+  await assert.rejects(run(), /compute/);
+  assert.equal(count("sendTransaction"), 1);
+  assert.equal(count("getTransaction"), 1);
 });
 
 test("ambiguous simulation evidence stops the rehearsal before submission", async () => {

@@ -26,6 +26,8 @@ node examples/solana/edgenet-swap.mjs --settlement
 
 The standalone SDK also provides `npx --no-install qavvi-verify-edgenet-swap` with the same optional flag. Neither command uses a wallet.
 
+In this checkout, offline settlement, RPC verification and `lookupEdgenetSwap` check the same signed limit of 200,000 CU for the entire exchange. The archived swap reports 255 CU. A report of 200,001 CU fails even if both transfers balance. A missing or null count stays unknown. This consistency check does not measure execution independently. Capsules 0.38.0 predates it.
+
 The default check independently reconstructs both transactions from pinned terms and checks four signatures across the two transactions. It reconciles the setup balances and exchange deltas, including fees and raw token amounts. It reports `finalized: false` because a snapshot cannot establish finality. The faucet ID is informational. The verifier starts with the funded sponsor's pre-setup balance.
 
 For local checks, pass `proof.record` from the example to `inspectEdgenetSwapSettlement` alongside your approved wire, terms and transaction ID. This checkout checks the same [execution fields](readiness.md#what-a-replay-needs) as the readiness SDK. It rejects JSON-RPC envelopes, conflicting `transactionId` or `signature` labels, and incomplete token balance rows. Include the raw token amount and decimals for both accounts before and after the swap.

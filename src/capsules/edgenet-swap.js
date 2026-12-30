@@ -5,6 +5,7 @@ import { blake3 } from "@noble/hashes/blake3.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { address, amount, fields } from "./wire.js";
 import { edgenetGenesis, edgenetFee } from "./edgenet.js";
+import { checkEdgenetCompute } from "./readiness-inspect.js";
 import { denseArray, executionRecord, ownField } from "./readiness-archive.js";
 import { edgenetReadRpc } from "./devnet-rpc.js";
 import {
@@ -273,7 +274,7 @@ function validate(input) {
   const copy = new Uint8Array(wire);
   const swap = inspectEdgenetSwap(copy, terms);
   check(swap.transactionId === transactionId);
-  return { swap, encoded: encode(copy) };
+  return { swap, wire: copy };
 }
 
 // Read only the raw token amount. The RPC's floating-point UI representation
@@ -302,17 +303,19 @@ function requireRecord(record) {
   return record;
 }
 
-function settlement(record, { swap, encoded }, finalized) {
+function settlement(record, { swap, wire }, finalized) {
   const { slot, version, transaction, meta } = executionRecord(requireRecord(record), swap);
   check(
     positive(slot) &&
       version === 2 &&
       denseArray(transaction, 2) &&
-      transaction[0] === encoded &&
+      transaction[0] === encode(wire) &&
       transaction[1] === "base64" &&
       meta.err === null &&
       meta.fee === fee,
   );
+  if (Object.hasOwn(meta, "computeUnitsConsumed"))
+    checkEdgenetCompute(wire, meta.computeUnitsConsumed);
   if (Object.hasOwn(meta, "status"))
     check(ownField(meta.status, "Ok") === null && Object.keys(meta.status).length === 1);
   if (meta.loadedAddresses != null)

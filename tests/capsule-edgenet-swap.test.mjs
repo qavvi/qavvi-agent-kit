@@ -194,6 +194,28 @@ function fakeRpc(results) {
   return calls;
 }
 
+test("swap settlement and public lookup enforce the swap's own 200,000 CU limit", async () => {
+  const copy = structuredClone(record);
+  const inspect = () => inspectEdgenetSwapSettlement(copy, expected);
+  const baseline = inspect();
+  delete copy.meta.computeUnitsConsumed;
+  assert.deepEqual(inspect(), baseline);
+  for (const units of [null, 0, 20_001, 200_000]) {
+    copy.meta.computeUnitsConsumed = units;
+    assert.deepEqual(inspect(), baseline);
+  }
+  fakeRpc({ getGenesisHash: edgenetGenesis, getTransaction: copy });
+  const observed = { ...baseline, finalized: true };
+  assert.deepEqual(await lookupEdgenetSwap(transactionId), observed);
+  assert.deepEqual(await verifyEdgenetSwapSettlement(expected), observed);
+  for (const units of [200_001, "255", false]) {
+    copy.meta.computeUnitsConsumed = units;
+    assert.throws(inspect, /compute/);
+    await assert.rejects(lookupEdgenetSwap(transactionId), /compute/);
+    await assert.rejects(verifyEdgenetSwapSettlement(expected), /compute/);
+  }
+});
+
 test("the SDK matches its independent terms and ID before reading finality, never sending signed bytes to the RPC", async () => {
   const results = { getGenesisHash: edgenetGenesis, getTransaction: record };
   const calls = fakeRpc(results);
