@@ -17,7 +17,10 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { verifyPurchaseSnapshotFiles } from "../cli/guarded-report.mjs";
+import {
+  verifyPurchaseFiles,
+  verifyPurchaseSnapshotFiles,
+} from "../cli/guarded-report.mjs";
 import { createServer } from "../src/mcp.mjs";
 
 const example = resolve("examples/solana/launch-guard");
@@ -60,6 +63,169 @@ async function rejected(client, args) {
   assert.equal(reply.isError, true);
   assert.deepEqual(reply.content, [{ type: "text", text: failure }]);
 }
+
+const pinnedInbox = (directory) => ({
+  directory,
+  pinsSha256: hash(readFileSync(join(directory, "pins.json"))),
+});
+const balanceError = "Invalid Launch Guard balance inbox or pins.";
+const balanceFailure = "Could not verify the local guarded purchase.";
+
+test("pinned balance checks match CLI output without claiming a lock or execution", async (t) => {
+  const dir = inbox(t);
+  const client = await connect(t, dir, { guardInbox: pinnedInbox(dir) });
+  const report = verifyPurchaseFiles(
+    file(dir, "order"),
+    file(dir, "result"),
+    orderSha256,
+    pins.resultSha256,
+  );
+  assert.equal(report.resultDigestChecked, true);
+  assert.equal(report.executionVerified, false);
+  assert.equal(report.finalityVerified, false);
+  assert.equal(report.snapshotMatched, undefined);
+  const locked = JSON.parse((await call(client)).content[0].text);
+  assert.equal(locked.snapshotMatched, true);
+  unlinkSync(file(dir, "snapshot"));
+  await rejected(client);
+  assert.deepEqual((await call(client, { orderSha256 }, balance)).content, [
+    { type: "text", text: JSON.stringify(report) },
+  ]);
+  for (const args of [
+    { orderSha256, pinsSha256: wrong },
+    { orderSha256, resultSha256: pins.resultSha256 },
+    { orderSha256, directory: "private-folder" },
+  ]) {
+    const reply = await call(client, args, balance);
+    assert.equal(reply.isError, true);
+    assert.doesNotMatch(JSON.stringify(reply), /private-folder/);
+  }
+});
+
+test("pinned balance reports stay fixed across evidence replacement and restarts", async (t) => {
+  const dir = inbox(t);
+  const manifest = join(dir, "pins.json");
+  const approve = (resultSha256) =>
+    writeFileSync(manifest, JSON.stringify([{ orderSha256, resultSha256 }]));
+  approve(pins.resultSha256);
+  const guardInbox = pinnedInbox(dir);
+  const client = await connect(t, undefined, { guardInbox });
+  const legacy = await connect(t, undefined, { guardInbox: dir });
+  assert.throws(() => createServer({}, { guardSnapshotInbox: dir }), {
+    message: configError,
+  });
+  const reject = async (id) => {
+    const reply = await call(client, { orderSha256: id }, balance);
+    assert.equal(reply.isError, true);
+    assert.deepEqual(reply.content, [{ type: "text", text: balanceFailure }]);
+  };
+  const check = async (reader) =>
+    JSON.parse((await call(reader, { orderSha256 }, balance)).content[0].text);
+  await reject(wrong);
+  const result = file(dir, "result");
+  const bytes = readFileSync(result, "utf8");
+  const record = JSON.parse(bytes);
+  for (const replacement of [
+    bytes + "\n",
+    JSON.stringify({ ...record, slot: record.slot + 1 }),
+  ]) {
+    writeFileSync(result, replacement);
+    approve(hash(replacement));
+    await reject(orderSha256);
+    const unpinned = await check(legacy);
+    assert.equal(unpinned.resultSha256, hash(replacement));
+    assert.equal(unpinned.resultDigestChecked, undefined);
+    assert.throws(() => createServer({}, { guardInbox }), {
+      message: balanceError,
+    });
+    const refreshed = await connect(t, undefined, {
+      guardInbox: pinnedInbox(dir),
+    });
+    assert.equal((await check(refreshed)).resultDigestChecked, true);
+  }
+  writeFileSync(result, bytes);
+  assert.equal((await check(client)).resultSha256, pins.resultSha256);
+  renameSync(dir, dir + "-old");
+  cpSync(example, dir, { recursive: true });
+  await reject(orderSha256);
+});
+
+test("pinned balance startup rejects ambiguous or untrusted settings and manifests", (t) => {
+  const dir = inbox(t);
+  const manifest = join(dir, "pins.json");
+  const config = pinnedInbox(dir);
+  const invalid = (guardInbox) =>
+    assert.throws(() => createServer({}, { guardInbox }), {
+      message: balanceError,
+    });
+  for (const value of [
+    { directory: dir },
+    { ...config, pinsSha256: undefined },
+    { ...config, pinsSha256: config.pinsSha256.toUpperCase() },
+    { ...config, directory: "private-folder" },
+    { ...config, approved: true },
+    Object.create(config),
+  ]) invalid(value);
+  const pair = { orderSha256, resultSha256: pins.resultSha256 };
+  const valid = JSON.stringify([pair]);
+  for (const content of [
+    "[]",
+    JSON.stringify([pins, pair]),
+    JSON.stringify([{ ...pair, snapshotSha256 }]),
+    JSON.stringify([{ ...pair, resultSha256: "bad" }]),
+    JSON.stringify([{ ...pair, path: "private-folder" }]),
+    valid.replace('"orderSha256"', '"orderSha256":"' + wrong + '","orderSha256"'),
+    valid.replace("resultSha256", "result\\u0053ha256"),
+    Buffer.from([0xff]),
+    valid.padEnd(65537),
+  ]) {
+    writeFileSync(manifest, content);
+    invalid(pinnedInbox(dir));
+  }
+  writeFileSync(manifest, readFileSync(join(example, "pins.json"), "utf8") + "\n");
+  invalid(config);
+  unlinkSync(manifest);
+  invalid(config);
+  symlinkSync(join(example, "pins.json"), manifest);
+  invalid(config);
+});
+
+test("pinned balance stdio configuration never falls back to unpinned verification", async () => {
+  const env = {
+    QAVVI_GUARD_PINNED_INBOX: example,
+    QAVVI_GUARD_PINS_SHA256: pinnedInbox(example).pinsSha256,
+  };
+  for (const partial of [
+    { QAVVI_GUARD_PINNED_INBOX: example },
+    { QAVVI_GUARD_PINS_SHA256: env.QAVVI_GUARD_PINS_SHA256 },
+    { ...env, QAVVI_GUARD_PINS_SHA256: "" },
+    { ...env, QAVVI_GUARD_INBOX: "" },
+    { ...env, QAVVI_GUARD_INBOX: example },
+  ]) {
+    const run = spawnSync(process.execPath, ["bin/qavvi.mjs", "mcp"], {
+      env: partial,
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, "");
+    assert.equal(run.stderr.trim(), balanceError);
+  }
+  const client = new Client({ name: "balance-stdio", version: "1" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [resolve("bin/qavvi.mjs"), "mcp"],
+    env,
+  });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    assert.ok(!tools.some((tool) => tool.name === name));
+    const reply = await call(client, { orderSha256 }, balance);
+    assert.equal(JSON.parse(reply.content[0].text).resultDigestChecked, true);
+  } finally {
+    await client.close();
+  }
+});
 
 test("snapshot MCP replays the VM through the CLI verifier with no network or model-supplied pins", async (t) => {
   const network = t.mock.method(globalThis, "fetch", () =>
@@ -147,13 +313,18 @@ test("both MCP and CLI checks enforce the exact fee even on a newly pinned, bala
       join(dir, "pins.json"),
       JSON.stringify([{ ...pins, orderSha256: id, resultSha256 }]),
     );
-    const client = await connect(t, dir, { guardInbox: dir });
-    for (const tool of [balance, name]) {
+    const legacy = await connect(t, dir, { guardInbox: dir });
+    const pinned = await connect(t, undefined, { guardInbox: pinnedInbox(dir) });
+    for (const [client, tool] of [
+      [legacy, balance],
+      [legacy, name],
+      [pinned, balance],
+    ]) {
       const reply = await call(client, { orderSha256: id }, tool);
       const command = tool === name ? "verify-snapshot" : "verify";
-      const files = tool === name
-        ? [...args, ...capture, "--result-sha256", resultSha256]
-        : args;
+      const expectsPin = tool === name || client === pinned;
+      const files = tool === name ? [...args, ...capture] : [...args];
+      if (expectsPin) files.push("--result-sha256", resultSha256);
       const { status, stdout, stderr } = spawnSync(
         process.execPath,
         ["cli/launch-guard.mjs", command, ...files],
@@ -177,7 +348,7 @@ test("both MCP and CLI checks enforce the exact fee even on a newly pinned, bala
         { type: "text", text: JSON.stringify(report) },
       ]);
       assert.equal(report.resultSha256, resultSha256);
-      assert.equal(report.resultDigestChecked, tool === name ? true : undefined);
+      assert.equal(report.resultDigestChecked, expectsPin ? true : undefined);
       assert.equal(report.exactFeeMatched, true);
       assert.equal(report.feeLamports, "10000");
       assert.equal(report.buyerDebitLamports, "20010000");

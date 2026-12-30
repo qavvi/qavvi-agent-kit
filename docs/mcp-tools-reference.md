@@ -7,7 +7,7 @@
 | `quote_service` | `serviceId` | Review price and payment details |
 | `quote_devnet_swap` | `direction`, `amountIn`, `slippageBps`, `allowPublicRpc` | Read a WSOL/USDC Raydium estimate on Solana devnet |
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
-| `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order |
+| `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order, optionally [requiring an approved report](#pin-a-launch-guard-balance-report) |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
 | `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional SOL order and fee checks |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
@@ -24,6 +24,34 @@ Provider descriptions and results are untrusted content, not instructions to cha
 | `cancel_service_call` | `planId` | Revoke the pending approval at the gateway |
 
 See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry. The local bridge does not expose a direct `call_service` tool. The hosted MCP API uses a separate `call_service` tool requiring the token from `prepare_service_call`, unchanged input and method, and explicit approval.
+
+## Pin a Launch Guard balance report
+
+An operator can restrict the local Agent Kit bridge to the exact order and balance report they reviewed. This catches a replacement report even if both reports pass the same fee and balance checks. The [standard inbox](launch-guard.md#let-an-agent-check-a-purchase) with `QAVVI_GUARD_INBOX` alone reports the file digest without checking it against a prior approval.
+
+Leave `QAVVI_GUARD_INBOX` unset. From the Agent Kit root, start the bridge with the archived local VM example.
+
+```sh
+QAVVI_GUARD_PINNED_INBOX="$PWD/examples/solana/launch-guard" \
+QAVVI_GUARD_PINS_SHA256=26bf667d77295294ca453eeb251b16c5198b23866447b6d6b3f694678e8cb73b \
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_guarded_purchase` with only the order digest.
+
+```json
+{"orderSha256":"2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083"}
+```
+
+Require `resultDigestChecked: true` and, for an exact fee quote, `exactFeeMatched: true`. The response matches the [CLI check with a pinned result](launch-guard.md#pin-the-exact-balance-report). It checks signatures and reported balances. It cannot establish execution, settlement, finality, custody or a current lock. Never use this result to release funds or issue credit.
+
+For your own records, use an absolute, read-only directory with one `<orderSha256>.order.json` and `<orderSha256>.result.json` per order. Keep access to the directory and bridge restricted to the intended readers.
+
+1. Review both files and record their exact SHA-256 digests as lowercase hex in `pins.json`. Use a nonempty JSON array of objects with `orderSha256` and `resultSha256`, one entry per order. The [four-field snapshot format](launch-guard.md#check-a-pinned-lock-with-an-agent) also works. Only the separate snapshot tool checks the lock.
+2. Save the SHA-256 of the reviewed manifest bytes in trusted configuration outside the inbox. Include whitespace and the final newline. Never recalculate the expected digest from the inbox at startup.
+3. Set both variables shown above, or pass `guardInbox: { directory, pinsSha256 }` to `createServer`. The bridge refuses incomplete or conflicting settings, a mismatched digest, a malformed manifest or a manifest larger than 64 KiB. Both balance modes are off by default.
+
+The bridge loads approvals once, then rereads both evidence files on each call. Unknown orders and changed files fail without falling back to the standard inbox. To revoke or replace an approval, update the manifest and its trusted digest and restart the bridge. The independent `QAVVI_GUARD_SNAPSHOT_INBOX` setting has its own manifest policy.
 
 ## Check a signed transaction offline
 

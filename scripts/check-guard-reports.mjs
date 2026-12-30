@@ -18,7 +18,10 @@ import { readPacket } from "../cli/vote-input.mjs";
 import { inspectTypedTransaction } from "../src/capsules/typed-signers.js";
 import { fields } from "../src/capsules/wire.js";
 import { parseProjectJson } from "../src/project-json.mjs";
-import { createPurchaseSnapshotReader } from "../src/guarded-snapshot-inbox.mjs";
+import {
+  createGuardBalanceReader,
+  createPurchaseSnapshotReader,
+} from "../src/guarded-snapshot-inbox.mjs";
 import {
   prepareGuardedOrder,
   verifyGuardedOrderReport,
@@ -193,9 +196,19 @@ function exportPair({ token, order, record, snapshot, inspected }) {
 }
 
 function replayInbox(inbox, pins) {
-  writeNew(join(inbox, "pins.json"), JSON.stringify(pins, null, 2) + "\n");
+  const manifest = JSON.stringify(pins, null, 2) + "\n";
+  writeNew(join(inbox, "pins.json"), manifest);
+  const balance = createGuardBalanceReader({
+    directory: inbox,
+    pinsSha256: hash(manifest),
+  });
   const replay = createPurchaseSnapshotReader(inbox);
   for (const { orderSha256, resultSha256 } of pins) {
+    const checked = balance({ orderSha256 });
+    assert.equal(checked.resultDigestChecked, true);
+    assert.equal(checked.resultSha256, resultSha256);
+    assert.equal(checked.snapshotMatched, undefined);
+    assert.equal(checked.executionVerified, false);
     const report = replay({ orderSha256 });
     assert.equal(report.resultDigestChecked, true);
     assert.equal(report.resultSha256, resultSha256);

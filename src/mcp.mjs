@@ -9,9 +9,8 @@ import { createProtectedClient } from './protected-client.mjs';
 import { createTrustStore } from './trust-store.mjs';
 import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
-import { createPurchaseReader } from '../cli/guarded-report.mjs';
 import { createPublicAuditReader, createPublicPaymentReader, publicPaymentInput } from './public-payment-inbox.mjs';
-import { createPurchaseSnapshotReader, guardOrderInput } from './guarded-snapshot-inbox.mjs';
+import { createGuardBalanceReader, createPurchaseSnapshotReader, guardInboxFromEnvironment, guardOrderInput } from './guarded-snapshot-inbox.mjs';
 import { createReadinessReader, readinessFromEnvironment } from './readiness-mcp.mjs';
 
 export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, readiness, publicPaymentInbox, publicAuditInbox } = {}) {
@@ -46,9 +45,9 @@ export function createServer(client = createClient(), { protectedClient, guardIn
     }, wrap(verify));
   }
   if (guardInbox !== undefined) {
-    const verify = createPurchaseReader(guardInbox);
+    const verify = createGuardBalanceReader(guardInbox);
     server.registerTool('verify_guarded_purchase', {
-      description: 'Check both buyer and seller signatures and reported balance changes for a locally approved Launch Guard order. Use an order digest from your own records. Require exactFeeMatched to be true for an exact fee quote. A match cannot establish execution, finality or custody and must never authorize payment or credit.',
+      description: 'Check both buyer and seller signatures and reported balance changes for a locally approved Launch Guard order. Use an order digest from your own records. Require resultDigestChecked to be true for an operator-pinned report and exactFeeMatched to be true for an exact fee quote. A match cannot establish execution, finality or custody and must never authorize payment or credit.',
       inputSchema: guardOrderInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(verify));
@@ -105,7 +104,7 @@ export async function start() {
     protectedClient,
     publicPaymentInbox: process.env.QAVVI_PUBLIC_PAYMENT_INBOX,
     publicAuditInbox: process.env.QAVVI_PUBLIC_AUDIT_INBOX,
-    guardInbox: process.env.QAVVI_GUARD_INBOX,
+    guardInbox: guardInboxFromEnvironment(process.env),
     guardSnapshotInbox: process.env.QAVVI_GUARD_SNAPSHOT_INBOX,
     readiness: readinessFromEnvironment(process.env),
   }).connect(new StdioServerTransport());
