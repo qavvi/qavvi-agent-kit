@@ -331,7 +331,7 @@ node bin/qavvi.mjs call SERVICE_ID input.json --review-file review.json --approv
 | `execute_service_call` | Execute an approved plan once after rechecking its quote |
 | `cancel_service_call` | Revoke a pending approval at the gateway |
 
-For Launch Guard, [keep snapshot approvals fixed across restarts](docs/mcp-tools-reference.md#pin-a-launch-guard-snapshot-manifest) by storing the manifest digest outside the evidence folder. This prevents a replacement snapshot from changing the reported lock deadline without a new approval.
+For Launch Guard, [keep snapshot approvals fixed across restarts](docs/mcp-tools-reference.md#pin-a-launch-guard-snapshot-manifest) by storing the manifest digest outside the evidence folder. This prevents a replacement snapshot from changing the reported lock deadline without a new approval. In this checkout you can also [require a matching block time](docs/mcp-tools-reference.md#require-a-reported-block-time) before accepting a lock report.
 
 The CLI also supports provider configuration publishing and updates, plus local **ML-DSA-65 manifest signing and verification**. These are separate from the MCP tools.
 

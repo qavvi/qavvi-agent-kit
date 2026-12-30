@@ -22,6 +22,7 @@ import {
   verifyPurchaseSnapshotFiles,
 } from "../cli/guarded-report.mjs";
 import { createServer } from "../src/mcp.mjs";
+import { createPurchaseSnapshotReader } from "../src/guarded-snapshot-inbox.mjs";
 
 const example = resolve("examples/solana/launch-guard");
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
@@ -325,6 +326,89 @@ test("pinned snapshot startup requires an exact external digest and plain config
   unlinkSync(path);
   symlinkSync(join(example, "pins.json"), path);
   invalid(config);
+});
+
+test("required block time stays pinned across calls without accepting agent overrides", async (t) => {
+  const dir = inbox(t);
+  const timed = () => ({ ...pinnedInbox(dir), requireBlockTime: true });
+  const config = timed();
+  const missing = await connect(t, config);
+  delete config.requireBlockTime;
+  await rejected(missing);
+  const override = await call(missing, { orderSha256, requireBlockTime: false });
+  assert.equal(override.isError, true);
+  const report = file(dir, "result");
+  const record = read(report);
+  const { now } = read(file(dir, "snapshot"));
+  for (const blockTime of [null, now + 1, String(now)]) {
+    const bytes = JSON.stringify({ ...record, blockTime });
+    writeFileSync(report, bytes);
+    writeFileSync(join(dir, "pins.json"), JSON.stringify([{ ...pins, resultSha256: hash(bytes) }]));
+    await rejected(missing);
+    const strict = await connect(t, timed());
+    if (blockTime !== String(now)) {
+      await rejected(strict);
+      continue;
+    }
+    const ordinary = await connect(t, pinnedInbox(dir));
+    const baseline = JSON.parse((await call(ordinary)).content[0].text);
+    assert.equal(baseline.reportedBlockTimeStatus, "matched");
+    assert.ok(!Object.hasOwn(baseline, "blockTimeRequired"));
+    assert.deepEqual(JSON.parse((await call(strict)).content[0].text), {
+      ...baseline, blockTimeRequired: true,
+    });
+    writeFileSync(report, bytes + "\n");
+    await rejected(strict);
+  }
+  let reads = 0;
+  for (const guardSnapshotInbox of [
+    { directory: dir, requireBlockTime: true },
+    { ...timed(), requireBlockTime: false },
+    { ...timed(), requireBlockTime: "true" },
+    { ...timed(), get requireBlockTime() { reads++; return true; } },
+  ]) assert.throws(() => createServer({}, { guardSnapshotInbox }), { message: configError });
+  assert.equal(reads, 0);
+});
+
+test("required block time reader accepts only an explicit order digest", (t) => {
+  const dir = inbox(t);
+  const path = file(dir, "result");
+  const bytes = JSON.stringify({ ...read(path), blockTime: read(file(dir, "snapshot")).now });
+  writeFileSync(path, bytes);
+  writeFileSync(join(dir, "pins.json"), JSON.stringify([{ ...pins, resultSha256: hash(bytes) }]));
+  const verify = createPurchaseSnapshotReader({ ...pinnedInbox(dir), requireBlockTime: true });
+  assert.equal(verify({ orderSha256 }).blockTimeRequired, true);
+  let reads = 0;
+  for (const request of [
+    { orderSha256, requireBlockTime: false }, Object.create({ orderSha256 }),
+    { get orderSha256() { reads++; return orderSha256; } },
+  ]) assert.throws(() => verify(request), { message: failure });
+  assert.equal(reads, 0);
+});
+
+test("required block time stdio startup never falls back to another snapshot mode", async () => {
+  const flag = { QAVVI_GUARD_TIMED_SNAPSHOT_INBOX: example };
+  const env = { ...flag, QAVVI_GUARD_SNAPSHOT_PINS_SHA256: pinnedInbox(example).pinsSha256 };
+  const args = [resolve("bin/qavvi.mjs"), "mcp"];
+  for (const partial of [
+    flag,
+    { ...env, QAVVI_GUARD_SNAPSHOT_INBOX: example },
+    { ...env, QAVVI_GUARD_PINNED_SNAPSHOT_INBOX: example },
+    { ...env, QAVVI_GUARD_TIMED_SNAPSHOT_INBOX: "" },
+    { ...env, QAVVI_GUARD_SNAPSHOT_PINS_SHA256: wrong },
+  ]) {
+    const result = spawnSync(process.execPath, args, { env: partial, encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr.trim(), configError);
+  }
+  const client = new Client({ name: "required-block-time", version: "1" });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath, args, env }));
+    await rejected(client);
+  } finally {
+    await client.close();
+  }
 });
 
 test("pinned snapshot stdio settings stay independent and never select the standard inbox", async (t) => {

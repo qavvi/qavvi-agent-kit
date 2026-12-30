@@ -6,6 +6,7 @@ import {
   createPurchaseReader,
   verifyPurchaseFiles,
   verifyPurchaseSnapshotFiles,
+  verifyTimedPurchaseSnapshotFiles,
 } from "../cli/guarded-report.mjs";
 import { readPacket } from "../cli/vote-input.mjs";
 import { fields } from "./capsules/wire.js";
@@ -89,6 +90,22 @@ export function guardInboxFromEnvironment(env) {
 }
 
 export function guardSnapshotInboxFromEnvironment(env) {
+  // The separate directory setting keeps old bridges from silently accepting a missing time.
+  if ("QAVVI_GUARD_TIMED_SNAPSHOT_INBOX" in env) {
+    if ("QAVVI_GUARD_SNAPSHOT_INBOX" in env || "QAVVI_GUARD_PINNED_SNAPSHOT_INBOX" in env)
+      throw Error(snapshotError);
+    const setting = (name) => {
+      const prop = Object.getOwnPropertyDescriptor(env, name);
+      if (!prop?.enumerable || !Object.hasOwn(prop, "value") ||
+          typeof prop.value !== "string" || !prop.value) throw Error(snapshotError);
+      return prop.value;
+    };
+    return {
+      directory: setting("QAVVI_GUARD_TIMED_SNAPSHOT_INBOX"),
+      pinsSha256: setting("QAVVI_GUARD_SNAPSHOT_PINS_SHA256"),
+      requireBlockTime: true,
+    };
+  }
   return inboxSetting(
     env.QAVVI_GUARD_SNAPSHOT_INBOX,
     env.QAVVI_GUARD_PINNED_SNAPSHOT_INBOX,
@@ -122,19 +139,29 @@ export function createGuardBalanceReader(config) {
 
 export function createPurchaseSnapshotReader(config) {
   let lookup;
+  let verify = verifyPurchaseSnapshotFiles;
   try {
-    lookup =
-      typeof config === "string"
-        ? openInbox(config, snapshotPins)
-        : openPinnedInbox(config, snapshotPins);
+    if (typeof config === "string") {
+      lookup = openInbox(config, snapshotPins);
+    } else if ("requireBlockTime" in config) {
+      const { requireBlockTime, ...pins } = fields(config, ["directory", "pinsSha256", "requireBlockTime"]);
+      if (requireBlockTime !== true) throw Error();
+      lookup = openPinnedInbox(pins, snapshotPins);
+      verify = verifyTimedPurchaseSnapshotFiles;
+    } else {
+      lookup = openPinnedInbox(config, snapshotPins);
+    }
   } catch {
     throw Error(snapshotError);
   }
 
-  return ({ orderSha256 }) => {
+  return (request) => {
     try {
+      const { orderSha256 } = verify === verifyTimedPurchaseSnapshotFiles
+        ? fields(request, ["orderSha256"])
+        : request;
       const { base, pins } = lookup(orderSha256);
-      return verifyPurchaseSnapshotFiles(
+      return verify(
         base + ".order.json",
         base + ".result.json",
         pins.orderSha256,

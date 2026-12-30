@@ -69,7 +69,21 @@ export function verifyGuardedOrderReportBytes(
   input: GuardedOrder & GuardedResultBytes,
 ): GuardedSaleSettlement & GuardedResultDigest;
 
+type SnapshotBytes = Omit<GuardedSnapshotInput, "record"> & GuardedResultBytes;
+type RequiredBlockTime = {
+  readonly requireBlockTime: true;
+  readonly resultSha256: string;
+};
+
+/** Require a separately pinned report with a time matching the snapshot clock. */
+export function verifyGuardedOrderSnapshotBytes(
+  input: SnapshotBytes & RequiredBlockTime,
+): GuardedSnapshotReport & GuardedResultDigest & {
+  readonly reportedBlockTimeStatus: "matched";
+  readonly resultDigestChecked: true;
+  readonly blockTimeRequired: true;
+};
 /** Require the separate capture and build pins in addition to the raw report. */
 export function verifyGuardedOrderSnapshotBytes(
-  input: Omit<GuardedSnapshotInput, "record"> & GuardedResultBytes,
-): GuardedSnapshotReport & GuardedResultDigest;
+  input: SnapshotBytes & (RequiredBlockTime | { readonly requireBlockTime?: never }),
+): GuardedSnapshotReport & GuardedResultDigest & { readonly blockTimeRequired?: true };

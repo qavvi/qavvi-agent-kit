@@ -237,24 +237,31 @@ const resultLimit = 131072;
 function verifyOrderBytes(input, verify) {
   try {
     const pinned = Object.hasOwn(input, "resultSha256");
-    const { resultBytes, resultSha256: expected, ...order } = fields(input, [
+    const timed = "requireBlockTime" in input;
+    if (timed) check(pinned && verify === verifyGuardedOrderSnapshot);
+    const { resultBytes, resultSha256: expected, requireBlockTime, ...order } = fields(input, [
       "orderJson",
       "orderSha256",
       "resultBytes",
       ...(pinned ? ["resultSha256"] : []),
+      ...(timed ? ["requireBlockTime"] : []),
       ...(verify === verifyGuardedOrderSnapshot
         ? ["snapshotJson", "snapshotSha256", "programSha256"]
         : []),
     ]);
+    if (timed) check(requireBlockTime === true);
     const bytes = copyEvidence(resultBytes, resultLimit);
     const resultSha256 = digest(bytes);
     check(!pinned || expected === resultSha256);
     const record = parseProjectJson(bytes, resultLimit);
     const report = verify({ ...order, record });
+    // Only the snapshot verifier compares the approved report with the bank clock.
+    if (timed) check(report.reportedBlockTimeStatus === "matched");
     return Object.freeze({
       ...report,
       resultSha256,
       ...(pinned && { resultDigestChecked: true }),
+      ...(timed && { blockTimeRequired: true }),
     });
   } catch (error) {
     // SyntaxError from the JSON parser can contain private report text.

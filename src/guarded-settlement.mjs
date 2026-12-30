@@ -123,7 +123,9 @@ function inspectRecord(record, tx, encoded, condition) {
       "Unexpected account keys.",
     );
   }
-  return { slot: Number(slot), meta, blockTime: result.blockTime ?? null };
+  // A missing time must stay unavailable even if a host defines a default.
+  const blockTime = Object.hasOwn(result, "blockTime") ? result.blockTime : null;
+  return { slot: Number(slot), meta, blockTime: blockTime ?? null };
 }
 
 // Approval and replay must parse the same policy. A present but invalid quote

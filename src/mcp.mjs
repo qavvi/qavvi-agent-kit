@@ -61,7 +61,7 @@ export function createServer(client = createClient(), { protectedClient, guardIn
   if (guardSnapshotInbox !== undefined) {
     const verify = createPurchaseSnapshotReader(guardSnapshotInbox);
     server.registerTool('verify_guarded_purchase_snapshot', {
-      description: 'Check a locally approved Launch Guard order, signatures, reported balances and token lock through the buyer’s deadline against a pinned snapshot. Use the order digest from your records. Require exactFeeMatched to be true for an exact fee quote. This cannot prove program execution, finality or custody. Never use it to authorize payment or credit.',
+      description: 'Check a locally approved Launch Guard order, signatures, reported balances and token lock through the buyer’s deadline against a pinned snapshot. Use the order digest from your records. Require exactFeeMatched to be true for an exact fee quote. For mandatory clock agreement require blockTimeRequired to be true and reportedBlockTimeStatus to be matched. This cannot prove program execution, finality or custody. Never use it to authorize payment or credit.',
       inputSchema: guardOrderInput,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(verify));

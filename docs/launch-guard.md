@@ -80,7 +80,7 @@ Keep the order digest at approval time. Select the allowed program digest from a
 
 The signed order fixes the terms of a purchase. You can also check that a later replay uses the exact report you previously accepted. Save its SHA-256 separately at that time, including any final newline in the bytes you hash. Recomputing the expected digest from the file under review would allow a replacement to pass.
 
-Both commands below use the synthetic VM recording. Run them from the updated source checkout. The `--result-sha256` flag is unavailable in the 0.37.0 release. It takes 64 lowercase hexadecimal characters and must come last, after all required arguments.
+Both commands below use the synthetic VM recording. Run them from the updated source checkout. The `--result-sha256` flag is unavailable in the 0.37.0 release. It takes 64 lowercase hexadecimal characters and follows all required arguments.
 
 ```sh
 id=2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083
@@ -97,6 +97,21 @@ node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json"
 On success, both commands print `resultSha256`. Only a successful pinned check adds `resultDigestChecked: true`. A mismatch exits with status 1 and no JSON output. All signature, balance and applicable lock checks still run on matching bytes.
 
 A matching digest cannot prove that the reporter told the truth, that the program ran or that the trade settled. For example, the balance check accepts slots within the approved window. The snapshot check also requires the exact slot of the capture.
+
+### Require a matching block time
+
+If your workflow needs a second timestamp for the lock deadline, use this checkout’s `verify-snapshot` with `--require-block-time` after the result pin. Keep the variables from [the pinned example](#pin-the-exact-balance-report).
+
+```sh
+node cli/launch-guard.mjs verify-snapshot "$base.order.json" "$base.result.json" "$id" \
+  "$base.snapshot.json" "$capture" "$program" --result-sha256 "$report" --require-block-time
+```
+
+**Expect exit 1 and no JSON for this VM recording.** Its report omits `blockTime`. The default check above accepts a missing or null time. Both modes reject a conflicting time. Never fill in missing evidence from the snapshot.
+
+For the SDK built from this checkout, add `requireBlockTime: true` and the independently saved `resultSha256` to [the byte reader](#check-a-report-in-a-browser). Only `verifyGuardedOrderSnapshotBytes` supports this option. The report must supply the same Unix second as the pinned snapshot’s `now`, as an integer or its decimal string. Omit the option to retain the default check.
+
+Require `blockTimeRequired: true`, `resultDigestChecked: true` and `reportedBlockTimeStatus: "matched"` for a strict pass. Balance checks alone cannot meet this requirement. Agreement between the two files cannot establish an independent clock, execution or current custody.
 
 ## Check a report in a browser
 
@@ -192,7 +207,7 @@ The MCP server requires the full Agent Kit. From that checkout, try the archived
 QAVVI_GUARD_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" node bin/qavvi.mjs mcp
 ```
 
-The result matches [the CLI snapshot check with the report pinned](#pin-the-exact-balance-report). The snapshot tool always requires the operator's result digest and returns `resultDigestChecked: true` on success. The balance-only tool does not check a result pin. For this recording, `snapshotMatched` is true, `locked` is `"50000000"` raw units, `pendingAmount` is `"0"` and `horizonEnd` is `1800003600`. These are simulated values. The report stays scoped to `reported-balances`. It cannot establish program execution, settlement, finality, custody or the current lock.
+The result matches [the CLI snapshot check with the report pinned](#pin-the-exact-balance-report). The snapshot tool always requires the operator's result digest and returns `resultDigestChecked: true` on success. The standard balance inbox checks no result pin. The separate pinned balance inbox checks the result digest but cannot check a lock. For this recording, `snapshotMatched` is true, `locked` is `"50000000"` raw units, `pendingAmount` is `"0"` and `horizonEnd` is `1800003600`. These are simulated values. The report stays scoped to `reported-balances`. It cannot establish program execution, settlement, finality, custody or the current lock.
 
 For your own replay, use an absolute, operator-controlled directory. Keep it and its parent directories protected from writes by the agent and evidence providers. Store `<orderSha256>.order.json`, `<orderSha256>.result.json` and `<orderSha256>.snapshot.json` as regular files beside [pins.json](../examples/solana/launch-guard/pins.json). The manifest is a nonempty JSON array with one entry per approved order and exactly four lowercase SHA-256 digests per entry.
 

@@ -82,7 +82,8 @@ export function verifyPurchaseFiles(
 
 // The order, snapshot and program pins remain mandatory even if the caller
 // also pins the report. Never fall back to balance-only checks on failure.
-export function verifyPurchaseSnapshotFiles(
+function snapshotFiles(
+  requireBlockTime,
   orderFile,
   resultFile,
   orderSha256,
@@ -102,6 +103,7 @@ export function verifyPurchaseSnapshotFiles(
     );
     const verified = verifyGuardedOrderSnapshotBytes({
       ...input,
+      ...(requireBlockTime && { requireBlockTime: true }),
       snapshotJson: decode(readPacket(snapshotFile, 65536)),
       snapshotSha256,
       programSha256,
@@ -110,6 +112,7 @@ export function verifyPurchaseSnapshotFiles(
       ...summary(verified, orderSha256),
       snapshotMatched: verified.snapshotMatched,
       reportedBlockTimeStatus: verified.reportedBlockTimeStatus,
+      ...(requireBlockTime && { blockTimeRequired: verified.blockTimeRequired }),
       snapshotSha256: verified.snapshotSha256,
       programSha256: verified.programSha256,
       programExecutionVerified: verified.programExecutionVerified,
@@ -124,6 +127,9 @@ export function verifyPurchaseSnapshotFiles(
     throw new Error("Could not verify the local guarded purchase snapshot.");
   }
 }
+
+export const verifyPurchaseSnapshotFiles = snapshotFiles.bind(null, false);
+export const verifyTimedPurchaseSnapshotFiles = snapshotFiles.bind(null, true);
 
 export function createPurchaseReader(directory) {
   if (

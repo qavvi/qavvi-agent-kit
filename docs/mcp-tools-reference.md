@@ -77,6 +77,20 @@ For your own directory, review the order, result, snapshot and program build. Ev
 
 Set both snapshot variables together. A missing or conflicting setting, a malformed manifest or a digest mismatch stops startup. The bridge keeps approvals fixed in memory and rereads evidence on each call. To replace or revoke an approval, update the manifest and trusted digest and restart. The balance tool remains independent. Never substitute its result for a failed lock check.
 
+### Require a reported block time
+
+Use this checkout’s strict snapshot inbox when a missing time should fail the check. It requires the same independently saved manifest digest as the pinned inbox. Leave both `QAVVI_GUARD_SNAPSHOT_INBOX` and `QAVVI_GUARD_PINNED_SNAPSHOT_INBOX` unset.
+
+```sh
+QAVVI_GUARD_TIMED_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" \
+QAVVI_GUARD_SNAPSHOT_PINS_SHA256=26bf667d77295294ca453eeb251b16c5198b23866447b6d6b3f694678e8cb73b \
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_guarded_purchase_snapshot` with the same order digest as above. **Expect a tool error on this VM example.** Its result omits `blockTime`. Missing, null or conflicting times fail even with all four approvals. A matching time must agree with the snapshot’s `now` to the second. The agent cannot supply a timestamp or turn off the check.
+
+Embedded servers can use `guardSnapshotInbox: { directory, pinsSha256, requireBlockTime: true }`. Ask for `blockTimeRequired: true`, `resultDigestChecked: true` and `reportedBlockTimeStatus: "matched"` on success. Treat an absent marker as a failure. These are the same [clock checks as the SDK and CLI](launch-guard.md#require-a-matching-block-time). Matching files cannot prove independent observation, live custody or finality.
+
 ## Check a signed transaction offline
 
 An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. An operator can also require a fee limit and replay reported balances offline. Neither check establishes execution or settlement.
