@@ -87,6 +87,9 @@ export interface QuantumSimulationOptions
     EdgenetSimulationOptions {
   /** Check the signed v2 message ID before any request. Re-signing can preserve this ID. */
   readonly expectedTransactionId?: string;
+  /** Reject before any RPC if the planned attempts cannot meet minSamples.
+   * Defaults to false so callers can still measure an undersized batch. */
+  readonly requireFeasibleSamples?: boolean;
 }
 export interface QuantumSimulation {
   readonly transactionId: string;

@@ -21,6 +21,57 @@ const paths = [
   ["snapshot", snapshot, guard.verifyGuardedOrderSnapshot, guard.verifyGuardedOrderSnapshotBytes],
 ];
 
+test("an inherited block time cannot turn a missing observation into a match", () => {
+  const { now } = JSON.parse(snapshot.snapshotJson);
+  const input = { ...snapshot, resultBytes: raw, resultSha256 };
+  let reads = 0;
+  const prior = Object.getOwnPropertyDescriptor(Object.prototype, "blockTime");
+  try {
+    Object.defineProperty(Object.prototype, "blockTime", {
+      configurable: true,
+      get() { reads++; return now; },
+    });
+    const report = guard.verifyGuardedOrderSnapshotBytes(input);
+    assert.equal(report.reportedBlockTimeStatus, "unavailable");
+    assert.throws(() => guard.verifyGuardedOrderSnapshotBytes({ ...input, requireBlockTime: true }));
+    assert.equal(reads, 0);
+  } finally {
+    if (prior) Object.defineProperty(Object.prototype, "blockTime", prior);
+    else delete Object.prototype.blockTime;
+  }
+});
+
+test("required block time must match the pinned snapshot in the exact approved bytes", () => {
+  const { now } = JSON.parse(snapshot.snapshotJson);
+  const verify = guard.verifyGuardedOrderSnapshotBytes;
+  const bytes = (blockTime) => Buffer.from(JSON.stringify({ ...record, blockTime }));
+  const pinned = (resultBytes) => ({ ...snapshot, resultBytes, resultSha256: hash(resultBytes) });
+  for (const blockTime of [now, String(now)]) {
+    const input = pinned(bytes(blockTime));
+    const original = verify(input);
+    assert.equal(original.reportedBlockTimeStatus, "matched");
+    assert.ok(!Object.hasOwn(original, "blockTimeRequired"));
+    const strict = { ...input, requireBlockTime: true };
+    assert.deepEqual(verify(strict), { ...original, blockTimeRequired: true });
+    assert.throws(() => verify({ ...strict, resultSha256 }));
+    assert.throws(() => verify({ ...strict, programSha256: resultSha256 }));
+    assert.throws(() => verify({ ...strict, resultBytes: Buffer.concat([input.resultBytes, Buffer.of(32)]) }));
+    assert.throws(() => verify({ ...snapshot, resultBytes: input.resultBytes, requireBlockTime: true }));
+    for (const requireBlockTime of [false, "true", null, undefined, 1])
+      assert.throws(() => verify({ ...input, requireBlockTime }));
+    let reads = 0;
+    assert.throws(() => verify({ ...input, get requireBlockTime() { reads++; return true; } }));
+    assert.equal(reads, 0);
+    assert.throws(() => guard.verifyGuardedOrderReportBytes({
+      ...order, resultBytes: input.resultBytes, resultSha256: input.resultSha256, requireBlockTime: true,
+    }));
+  }
+  for (const resultBytes of [
+    raw, bytes(null), bytes(now - 1), bytes(now + 1), bytes("0" + now), bytes(true),
+    Buffer.from(bytes(now).toString().replace('"blockTime":' + now, '"blockTime":' + now + ".000000001")),
+  ]) assert.throws(() => verify({ ...pinned(resultBytes), requireBlockTime: true }));
+});
+
 for (const [name, input, verifyObject, verifyBytes] of paths) {
   test(name + " verifies only the supplied view, with optional exact identity", (t) => {
     const network = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected network"));

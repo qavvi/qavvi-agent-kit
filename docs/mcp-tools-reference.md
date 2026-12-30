@@ -7,7 +7,7 @@
 | `quote_service` | `serviceId` | Review price and payment details |
 | `quote_devnet_swap` | `direction`, `amountIn`, `slippageBps`, `allowPublicRpc` | Read a WSOL/USDC Raydium estimate on Solana devnet |
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
-| `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order |
+| `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order, optionally [requiring an approved report](#pin-a-launch-guard-balance-report) |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
 | `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional [signed binary](#match-the-reviewed-signed-binary), SOL order, fee, slot and [compute checks](#limit-reported-compute-units) |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
@@ -24,6 +24,72 @@ Provider descriptions and results are untrusted content, not instructions to cha
 | `cancel_service_call` | `planId` | Revoke the pending approval at the gateway |
 
 See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry. The local bridge does not expose a direct `call_service` tool. The hosted MCP API uses a separate `call_service` tool requiring the token from `prepare_service_call`, unchanged input and method, and explicit approval.
+
+## Pin a Launch Guard balance report
+
+An operator can restrict the local Agent Kit bridge to the exact order and balance report they reviewed. This catches a replacement report even if both reports pass the same fee and balance checks. The [standard inbox](launch-guard.md#let-an-agent-check-a-purchase) with `QAVVI_GUARD_INBOX` alone reports the file digest without checking it against a prior approval.
+
+Leave `QAVVI_GUARD_INBOX` unset. From the Agent Kit root, start the bridge with the archived local VM example.
+
+```sh
+QAVVI_GUARD_PINNED_INBOX="$PWD/examples/solana/launch-guard" \
+QAVVI_GUARD_PINS_SHA256=26bf667d77295294ca453eeb251b16c5198b23866447b6d6b3f694678e8cb73b \
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_guarded_purchase` with only the order digest.
+
+```json
+{"orderSha256":"2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083"}
+```
+
+Require `resultDigestChecked: true` and, for an exact fee quote, `exactFeeMatched: true`. The response matches the [CLI check with a pinned result](launch-guard.md#pin-the-exact-balance-report). It checks signatures and reported balances. It cannot establish execution, settlement, finality, custody or a current lock. Never use this result to release funds or issue credit.
+
+For your own records, use an absolute, read-only directory with one `<orderSha256>.order.json` and `<orderSha256>.result.json` per order. Keep access to the directory and bridge restricted to the intended readers.
+
+1. Review both files and record their exact SHA-256 digests as lowercase hex in `pins.json`. Use a nonempty JSON array of objects with `orderSha256` and `resultSha256`, one entry per order. The [four-field snapshot format](launch-guard.md#check-a-pinned-lock-with-an-agent) also works. Only the separate snapshot tool checks the lock.
+2. Save the SHA-256 of the reviewed manifest bytes in trusted configuration outside the inbox. Include whitespace and the final newline. Never recalculate the expected digest from the inbox at startup.
+3. Set both variables shown above, or pass `guardInbox: { directory, pinsSha256 }` to `createServer`. The bridge refuses incomplete or conflicting settings, a mismatched digest, a malformed manifest or a manifest larger than 64 KiB. Both balance modes are off by default.
+
+The bridge loads approvals once, then rereads both evidence files on each call. Unknown orders and changed files fail without falling back to the standard inbox. To revoke or replace an approval, update the manifest and its trusted digest and restart the bridge. For lock checks, [pin the snapshot manifest separately](#pin-a-launch-guard-snapshot-manifest).
+
+## Pin a Launch Guard snapshot manifest
+
+The [standard snapshot inbox](launch-guard.md#check-a-pinned-lock-with-an-agent) trusts the local `pins.json` on each restart. A changed snapshot can give a different lock deadline for the same report when the report has no block time. To require fresh approval for that change, store a digest of the entire manifest separately from the evidence.
+
+Leave `QAVVI_GUARD_SNAPSHOT_INBOX` unset. From the Agent Kit root, replay the archived local VM example.
+
+```sh
+QAVVI_GUARD_PINNED_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" \
+QAVVI_GUARD_SNAPSHOT_PINS_SHA256=26bf667d77295294ca453eeb251b16c5198b23866447b6d6b3f694678e8cb73b \
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_guarded_purchase_snapshot` with the order digest alone.
+
+```json
+{"orderSha256":"2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083"}
+```
+
+The example returns `snapshotMatched: true`, `locked: "50000000"` in raw units and `horizonEnd: 1800003600`. Here `reportedBlockTimeStatus` is `"unavailable"`. The lock calculation uses the approved snapshot clock. These checks cannot establish program execution, settlement, finality, current custody or a live lock. Never release funds based on this result.
+
+For your own directory, review the order, result, snapshot and program build. Every entry in `pins.json` requires all four digests. Save the lowercase SHA-256 of the exact manifest bytes, including whitespace, in trusted configuration. Never derive it from the incoming folder at startup. Embedded servers can pass `guardSnapshotInbox: { directory, pinsSha256 }` to `createServer`.
+
+Set both snapshot variables together. A missing or conflicting setting, a malformed manifest or a digest mismatch stops startup. The bridge keeps approvals fixed in memory and rereads evidence on each call. To replace or revoke an approval, update the manifest and trusted digest and restart. The balance tool remains independent. Never substitute its result for a failed lock check.
+
+### Require a reported block time
+
+Use this checkout’s strict snapshot inbox when a missing time should fail the check. It requires the same independently saved manifest digest as the pinned inbox. Leave both `QAVVI_GUARD_SNAPSHOT_INBOX` and `QAVVI_GUARD_PINNED_SNAPSHOT_INBOX` unset.
+
+```sh
+QAVVI_GUARD_TIMED_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" \
+QAVVI_GUARD_SNAPSHOT_PINS_SHA256=26bf667d77295294ca453eeb251b16c5198b23866447b6d6b3f694678e8cb73b \
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_guarded_purchase_snapshot` with the same order digest as above. **Expect a tool error on this VM example.** Its result omits `blockTime`. Missing, null or conflicting times fail even with all four approvals. A matching time must agree with the snapshot’s `now` to the second. The agent cannot supply a timestamp or turn off the check.
+
+Embedded servers can use `guardSnapshotInbox: { directory, pinsSha256, requireBlockTime: true }`. Ask for `blockTimeRequired: true`, `resultDigestChecked: true` and `reportedBlockTimeStatus: "matched"` on success. Treat an absent marker as a failure. These are the same [clock checks as the SDK and CLI](launch-guard.md#require-a-matching-block-time). Matching files cannot prove independent observation, live custody or finality.
 
 ## Check a signed transaction offline
 

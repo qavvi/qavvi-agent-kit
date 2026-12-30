@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import {
   verifyPurchaseFiles,
   verifyPurchaseSnapshotFiles,
+  verifyTimedPurchaseSnapshotFiles,
 } from "./guarded-report.mjs";
 import { pathToFileURL } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
@@ -241,12 +242,18 @@ if (
   const snapshot = command === "verify-snapshot";
   const required = snapshot ? 6 : 3;
   const flag = args.indexOf("--result-sha256");
-  const valid = flag === -1
-    ? args.length === required
-    : flag === required && args.length === required + 2;
+  const timed = args.indexOf("--require-block-time");
+  const valid = timed === -1
+    ? (flag === -1 && args.length === required) ||
+      (flag === required && args.length === required + 2)
+    : snapshot && flag === required && timed === required + 2 && args.length === timed + 1;
   if ((snapshot || command === "verify") && valid) {
     try {
-      const verify = snapshot ? verifyPurchaseSnapshotFiles : verifyPurchaseFiles;
+      let verify = snapshot ? verifyPurchaseSnapshotFiles : verifyPurchaseFiles;
+      if (timed !== -1) {
+        args.pop();
+        verify = verifyTimedPurchaseSnapshotFiles;
+      }
       if (flag !== -1) args.splice(flag, 1);
       console.log(JSON.stringify(verify(...args), null, 2));
     } catch {
@@ -259,7 +266,7 @@ if (
     }
   } else if (command !== "--demo" || args.length !== 0) {
     console.error(
-      "Usage: qavvi-launch-guard --demo | verify order.json result.json order-sha256 [--result-sha256 HEX] | verify-snapshot order.json result.json order-sha256 snapshot.json snapshot-sha256 program-sha256 [--result-sha256 HEX]",
+        "Usage: qavvi-launch-guard --demo | verify order.json result.json order-sha256 [--result-sha256 HEX] | verify-snapshot order.json result.json order-sha256 snapshot.json snapshot-sha256 program-sha256 [--result-sha256 HEX [--require-block-time]]",
     );
     process.exitCode = 1;
   } else {

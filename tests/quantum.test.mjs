@@ -251,3 +251,71 @@ test("invalid policy or wire fails before network I/O and wrong genesis stops si
   await assert.rejects(simulate(wire(native)), /genesis/);
   assert.deepEqual(calls, ["getGenesisHash"]);
 });
+
+test("strict simulation rejects impossible sample plans before fetch or progress", async () => {
+  const input = wire(native);
+  let progress = 0;
+  for (const plan of [
+    { samples: 1, minSamples: 2 },
+    { minSamples: 4 }, // Edgenet defaults to three attempts.
+    { samples: 10, minSamples: 11 },
+    { samples: 10, minSamples: 400_000 },
+  ]) {
+    const options = Object.freeze({
+      ...plan,
+      requireFeasibleSamples: true,
+      onProgress: () => progress++,
+    });
+    await assert.rejects(simulate(input, options), {
+      name: "RangeError",
+      message: /cannot meet minSamples/,
+    });
+  }
+  assert.equal(progress, 0);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("simulation requires explicit boolean sample policy and valid counts", async () => {
+  const input = wire(native);
+  for (const value of [undefined, null, 0, 1, "false", "true"])
+    await assert.rejects(simulate(input, { requireFeasibleSamples: value }));
+  await assert.rejects(
+    simulate(input, {
+      get requireFeasibleSamples() {
+        assert.fail("getter");
+      },
+    }),
+    /explicit inputs/,
+  );
+  const strict = { requireFeasibleSamples: true };
+  for (const samples of [0, 11, 1.5, "3", null])
+    await assert.rejects(simulate(input, { ...strict, samples }));
+  await assert.rejects(simulate(input, { ...strict, minSamples: 0 }));
+  await assert.rejects(
+    simulate(input, { ...strict, expectedTransactionId: "0".repeat(64) }),
+    /expected transaction ID/,
+  );
+  assert.throws(() => measure([native], strict), /Unknown transaction option/);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("feasibility is opt-in and never increases the number of samples", async () => {
+  const input = wire(native);
+  const calls = mockEdgenet([150, 150, 150, -1]);
+  const plan = { samples: 1, minSamples: 2 };
+  for (const options of [plan, { ...plan, requireFeasibleSamples: false }]) {
+    const failed = await simulate(input, options);
+    assert.equal(failed.passes, false);
+    assert.equal(failed.budget.count, 1);
+    assert.equal(failed.budget.recommendedLimit, null);
+  }
+  const exact = { samples: 1, minSamples: 1, requireFeasibleSamples: true };
+  assert.equal((await simulate(input, exact)).passes, true);
+  const incomplete = await simulate(input, exact);
+  assert.equal(incomplete.passes, false);
+  assert.equal(incomplete.budget, null);
+  assert.deepEqual(
+    calls,
+    Array(4).fill(["getGenesisHash", "simulateTransaction"]).flat(),
+  );
+});

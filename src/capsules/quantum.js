@@ -7,7 +7,7 @@ import { signedWireFromJson } from "./readiness-execution.js";
 import { auditQuantumTransaction } from "./pq-audit.js";
 import { planQuantumBudget, compareQuantumBudgets } from "./pq-budget.js";
 import { inspectReadiness } from "./readiness-inspect.js";
-import { benchmarkEdgenet } from "./readiness-simulate.js";
+import { benchmarkEdgenet, edgenetSampleCount } from "./readiness-simulate.js";
 
 export { auditQuantumTransaction, planQuantumBudget, compareQuantumBudgets };
 
@@ -214,7 +214,24 @@ export async function simulateQuantumBudget(input, options = {}) {
     "signal",
     "onProgress",
     "expectedTransactionId",
+    "requireFeasibleSamples",
   ]);
+  if (Object.hasOwn(simulationOptions, "requireFeasibleSamples")) {
+    const strict = simulationOptions.requireFeasibleSamples;
+    if (typeof strict !== "boolean")
+      throw Error("Expected a boolean sample feasibility requirement.");
+    delete simulationOptions.requireFeasibleSamples;
+    if (strict) {
+      const count = edgenetSampleCount(
+        Object.hasOwn(simulationOptions, "samples")
+          ? simulationOptions.samples
+          : undefined,
+      );
+      if (Object.hasOwn(limits, "minSamples") && count < limits.minSamples)
+        throw RangeError("Requested Edgenet samples cannot meet minSamples.");
+      simulationOptions.samples = count;
+    }
+  }
   if (
     !(input instanceof Uint8Array) ||
     !ArrayBuffer.isView(input) ||

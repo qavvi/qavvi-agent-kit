@@ -144,6 +144,42 @@ for (const [command, files, verify] of [
   });
 }
 
+test("required block time is a pinned snapshot check only", (t) => {
+  const flag = "--require-block-time";
+  const pin = "--result-sha256";
+  const path = join(scratch(t), "private-time.json");
+  const record = JSON.parse(readFileSync(result));
+  const { now } = JSON.parse(bytes);
+  const files = args.with(1, path);
+  const reject = (input, command) => {
+    const reply = run(input, command);
+    assert.equal(reply.status, 1);
+    assert.equal(reply.stdout, "");
+    assert.doesNotMatch(reply.stderr, /private-time|[0-9a-f]{64}|1800000000/);
+  };
+  reject([...args, pin, balances.resultSha256, flag]);
+  for (const blockTime of [null, now - 1, now]) {
+    const text = JSON.stringify({ ...record, blockTime });
+    writeFileSync(path, text);
+    const pinned = [...files, pin, hash(text)];
+    if (blockTime !== now) {
+      reject([...pinned, flag]);
+      continue;
+    }
+    const checked = run([...pinned, flag]);
+    assert.equal(checked.status, 0, checked.stderr);
+    assert.equal(checked.stderr, "");
+    assert.deepEqual(JSON.parse(checked.stdout), {
+      ...verifyPurchaseSnapshotFiles(...files, hash(text)), blockTimeRequired: true,
+    });
+    reject([...files, flag]);
+    reject([...files, flag, pin, hash(text)]);
+    reject([...files, pin, balances.resultSha256, flag]);
+    reject([...pinned, flag, flag]);
+    reject([...files.slice(0, 3), pin, hash(text), flag], "verify");
+  }
+});
+
 test("the file reader compares the result digest before decoding untrusted JSON", (t) => {
   const path = join(scratch(t), "private-malformed.json");
   writeFileSync(path, "{");

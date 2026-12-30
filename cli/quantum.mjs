@@ -26,7 +26,7 @@ const help = `qavvi-quantum measure FILE...
 qavvi-quantum verify FILE [--state STATE.json] [--policy POLICY.json] [--wire signed.bin]
 qavvi-quantum compare --baseline BEFORE.json AFTER.json [--max-regression-bps N]
 qavvi-quantum budget CU...
-qavvi-quantum simulate --edgenet FILE [--samples N]
+qavvi-quantum simulate --edgenet FILE [--samples N] [--require-feasible-samples]
   [--expect-id ID] [--transaction-sha256 HEX] [--require-evidence-pins]
 
 All commands accept --max-cu N, --headroom-bps N and --min-samples N.
@@ -41,6 +41,9 @@ embedded signatures. Nothing is signed or broadcast. No command proves finality.
 Before any request, --expect-id checks the signed v2 message ID and
 --transaction-sha256 checks the entire file, including JSON whitespace.
 Use 64 lowercase hex digits for each. --require-evidence-pins requires the file digest.
+
+--require-feasible-samples rejects a plan before RPC if --samples (default 3,
+range 1 to 10) is below --min-samples (default 1). It never adds attempts.
 
 Exit 0 means passed, 1 means a gate or simulation failed and 2 means invalid input.`;
 
@@ -114,6 +117,7 @@ async function run(mode, ...args) {
     Object.assign(options, {
       edgenet: { type: "boolean" },
       samples: string,
+      "require-feasible-samples": { type: "boolean" },
       "expect-id": string,
       "transaction-sha256": string,
       "require-evidence-pins": { type: "boolean" },
@@ -179,6 +183,8 @@ async function run(mode, ...args) {
     });
   }
   check(mode === "simulate" && values.edgenet === true);
+  if (seen.has("require-feasible-samples"))
+    settings.requireFeasibleSamples = true;
   if (seen.has("expect-id"))
     settings.expectedTransactionId = values["expect-id"];
   const wire = simulationWire(
