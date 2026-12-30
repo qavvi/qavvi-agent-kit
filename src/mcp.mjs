@@ -10,7 +10,13 @@ import { createTrustStore } from './trust-store.mjs';
 import { devnetQuoteInput, devnetSwapQuote } from './devnet-swap-quote.mjs';
 import { mainnetQuoteInput, mainnetSwapQuote } from './mainnet-swap-quote.mjs';
 import { createPublicAuditReader, createPublicPaymentReader, publicPaymentInput } from './public-payment-inbox.mjs';
-import { createGuardBalanceReader, createPurchaseSnapshotReader, guardInboxFromEnvironment, guardOrderInput } from './guarded-snapshot-inbox.mjs';
+import {
+  createGuardBalanceReader,
+  createPurchaseSnapshotReader,
+  guardInboxFromEnvironment,
+  guardOrderInput,
+  guardSnapshotInboxFromEnvironment,
+} from './guarded-snapshot-inbox.mjs';
 import { createReadinessReader, readinessFromEnvironment } from './readiness-mcp.mjs';
 
 export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, readiness, publicPaymentInbox, publicAuditInbox } = {}) {
@@ -105,7 +111,7 @@ export async function start() {
     publicPaymentInbox: process.env.QAVVI_PUBLIC_PAYMENT_INBOX,
     publicAuditInbox: process.env.QAVVI_PUBLIC_AUDIT_INBOX,
     guardInbox: guardInboxFromEnvironment(process.env),
-    guardSnapshotInbox: process.env.QAVVI_GUARD_SNAPSHOT_INBOX,
+    guardSnapshotInbox: guardSnapshotInboxFromEnvironment(process.env),
     readiness: readinessFromEnvironment(process.env),
   }).connect(new StdioServerTransport());
 }

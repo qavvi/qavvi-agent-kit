@@ -227,6 +227,156 @@ test("pinned balance stdio configuration never falls back to unpinned verificati
   }
 });
 
+test("pinned snapshot approvals survive restarts even when a new clock fits the report", async (t) => {
+  const dir = inbox(t);
+  const config = pinnedInbox(dir);
+  const current = await connect(t, config);
+  const report = async (client) =>
+    JSON.parse((await call(client)).content[0].text);
+  const original = await report(current);
+  assert.equal(original.reportedBlockTimeStatus, "unavailable");
+  const snapshotFile = file(dir, "snapshot");
+  const oldBytes = readFileSync(snapshotFile);
+  const changed = JSON.stringify({
+    ...read(snapshotFile),
+    now: original.now + 1,
+  });
+  writeFileSync(snapshotFile, changed);
+  writeFileSync(
+    join(dir, "pins.json"),
+    JSON.stringify([{ ...pins, snapshotSha256: hash(changed) }]),
+  );
+  await rejected(current);
+  assert.throws(() => createServer({}, { guardSnapshotInbox: config }), {
+    message: configError,
+  });
+  // The standard directory trusts the refreshed manifest after a restart.
+  const refreshed = await report(await connect(t, dir));
+  assert.equal(refreshed.resultSha256, original.resultSha256);
+  assert.equal(refreshed.horizonEnd, original.horizonEnd + 1);
+  const approved = await connect(t, pinnedInbox(dir));
+  assert.deepEqual(await report(approved), refreshed);
+  writeFileSync(snapshotFile, oldBytes);
+  await rejected(approved);
+  assert.deepEqual(await report(current), original);
+});
+
+test("pinned snapshot mode retains all four approvals and rejects a mismatched lock", async (t) => {
+  const dir = inbox(t);
+  const manifest = join(dir, "pins.json");
+  for (const key of Object.keys(pins)) {
+    writeFileSync(manifest, JSON.stringify([{ ...pins, [key]: undefined }]));
+    assert.throws(
+      () => createServer({}, { guardSnapshotInbox: pinnedInbox(dir) }),
+      { message: configError },
+    );
+    writeFileSync(manifest, JSON.stringify([{ ...pins, [key]: wrong }]));
+    await rejected(await connect(t, pinnedInbox(dir)));
+  }
+  const snapshotFile = file(dir, "snapshot");
+  const changed = JSON.stringify({ ...read(snapshotFile), slot: 1001 });
+  writeFileSync(snapshotFile, changed);
+  writeFileSync(
+    manifest,
+    JSON.stringify([{ ...pins, snapshotSha256: hash(changed) }]),
+  );
+  const config = pinnedInbox(dir);
+  const client = await connect(t, config, { guardInbox: config });
+  await rejected(client);
+  const reply = await call(client, { orderSha256 }, balance);
+  assert.equal(JSON.parse(reply.content[0].text).resultDigestChecked, true);
+  for (const key of ["pinsSha256", "directory", "snapshotSha256"]) {
+    const error = await call(client, { orderSha256, [key]: "private-override" });
+    assert.equal(error.isError, true);
+    assert.doesNotMatch(JSON.stringify(error), /private-override/);
+  }
+});
+
+test("pinned snapshot startup requires an exact external digest and plain configuration", (t) => {
+  const directory = inbox(t);
+  const config = pinnedInbox(directory);
+  const invalid = (guardSnapshotInbox) =>
+    assert.throws(() => createServer({}, { guardSnapshotInbox }), {
+      message: configError,
+    });
+  let accessed = false;
+  for (const value of [
+    { directory },
+    { ...config, pinsSha256: undefined },
+    { ...config, pinsSha256: config.pinsSha256.toUpperCase() },
+    { ...config, directory: "private-folder" },
+    { ...config, extra: true },
+    Object.create(config),
+    {
+      directory,
+      get pinsSha256() {
+        accessed = true;
+        return config.pinsSha256;
+      },
+    },
+  ]) invalid(value);
+  assert.equal(accessed, false);
+  const path = join(directory, "pins.json");
+  writeFileSync(path, readFileSync(path, "utf8") + "\n");
+  invalid(config);
+  assert.doesNotThrow(() =>
+    createServer({}, { guardSnapshotInbox: pinnedInbox(directory) }),
+  );
+  unlinkSync(path);
+  symlinkSync(join(example, "pins.json"), path);
+  invalid(config);
+});
+
+test("pinned snapshot stdio settings stay independent and never select the standard inbox", async (t) => {
+  const dir = inbox(t);
+  writeFileSync(
+    join(dir, "pins.json"),
+    JSON.stringify([{ orderSha256, resultSha256: pins.resultSha256 }]),
+  );
+  const env = {
+    QAVVI_GUARD_PINNED_SNAPSHOT_INBOX: example,
+    QAVVI_GUARD_SNAPSHOT_PINS_SHA256: pinnedInbox(example).pinsSha256,
+  };
+  const other = {
+    QAVVI_GUARD_PINNED_INBOX: dir,
+    QAVVI_GUARD_PINS_SHA256: pinnedInbox(dir).pinsSha256,
+  };
+  for (const partial of [
+    { QAVVI_GUARD_PINNED_SNAPSHOT_INBOX: example },
+    { QAVVI_GUARD_SNAPSHOT_PINS_SHA256: env.QAVVI_GUARD_SNAPSHOT_PINS_SHA256 },
+    { ...env, QAVVI_GUARD_SNAPSHOT_PINS_SHA256: "" },
+    { ...env, QAVVI_GUARD_SNAPSHOT_PINS_SHA256: other.QAVVI_GUARD_PINS_SHA256 },
+    { ...env, QAVVI_GUARD_SNAPSHOT_INBOX: "" },
+    { ...env, QAVVI_GUARD_SNAPSHOT_INBOX: example },
+  ]) {
+    const run = spawnSync(process.execPath, ["bin/qavvi.mjs", "mcp"], {
+      env: { ...other, ...partial },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, "");
+    assert.equal(run.stderr.trim(), configError);
+  }
+  const client = new Client({ name: "snapshot-pins-stdio", version: "1" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [resolve("bin/qavvi.mjs"), "mcp"],
+    env: { ...env, ...other },
+  });
+  try {
+    await client.connect(transport);
+    for (const tool of [balance, name]) {
+      const reply = await call(client, { orderSha256 }, tool);
+      const report = JSON.parse(reply.content[0].text);
+      assert.equal(report.resultDigestChecked, true);
+      assert.equal(report.snapshotMatched, tool === name ? true : undefined);
+      assert.equal(report.executionVerified, false);
+    }
+  } finally {
+    await client.close();
+  }
+});
+
 test("snapshot MCP replays the VM through the CLI verifier with no network or model-supplied pins", async (t) => {
   const network = t.mock.method(globalThis, "fetch", () =>
     assert.fail("network"),

@@ -23,6 +23,7 @@ const snapshot = pair.extend({ snapshotSha256: digest, programSha256: digest });
 const balancePins = z.array(z.union([pair, snapshot])).nonempty();
 const snapshotPins = z.array(snapshot).nonempty();
 const balanceError = "Invalid Launch Guard balance inbox or pins.";
+const snapshotError = "Invalid Launch Guard snapshot inbox or pins.";
 
 function directoryId(path) {
   const stat = lstatSync(path, { bigint: true });
@@ -37,7 +38,8 @@ function openInbox(directory, schema, pinsSha256) {
   const root = resolve(directory);
   const identity = directoryId(root);
   const path = join(root, "pins.json");
-  const expected = pinsSha256 === undefined ? undefined : lstatSync(path, { bigint: true });
+  const expected =
+    pinsSha256 === undefined ? undefined : lstatSync(path, { bigint: true });
   const bytes = readPacket(path, 65536, expected);
   if (
     pinsSha256 !== undefined &&
@@ -64,23 +66,42 @@ function openInbox(directory, schema, pinsSha256) {
   };
 }
 
-// A distinct inbox setting keeps older bridges from enabling unpinned reads
-// when they do not recognize the operator's manifest digest.
-export function guardInboxFromEnvironment(env) {
-  const directory = env.QAVVI_GUARD_PINNED_INBOX;
-  const pinsSha256 = env.QAVVI_GUARD_PINS_SHA256;
-  if (directory === undefined && pinsSha256 === undefined)
-    return env.QAVVI_GUARD_INBOX;
-  if (env.QAVVI_GUARD_INBOX !== undefined) throw Error(balanceError);
+function openPinnedInbox(config, schema) {
+  const { directory, pinsSha256 } = fields(config, ["directory", "pinsSha256"]);
+  return openInbox(directory, schema, digest.parse(pinsSha256));
+}
+
+// Separate settings keep an older bridge from enabling a standard inbox
+// when it does not recognize the operator's manifest digest.
+function inboxSetting(standard, directory, pinsSha256, error) {
+  if (directory === undefined && pinsSha256 === undefined) return standard;
+  if (standard !== undefined || !directory || !pinsSha256) throw Error(error);
   return { directory, pinsSha256 };
+}
+
+export function guardInboxFromEnvironment(env) {
+  return inboxSetting(
+    env.QAVVI_GUARD_INBOX,
+    env.QAVVI_GUARD_PINNED_INBOX,
+    env.QAVVI_GUARD_PINS_SHA256,
+    balanceError,
+  );
+}
+
+export function guardSnapshotInboxFromEnvironment(env) {
+  return inboxSetting(
+    env.QAVVI_GUARD_SNAPSHOT_INBOX,
+    env.QAVVI_GUARD_PINNED_SNAPSHOT_INBOX,
+    env.QAVVI_GUARD_SNAPSHOT_PINS_SHA256,
+    snapshotError,
+  );
 }
 
 export function createGuardBalanceReader(config) {
   if (typeof config === "string") return createPurchaseReader(config);
   let lookup;
   try {
-    const { directory, pinsSha256 } = fields(config, ["directory", "pinsSha256"]);
-    lookup = openInbox(directory, balancePins, digest.parse(pinsSha256));
+    lookup = openPinnedInbox(config, balancePins);
   } catch {
     throw Error(balanceError);
   }
@@ -99,12 +120,15 @@ export function createGuardBalanceReader(config) {
   };
 }
 
-export function createPurchaseSnapshotReader(directory) {
+export function createPurchaseSnapshotReader(config) {
   let lookup;
   try {
-    lookup = openInbox(directory, snapshotPins);
+    lookup =
+      typeof config === "string"
+        ? openInbox(config, snapshotPins)
+        : openPinnedInbox(config, snapshotPins);
   } catch {
-    throw Error("Invalid Launch Guard snapshot inbox or pins.");
+    throw Error(snapshotError);
   }
 
   return ({ orderSha256 }) => {

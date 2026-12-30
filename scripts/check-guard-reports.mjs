@@ -198,11 +198,10 @@ function exportPair({ token, order, record, snapshot, inspected }) {
 function replayInbox(inbox, pins) {
   const manifest = JSON.stringify(pins, null, 2) + "\n";
   writeNew(join(inbox, "pins.json"), manifest);
-  const balance = createGuardBalanceReader({
-    directory: inbox,
-    pinsSha256: hash(manifest),
-  });
-  const replay = createPurchaseSnapshotReader(inbox);
+  const approval = { directory: inbox, pinsSha256: hash(manifest) };
+  const balance = createGuardBalanceReader(approval);
+  const replay = createPurchaseSnapshotReader(approval);
+  const standard = createPurchaseSnapshotReader(inbox);
   for (const { orderSha256, resultSha256 } of pins) {
     const checked = balance({ orderSha256 });
     assert.equal(checked.resultDigestChecked, true);
@@ -210,6 +209,7 @@ function replayInbox(inbox, pins) {
     assert.equal(checked.snapshotMatched, undefined);
     assert.equal(checked.executionVerified, false);
     const report = replay({ orderSha256 });
+    assert.deepEqual(report, standard({ orderSha256 }));
     assert.equal(report.resultDigestChecked, true);
     assert.equal(report.resultSha256, resultSha256);
     assert.equal(report.snapshotMatched, true);

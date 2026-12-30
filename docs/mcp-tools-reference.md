@@ -8,7 +8,7 @@
 | `quote_devnet_swap` | `direction`, `amountIn`, `slippageBps`, `allowPublicRpc` | Read a WSOL/USDC Raydium estimate on Solana devnet |
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order, optionally [requiring an approved report](#pin-a-launch-guard-balance-report) |
-| `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
+| `verify_guarded_purchase_snapshot` | `orderSha256` | Check the purchase, fee and lock through the buyer’s deadline with an optional [independent manifest digest](#pin-a-launch-guard-snapshot-manifest) |
 | `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional SOL order and fee checks |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
 | `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
@@ -51,7 +51,31 @@ For your own records, use an absolute, read-only directory with one `<orderSha25
 2. Save the SHA-256 of the reviewed manifest bytes in trusted configuration outside the inbox. Include whitespace and the final newline. Never recalculate the expected digest from the inbox at startup.
 3. Set both variables shown above, or pass `guardInbox: { directory, pinsSha256 }` to `createServer`. The bridge refuses incomplete or conflicting settings, a mismatched digest, a malformed manifest or a manifest larger than 64 KiB. Both balance modes are off by default.
 
-The bridge loads approvals once, then rereads both evidence files on each call. Unknown orders and changed files fail without falling back to the standard inbox. To revoke or replace an approval, update the manifest and its trusted digest and restart the bridge. The independent `QAVVI_GUARD_SNAPSHOT_INBOX` setting has its own manifest policy.
+The bridge loads approvals once, then rereads both evidence files on each call. Unknown orders and changed files fail without falling back to the standard inbox. To revoke or replace an approval, update the manifest and its trusted digest and restart the bridge. The snapshot tool has separate settings.
+
+## Pin a Launch Guard snapshot manifest
+
+The [standard snapshot inbox](launch-guard.md#check-a-pinned-lock-with-an-agent) trusts the local `pins.json` on each restart. A changed snapshot can give a different lock deadline for the same report when the report has no block time. To require fresh approval for that change, store a digest of the entire manifest separately from the evidence.
+
+Leave `QAVVI_GUARD_SNAPSHOT_INBOX` unset. From the Agent Kit root, replay the archived local VM example.
+
+```sh
+QAVVI_GUARD_PINNED_SNAPSHOT_INBOX="$PWD/examples/solana/launch-guard" \
+QAVVI_GUARD_SNAPSHOT_PINS_SHA256=26bf667d77295294ca453eeb251b16c5198b23866447b6d6b3f694678e8cb73b \
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_guarded_purchase_snapshot` with the order digest alone.
+
+```json
+{"orderSha256":"2b365f30287ac89f32c81febcefcc7ea5abc4df7554bbae03132a2923a2d2083"}
+```
+
+The example returns `snapshotMatched: true`, `locked: "50000000"` in raw units and `horizonEnd: 1800003600`. Here `reportedBlockTimeStatus` is `"unavailable"`. The lock calculation uses the approved snapshot clock. These checks cannot establish program execution, settlement, finality, current custody or a live lock. Never release funds based on this result.
+
+For your own directory, review the order, result, snapshot and program build. Every entry in `pins.json` requires all four digests. Save the lowercase SHA-256 of the exact manifest bytes, including whitespace, in trusted configuration. Never derive it from the incoming folder at startup. Embedded servers can pass `guardSnapshotInbox: { directory, pinsSha256 }` to `createServer`.
+
+Set both snapshot variables together. A missing or conflicting setting, a malformed manifest or a digest mismatch stops startup. The bridge keeps approvals fixed in memory and rereads evidence on each call. To replace or revoke an approval, update the manifest and trusted digest and restart. The balance tool remains independent. Never substitute its result for a failed lock check.
 
 ## Check a signed transaction offline
 
