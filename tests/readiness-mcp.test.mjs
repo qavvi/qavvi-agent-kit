@@ -308,14 +308,19 @@ test("the operator can require an ML sender even when the sponsor and reported f
       postBalances: [1990000, 1999999, 2000001, 1],
     },
   };
-  const sponsor = (wireSha256 = row.wireSha256) => connect(t, {
+  const sponsor = (wireSha256 = row.wireSha256, extra = {}) => connect(t, {
     ...fileIn(t, JSON.stringify(record), ".json"), expectedFeePayer: row.payer,
-    wireSha256,
+    wireSha256, ...extra,
     expectedSolTransfer: pins.expectedSolTransfer, maxFeeLamports: "10000", requireMlDsa44Sender: true,
   });
-  assert.deepEqual(await result(await sponsor()), {
+  const replay = await result(await sponsor());
+  assert.deepEqual(replay, {
     ...failed, scope: "signed-transaction-and-reported-balances",
     balanceReplayVerified: true, feeWithinLimit: true, wireDigestChecked: true,
+  });
+  const paymentSlotWindow = { firstSlot: 1, lastSlot: 1 };
+  assert.deepEqual(await result(await sponsor(row.wireSha256, { paymentSlotWindow })), {
+    ...replay, reportedSlotInWindow: true,
   });
   await rejected(await sponsor(transfer.sha256));
   record.meta.postBalances[0]++;
@@ -536,6 +541,87 @@ test("stdio enables readiness with the three required pins alone", async () => {
 });
 
 const budget = { ...transfer, expectedSolTransfer: order, maxFeeLamports: "5000" };
+const exact = Object.freeze({ firstSlot: 851974, lastSlot: 851974 });
+
+test("the reported slot window includes both endpoints and requires replay even without a fee ceiling", async (t) => {
+  const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
+  const base = { ...transfer, expectedSolTransfer: order };
+  const signed = await result(await connect(t, base));
+  assert.ok(!("reportedSlotInWindow" in signed));
+  const expected = {
+    ...signed, scope: "signed-transaction-and-reported-balances",
+    balanceReplayVerified: true, reportedSlotInWindow: true,
+  };
+  for (const paymentSlotWindow of [
+    { firstSlot: 1, lastSlot: 851974 },
+    { firstSlot: 851974, lastSlot: Number.MAX_SAFE_INTEGER },
+    { ...exact },
+  ]) {
+    const c = await connect(t, { ...base, paymentSlotWindow });
+    paymentSlotWindow.firstSlot = 851975;
+    assert.deepEqual(await result(c), expected);
+  }
+  const bounded = { ...budget, paymentSlotWindow: exact };
+  assert.deepEqual(await result(await connect(t, bounded)), { ...expected, feeWithinLimit: true });
+  await rejected(await connect(t, { ...bounded, maxFeeLamports: "4999" }));
+  await rejected(await connect(t, {
+    ...base, paymentSlotWindow: exact, expectedSolTransfer: { ...order, lamports: "1" },
+  }));
+  const pins = { ...base, paymentSlotWindow: { firstSlot: 851975, lastSlot: 851976 } };
+  const late = await connect(t, pins);
+  pins.paymentSlotWindow.firstSlot = 1;
+  for (const args of [{ paymentSlotWindow: exact }, { firstSlot: 1 }, { reportedSlotInWindow: true }]) {
+    const reply = await call(late, args);
+    assert.equal(reply.isError, true);
+    assert.doesNotMatch(JSON.stringify(reply), /85197/);
+  }
+  await rejected(late);
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("slot window checks the reported transfer slot even with fresh file approval and identical wire", async (t) => {
+  const original = JSON.parse(readFileSync(transfer.file));
+  const wireSha256 = sha(parseReadinessRecord(readFileSync(transfer.file)).wire);
+  for (const slot of [851973, 851975]) {
+    // Synthetic provider metadata must not override the top-level transaction slot.
+    const bytes = JSON.stringify({ ...original, slot, context: { slot: 851974 }, reportedSlotInWindow: true });
+    const { file, sha256 } = fileIn(t, bytes, ".json");
+    const pins = { ...budget, file, sha256, wireSha256 };
+    const without = await result(await connect(t, pins));
+    assert.equal(without.feeWithinLimit, true);
+    assert.ok(!("reportedSlotInWindow" in without));
+    await rejected(await connect(t, { ...pins, paymentSlotWindow: exact }));
+    await rejected(await connect(t, {
+      ...transfer, file, sha256, wireSha256, expectedSolTransfer: order, paymentSlotWindow: exact,
+    }));
+  }
+});
+
+test("slot window pins require plain data properties, ordered safe integers and a JSON order", () => {
+  const invalid = (readiness) =>
+    assert.throws(() => createServer({}, { readiness }), /Invalid readiness file or pins/);
+  invalid({ ...transfer, paymentSlotWindow: exact });
+  invalid({ ...budget, file: resolve("transfer.bin"), paymentSlotWindow: exact });
+  let reads = 0;
+  invalid({ ...budget, get paymentSlotWindow() { reads++; return exact; } });
+  invalid(Object.create({ paymentSlotWindow: exact }, Object.getOwnPropertyDescriptors(budget)));
+  invalid(Object.defineProperty({ ...budget }, "paymentSlotWindow", { value: exact }));
+  for (const paymentSlotWindow of [
+    undefined, null, {}, { firstSlot: 1 }, { lastSlot: 1 }, { ...exact, lastSlot: 1 },
+    { ...exact, firstSlot: 0 }, { ...exact, firstSlot: 1.5 }, { ...exact, firstSlot: "1" },
+    { ...exact, lastSlot: Number.MAX_SAFE_INTEGER + 1 }, { ...exact, [Symbol()]: 1 },
+    { ...exact, get lastSlot() { reads++; return 851974; } },
+    Object.defineProperty({ ...exact }, "firstSlot", { enumerable: false }),
+    Object.assign(Object.create({ firstSlot: 1 }), { lastSlot: 851974 }),
+  ]) invalid({ ...budget, paymentSlotWindow });
+  const first = "QAVVI_READINESS_FIRST_SLOT", last = "QAVVI_READINESS_LAST_SLOT";
+  const env = { [first]: "1", [last]: "851974" };
+  for (const value of ["", "001", "-1", "0", "1.0", " 1", "1e5", "9007199254740992", 1]) {
+    assert.throws(() => readinessFromEnvironment({ ...env, [first]: value }), /Invalid readiness/);
+  }
+  assert.throws(() => readinessFromEnvironment({ ...env, get [last]() { reads++; return "1"; } }), /Invalid readiness/);
+  assert.equal(reads, 0);
+});
 
 test("only the operator can require fee replay and both the limit and file stay pinned", async (t) => {
   const network = t.mock.method(globalThis, "fetch", () => assert.fail("network"));
@@ -587,6 +673,9 @@ test("a fresh digest cannot rescue missing, failed or inconsistent fee evidence"
   ]) {
     const { file, sha256 } = fileIn(t, JSON.stringify(record), ".json");
     await rejected(await connect(t, { ...budget, file, sha256 }));
+    await rejected(await connect(t, {
+      ...transfer, file, sha256, expectedSolTransfer: order, paymentSlotWindow: { firstSlot: 1, lastSlot: 851974 },
+    }));
     await rejected(await connect(t, { ...budget, file, sha256, requireMlDsa44Sender: true }));
   }
   for (const change of [
@@ -622,8 +711,13 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
     QAVVI_READINESS_MAX_FEE_LAMPORTS: "5000",
   };
   assert.deepEqual(readinessFromEnvironment(env), budget);
+  const slots = { QAVVI_READINESS_FIRST_SLOT: "851974", QAVVI_READINESS_LAST_SLOT: "851974" };
+  assert.deepEqual(readinessFromEnvironment({ ...env, ...slots }), { ...budget, paymentSlotWindow: exact });
   const args = [resolve("bin/qavvi.mjs"), "mcp"];
   for (const partial of [
+    { QAVVI_READINESS_FIRST_SLOT: "" },
+    { ...env, QAVVI_READINESS_LAST_SLOT: "851974" },
+    { ...env, ...slots, QAVVI_READINESS_FIRST_SLOT: "851975" },
     { QAVVI_READINESS_MAX_FEE_LAMPORTS: "5000" },
     { ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: "" },
     { ...env, QAVVI_READINESS_REQUIRE_ML_SENDER: "private-invalid-flag" },
@@ -641,7 +735,7 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
     try {
       await c.connect(new StdioClientTransport({
         command: process.execPath, args, env: {
-          ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit, QAVVI_READINESS_REQUIRE_ML_SENDER: "true",
+          ...env, ...slots, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit, QAVVI_READINESS_REQUIRE_ML_SENDER: "true",
           QAVVI_READINESS_WIRE_SHA256: "a6a17fa4d9d63bda00e6512ccaa54d26eb223af19f35819ef81d994c09260920",
         },
       }));
@@ -649,6 +743,7 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
       else {
         const report = await result(c);
         assert.equal(report.wireDigestChecked, true);
+        assert.equal(report.reportedSlotInWindow, true);
         assert.equal(report.balanceReplayVerified, true);
         assert.equal(report.feeWithinLimit, true);
         assert.equal(report.solSenderScheme, "ML-DSA-44");

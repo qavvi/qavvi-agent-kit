@@ -3,10 +3,10 @@ import { constants, lstatSync, realpathSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
 import { readPacket } from "../cli/vote-input.mjs";
 import {
-  assessReadiness, parseReadinessRecord, verifyReadinessTransferBudget,
+  assessReadiness, parseReadinessRecord, verifyReadinessExecution, verifyReadinessTransferBudget,
 } from "./capsules/readiness.js";
 import { signedWireFromJson, transferPin } from "./capsules/readiness-execution.js";
-import { address, amount } from "./capsules/wire.js";
+import { address, amount, fields } from "./capsules/wire.js";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const validDigest = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
@@ -17,6 +17,23 @@ function wirePin(descriptor) {
   return descriptor.value;
 }
 
+function slotWindow(input) {
+  const bounds = fields(input, ["firstSlot", "lastSlot"]);
+  const { firstSlot, lastSlot } = bounds;
+  if (!Number.isSafeInteger(firstSlot) || !Number.isSafeInteger(lastSlot) ||
+      firstSlot < 1 || lastSlot < firstSlot)
+    throw Error("Invalid readiness file or pins.");
+  return Object.freeze(bounds);
+}
+
+function slotFromEnvironment(env, key) {
+  const entry = Object.getOwnPropertyDescriptor(env, key);
+  if (!entry?.enumerable || !Object.hasOwn(entry, "value") ||
+      typeof entry.value !== "string" || !/^[1-9][0-9]{0,15}$/.test(entry.value))
+    throw Error("Invalid readiness file or pins.");
+  return Number(entry.value);
+}
+
 export function readinessFromEnvironment(env) {
   const base = [
     "QAVVI_READINESS_FILE", "QAVVI_READINESS_SHA256", "QAVVI_READINESS_FEE_PAYER",
@@ -25,6 +42,7 @@ export function readinessFromEnvironment(env) {
     "QAVVI_READINESS_SENDER", "QAVVI_READINESS_RECIPIENT", "QAVVI_READINESS_LAMPORTS",
   ];
   const limit = "QAVVI_READINESS_MAX_FEE_LAMPORTS";
+  const slots = ["QAVVI_READINESS_FIRST_SLOT", "QAVVI_READINESS_LAST_SLOT"];
   const senderFlag = "QAVVI_READINESS_REQUIRE_ML_SENDER";
   const wire = "QAVVI_READINESS_WIRE_SHA256";
   const supplied = (key) => key in env;
@@ -32,9 +50,10 @@ export function readinessFromEnvironment(env) {
   // Even one empty setting must trigger validation of its whole group.
   const hasOrder = order.some(supplied);
   const hasLimit = supplied(limit);
+  const hasWindow = slots.some(supplied);
   const hasSenderFlag = supplied(senderFlag);
   const hasWire = supplied(wire);
-  if (!hasWire && !hasSenderFlag && !hasLimit && !hasOrder && !base.some(supplied)) return undefined;
+  if (!hasWire && !hasSenderFlag && !hasLimit && !hasWindow && !hasOrder && !base.some(supplied)) return undefined;
   const [file, sha256, expectedFeePayer] = base.map(value);
   const config = { file, sha256, expectedFeePayer };
   if (hasWire) config.wireSha256 = wirePin(Object.getOwnPropertyDescriptor(env, wire));
@@ -43,6 +62,10 @@ export function readinessFromEnvironment(env) {
     config.expectedSolTransfer = { sender, recipient, lamports };
   }
   if (hasLimit) config.maxFeeLamports = value(limit);
+  if (hasWindow) {
+    const [firstSlot, lastSlot] = slots.map((key) => slotFromEnvironment(env, key));
+    config.paymentSlotWindow = slotWindow({ firstSlot, lastSlot });
+  }
   if (hasSenderFlag) {
     const flag = Object.getOwnPropertyDescriptor(env, senderFlag);
     if (!flag?.enumerable || !Object.hasOwn(flag, "value") || (flag.value !== "true" && flag.value !== "false"))
@@ -55,14 +78,15 @@ export function readinessFromEnvironment(env) {
 // Capture the operator's pins once. An unset, inherited or computed property
 // must not silently disable a check or change it between calls.
 export function createReadinessReader(config) {
-  let file, sha256, wireSha256, expectedFeePayer, expectedSolTransfer, json, budget;
+  let file, sha256, wireSha256, expectedFeePayer, expectedSolTransfer, json, budget, bounds;
   let requireMlDsa44Sender = false;
   try {
     expectedSolTransfer = transferPin(config);
     const hasLimit = "maxFeeLamports" in config;
+    const hasWindow = "paymentSlotWindow" in config;
     const hasSenderFlag = "requireMlDsa44Sender" in config;
     const hasWire = "wireSha256" in config;
-    const count = 3 + [expectedSolTransfer, hasLimit, hasSenderFlag, hasWire].filter(Boolean).length;
+    const count = 3 + [expectedSolTransfer, hasLimit, hasWindow, hasSenderFlag, hasWire].filter(Boolean).length;
     const own = Object.getOwnPropertyDescriptors(config);
     if (Reflect.ownKeys(own).length !== count) throw Error();
     file = own.file?.value;
@@ -80,6 +104,12 @@ export function createReadinessReader(config) {
       !validDigest(sha256)
     ) throw Error();
     json = extname(file) === ".json";
+    if (hasWindow) {
+      if (!json || !expectedSolTransfer || !Object.hasOwn(own, "paymentSlotWindow")) throw Error();
+      const pin = own.paymentSlotWindow;
+      if (!pin.enumerable || !Object.hasOwn(pin, "value")) throw Error();
+      bounds = slotWindow(pin.value);
+    }
     if (hasSenderFlag) {
       if (!Object.hasOwn(own, "requireMlDsa44Sender")) throw Error();
       const flag = own.requireMlDsa44Sender;
@@ -112,24 +142,30 @@ export function createReadinessReader(config) {
       if (digest(bytes) !== sha256) throw Error();
       // Bind the reviewed signature bytes separately from the archive that carries them.
       let wire = bytes, record;
-      if (budget) ({ wire, record } = parseReadinessRecord(bytes));
+      if (budget || bounds) ({ wire, record } = parseReadinessRecord(bytes));
       else if (json) wire = signedWireFromJson(bytes);
       if (wireSha256 && digest(wire) !== wireSha256) throw Error();
-      const replay = budget && verifyReadinessTransferBudget(wire, record, budget);
+      let replay;
+      if (budget) replay = verifyReadinessTransferBudget(wire, record, budget);
+      else if (bounds) replay = verifyReadinessExecution(wire, record);
       const { inspection: tx, solSenderScheme, passesPolicy, issues } = assessReadiness(wire, {
         expectedFeePayer,
         ...(expectedSolTransfer && { expectedSolTransfer, requireMlDsa44Sender }),
         requireMlDsa44Payer: true,
       });
+      // The RPC reports the slot. Only compare it for a successful replay of the pinned order.
+      if (bounds && (replay.execution !== "success" || replay.verification !== "system-transfers" ||
+          replay.transfers.length !== 1 || !replay.balanceReplayVerified ||
+          !Number.isSafeInteger(replay.slot) || replay.slot < bounds.firstSlot || replay.slot > bounds.lastSlot))
+        throw Error();
 
       // Do not forward raw inspection data, RPC metadata or operator pins.
       return {
         scope: replay ? "signed-transaction-and-reported-balances" : "signed-transaction-only",
         ...(wireSha256 && { wireDigestChecked: true }),
-        ...(replay && {
-          balanceReplayVerified: replay.balanceReplayVerified,
-          feeWithinLimit: replay.transferBudget.feeWithinLimit,
-        }),
+        ...(replay && { balanceReplayVerified: replay.balanceReplayVerified }),
+        ...(budget && { feeWithinLimit: replay.transferBudget.feeWithinLimit }),
+        ...(bounds && { reportedSlotInWindow: true }),
         signaturesVerified: tx.signaturesVerified,
         feePayerMatched: true,
         ...(expectedSolTransfer && {

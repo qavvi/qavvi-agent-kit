@@ -27,7 +27,7 @@ See [reviewed calls](reviewed-calls.md) for approval boundaries and plan expiry.
 
 ## Check a signed transaction offline
 
-An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. An operator can also require a fee limit and replay reported balances offline. Neither check establishes execution or settlement.
+An operator can let an agent check whether the expected fee payer signed a transaction, whether all signers would fit after migration to ML-DSA-44 and whether the transaction matches a specific SOL order. By default the tool checks signed instructions. Setting a fee limit or a slot window also requires an offline replay of the reported balances. These checks cannot establish execution or settlement.
 
 For a reproducible check, start the local bridge from the Agent Kit root with this archived Edgenet fixture. These pins apply only to this file.
 
@@ -103,10 +103,26 @@ The saved Edgenet transfer reports a fee of 5,000 lamports. Call `verify_transac
 
 - Use a positive decimal u64 string without leading zeros. The bridge requires a pinned `.json` result, the expected payer and all three order fields. Empty limits, missing terms and binary files prevent startup. For an embedded server set `maxFeeLamports` on the same `readiness` object.
 - The checker requires a reported success and recomputes the account changes from the signed transfer and reported starting balances. A separate sponsor pays the fee. If the sender also pays the fee, its debit includes both amounts. Missing or inconsistent evidence fails the call.
-- Require `scope` to equal `signed-transaction-and-reported-balances` and both `balanceReplayVerified` and `feeWithinLimit` to be true. Older bridges can ignore the setting. With the limit unset this bridge returns `signed-transaction-only` and omits both flags.
+- Require `scope` to equal `signed-transaction-and-reported-balances` and both `balanceReplayVerified` and `feeWithinLimit` to be true. Older bridges can ignore the setting. The bridge omits `feeWithinLimit` without a fee limit. With neither a limit nor a slot window it returns `signed-transaction-only` and omits both flags.
 - Check `passesPolicy` separately. An Ed25519 payer can pass the fee check and fail the migration policy.
 
 The file digest identifies the reviewed bytes. It cannot authenticate the network or prove execution, settlement, finality or current authority. Never use this report to authorize a transfer or grant credit.
+
+### Check the reported transfer slot
+
+If a SOL order applies only during certain slots, get the first and last slots from the order independently of the RPC record. Keep the [six direct SOL order settings](#match-a-direct-sol-order) and restart the bridge from this checkout. These example bounds include the archived Edgenet transfer at slot 851974.
+
+```sh
+export QAVVI_READINESS_FIRST_SLOT=851974
+export QAVVI_READINESS_LAST_SLOT=852074
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_transaction_readiness` with `{}`. Require `solTransferMatched`, `balanceReplayVerified` and `reportedSlotInWindow` to be true. Restart with the first slot set to `851975` and the same file returns a tool error. The agent cannot override the bounds. The response omits the slot and both bounds.
+
+- Supply both endpoints as positive decimal integers up to 9007199254740991 without leading zeros. Both endpoints count. Equal bounds select one slot. Reversed or incomplete bounds, binary files and incomplete orders prevent startup. Embedded servers use `paymentSlotWindow: { firstSlot: 851974, lastSlot: 852074 }` on `readiness`.
+- The bridge requires a pinned JSON record reporting a successful direct transfer. It checks the balance changes and compares the transaction’s reported `slot` against the order. A fee limit is optional. Check `feeWithinLimit` separately if required, and check `passesPolicy` for migration.
+- An older or unconfigured bridge can omit `reportedSlotInWindow`. Treat a missing flag as a failed requirement. The RPC supplies the slot. This check cannot prove finality, prevent reuse within the window or authorize credit.
 
 ### Require an ML-DSA-44 sender
 
