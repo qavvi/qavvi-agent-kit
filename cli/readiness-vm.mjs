@@ -139,6 +139,13 @@ export async function replayReadinessVm(wire, record) {
       ),
     "LiteSVM balance changes differ from the record.",
   );
+  const measured = result.computeUnitsConsumed();
+  check(
+    typeof measured === "bigint" &&
+      measured >= 0n &&
+      measured <= 0xffff_ffff_ffff_ffffn,
+    "Missing or invalid LiteSVM compute measurement.",
+  );
   const limitations = [
     "The VM uses supplied starting balances and assumes ordinary System accounts with empty data.",
     "The original blockhash is retained without checking freshness. No historical ledger state or finality is verified.",
@@ -158,7 +165,7 @@ export async function replayReadinessVm(wire, record) {
     preBalances,
     postBalances,
     deltas,
-    vmComputeUnitsConsumed: String(result.computeUnitsConsumed()),
+    vmComputeUnitsConsumed: String(measured),
     originalSignaturesVerified: true,
     vmSignatureVerification: !translated,
     vmBlockhashCheck: false,

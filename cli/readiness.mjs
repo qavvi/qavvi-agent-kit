@@ -52,6 +52,10 @@ Optional flags
                      Payer first. No ML downgrades. Policy checks stay unchanged.
   --require-replay   Require successful supported local balance checks
   --replay           Execute a supported SOL transfer in local LiteSVM
+  --max-vm-compute-units N
+                     Limit measured LiteSVM units, including a zero limit. Require
+                     --replay and a pinned local record. Implies --gate-network.
+                     For v2 this measures only a legacy reconstruction.
   --gate-network     Require local input. Skip requested RPC and simulation on
                      signer or size policy failure. Skip simulation on failed
                      execution or missing required balance replay. Cannot use --id.
@@ -85,10 +89,10 @@ function read(name, limit, pin, role) {
   return bytes;
 }
 const count = (s, max, min = 0) => {
-  valid(
-    /^(0|[1-9][0-9]{0,3})$/.test(s) && Number(s) >= min && Number(s) <= max,
-  );
-  return Number(s);
+  valid(/^(0|[1-9][0-9]{0,15})$/.test(s));
+  const n = Number(s);
+  valid(Number.isSafeInteger(n) && n >= min && n <= max);
+  return n;
 };
 let phase = "read input";
 async function run() {
@@ -112,6 +116,7 @@ async function run() {
       "require-ml-sender": flag,
       "signer-plan": str,
       "require-replay": flag,
+      "max-vm-compute-units": str,
       "gate-network": flag,
       simulate: str,
       record: str,
@@ -137,7 +142,15 @@ async function run() {
   if (plan !== undefined)
     valid(/^(?:ML-DSA-44|Ed25519)(?:,(?:ML-DSA-44|Ed25519)){0,11}$/.test(plan));
   const samples = v.simulate === undefined ? 0 : count(v.simulate, 10, 1);
-  const gateNetwork = v["gate-network"];
+  let maxVmComputeUnits;
+  if (v["max-vm-compute-units"] !== undefined) {
+    phase = "validate the local VM compute limit and replay options";
+    maxVmComputeUnits = count(v["max-vm-compute-units"], Number.MAX_SAFE_INTEGER);
+    valid(v.replay && !v.rpc && !v["wire-only"] && v.id === undefined);
+    valid(v.record || p[0]?.toLowerCase().endsWith(".json"));
+    phase = "read input";
+  }
+  const gateNetwork = v["gate-network"] || maxVmComputeUnits !== undefined;
   // Looking up bytes by ID would disclose the ID before a local verdict.
   valid(!gateNetwork || v.id === undefined);
   const expectedTransactionId = v["expect-id"];
@@ -176,6 +189,7 @@ async function run() {
   const recordPin = v["record-sha256"];
   if (
     v["require-evidence-pins"] ||
+    maxVmComputeUnits !== undefined ||
     transactionPin !== undefined ||
     recordPin !== undefined
   ) {
@@ -272,11 +286,18 @@ async function run() {
     valid(report?.balanceReplayVerified);
     const { replayReadinessVm } = await import("./readiness-vm.mjs");
     vm = await replayReadinessVm(wire, record);
+    if (maxVmComputeUnits !== undefined) {
+      // Only the local runtime supplies this value. The RPC count can differ.
+      vm.computeWithinLimit =
+        BigInt(vm.vmComputeUnitsConsumed) <= BigInt(maxVmComputeUnits);
+      if (!vm.computeWithinLimit) issues.push("vm-compute-limit-exceeded");
+    }
   }
   // An allowed lookup can still return failed or reported-only execution.
   // Decide separately whether to disclose the transaction contents.
   const ready =
     passesPolicy &&
+    (maxVmComputeUnits === undefined || vm?.computeWithinLimit === true) &&
     (!v["require-replay"] || !!report?.balanceReplayVerified) &&
     report?.execution !== "failed";
   if (samples && !senderBlocked && (!gateNetwork || ready)) {
@@ -300,6 +321,8 @@ async function run() {
   } = policy;
   if (transactionPin) publicPolicy.transactionPinned = true;
   if (recordPin) publicPolicy.recordPinned = true;
+  if (maxVmComputeUnits !== undefined)
+    publicPolicy.maxVmComputeUnits = maxVmComputeUnits;
   if (payer !== undefined) publicPolicy.feePayerMatched = true;
   if (transfer !== undefined) publicPolicy.solTransferMatched = true;
   let accounts;

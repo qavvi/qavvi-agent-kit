@@ -316,7 +316,7 @@ For your own signed bytes, `qavvi-readiness signed.bin --gate-network --require-
 
 Gated reports include `networkGate.rpc` and `networkGate.simulation`. Each is `not-requested`, `skipped` or `completed`. A completed call can report a failed transaction. Check `ok` and the exit code. For offline use, omit `--rpc`, `--id` and `--simulate`.
 
-Without this flag, a failed payer, all-signer or size check alone can still run requested network diagnostics. The existing [sender policy](#check-the-sol-sender-separately) retains its own restrictions.
+The [local VM compute ceiling](#limit-local-vm-compute) enables this gate automatically. Without either flag, a failed payer, all-signer or size check alone can still run requested network diagnostics. The [sender policy](#check-the-sol-sender-separately) retains its own restrictions.
 
 ## Benchmark without submitting
 
@@ -379,3 +379,19 @@ npx --no-install qavvi-readiness transfer.json --replay
 ```
 
 Check `vm.balancesMatch` and `vm.method`. For the supported v2 payment, Capsules verifies the original ML-DSA-44 signature locally, then constructs the equivalent legacy System Program transfer for LiteSVM. The VM executes the transfer with the same payer, recipient and amount. VM signature checks are disabled for this translation. The original signature remains mandatory in Capsules. Legacy and v0 use their original bytes. Historical blockhash freshness is disabled. This checks the fee and balance outcomes under the local runtime using the supplied starting balances. It cannot reproduce Edgenet's native signature costs, prove inclusion, confirm historical account state or simulate arbitrary programs. Use `--require-replay` for the lighter balance calculation, or `--replay` to require this local execution.
+
+### Limit local VM compute
+
+Use this checkout or its locally built Capsules CLI to catch changes in the cost of replaying a fixed transfer. The published 0.37.0 CLI lacks this flag. From the Agent Kit root, install the optional packages above and run the following offline check.
+
+```sh
+node cli/readiness.mjs benchmarks/readiness-transfer.json \
+  --transaction-sha256 4d7cba9633dffaa285035452737f13502359b6197c573109f03c107d7e2b33a5 \
+  --require-ml --replay --max-vm-compute-units 150
+```
+
+LiteSVM 1.6.4 measures 150 compute units for this **legacy reconstruction** of an Edgenet v2 transfer. Check `vm.method` before comparing runs. This figure excludes native v2 signature costs. The archived RPC value in `execution.computeUnitsConsumed` can differ or be absent. Only `vm.vmComputeUnitsConsumed` counts toward this ceiling.
+
+* The example exits 0 with `policy.maxVmComputeUnits` set to 150 and `vm.computeWithinLimit` true. A limit of 149 exits 1 with `vm-compute-limit-exceeded`. Require `ok` too. A signer or size check can fail independently and the sender policy can skip VM execution entirely.
+* Supply a decimal integer from 0 to 9007199254740991 without signs or leading zeros. Zero enforces a zero budget. Use `--replay` and [pin every input](#pin-the-exact-transaction-and-record-files). Supply one full JSON record or signed bytes with a separate `--record`. Incompatible options (`--wire-only`, `--rpc`, `--id`), missing pins, unsupported VM transfers and missing measurements exit 2.
+* The limit automatically [gates network access](#check-local-policy-before-sharing-a-transaction). An optional `--simulate` can send data to Edgenet only after all local checks pass. Omit it to stay offline.

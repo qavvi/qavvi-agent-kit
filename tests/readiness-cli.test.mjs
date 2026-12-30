@@ -10,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
@@ -197,6 +198,115 @@ function directory(t) {
 const digest = (input) => createHash("sha256").update(input).digest("hex");
 const wirePin = ["--transaction-sha256", digest(bytes(native.record))];
 const recordHash = digest(JSON.stringify(native.record));
+
+const vmLimit = "--max-vm-compute-units";
+const localVm = ["native.json", "--transaction-sha256", recordHash, "--replay"];
+const loadOptional = createRequire(import.meta.url);
+let skipVm = false;
+try {
+  loadOptional.resolve("litesvm");
+  loadOptional.resolve("@solana/kit");
+} catch {
+  skipVm = "Install litesvm@1.6.4 and @solana/kit@8.7.0 for CLI VM tests.";
+}
+
+test("CLI VM ceiling requires a pinned local replay before any network request", (t) => {
+  const { invoke, cwd, put } = directory(t);
+  assert.match(invoke(["--help"], 0), /--max-vm-compute-units/);
+  for (const args of [
+    ["native.json", "--replay"],
+    ["native.json", "--transaction-sha256", recordHash, "--require-replay"],
+    [...localVm, "--wire-only"],
+    [...localVm, vmLimit, "150"],
+    ["native.bin", ...wirePin, "--replay"],
+    ["native.bin", ...wirePin, "--replay", "--record", "native.json"],
+    ["native.bin", ...wirePin, "--replay", "--rpc", "--save-record", "saved.json"],
+    ["--id", native.transactionId, "--replay"],
+  ]) invoke([...args, vmLimit, "150", "--simulate", "1"], 2);
+  assert.throws(() => statSync(join(cwd, "saved.json")), { code: "ENOENT" });
+  for (const bad of ["", "00", " 1", "1.0", "1e3", "-0", "+1", "9007199254740992"])
+    assert.match(invoke([...localVm, vmLimit + "=" + bad], 2), /VM compute/);
+  put("native.json", Buffer.from(JSON.stringify(native.record) + " "));
+  const cap = [vmLimit, "150", "--simulate", "1"];
+  assert.match(invoke([...localVm, ...cap], 2), /transaction file checksum/);
+  const unsupported = [
+    "swap.json", "--transaction-sha256", digest(JSON.stringify(swap.record)),
+    "--replay", ...cap,
+  ];
+  assert.match(invoke(unsupported, 2), /local VM/);
+});
+
+test("CLI VM ceiling separates measured usage from reported units", { skip: skipVm }, (t) => {
+  const { invoke, put } = directory(t);
+  const original = invoke(localVm, 0);
+  assert.equal("computeWithinLimit" in original.vm, false);
+  assert.equal("maxVmComputeUnits" in original.policy, false);
+  assert.equal("networkGate" in original, false);
+  const match = invoke([
+    "native.bin", ...wirePin, "--record", "native.json", "--record-sha256", recordHash,
+    "--replay", vmLimit, "150", "--expect-fee-payer", native.sender,
+    ...transferPins(native), "--max-fee-lamports", "5000",
+  ], 0);
+  assert.equal(match.execution.transferBudget.feeWithinLimit, true);
+  assert.equal(match.vm.method, "translated-v2-to-legacy");
+  assert.equal(match.vm.computeWithinLimit, true);
+  assert.equal(match.policy.maxVmComputeUnits, 150);
+  for (const hidden of [native.sender, native.recipient, recordHash, wirePin[1]])
+    assert.equal(JSON.stringify(match).includes(hidden), false);
+  for (const [reported, limit, pass] of [
+    [1, 149, false], [0, 0, false], [151, 150, true], [undefined, 9007199254740991, true],
+  ]) {
+    const row = structuredClone(native.record);
+    row.meta.computeUnitsConsumed = reported;
+    put("edited.json", row);
+    const report = invoke([
+      "edited.json", "--transaction-sha256", digest(JSON.stringify(row)),
+      "--replay", vmLimit, String(limit), ...(pass ? [] : ["--simulate", "1"]),
+    ], pass ? 0 : 1);
+    assert.equal(report.execution.computeUnitsConsumed, reported ?? null);
+    assert.equal(report.vm.vmComputeUnitsConsumed, "150");
+    assert.equal(report.vm.computeWithinLimit, pass);
+    assert.deepEqual(report.issues, pass ? [] : ["vm-compute-limit-exceeded"]);
+    assert.equal(report.networkGate.simulation, pass ? "not-requested" : "skipped");
+  }
+});
+
+test("CLI VM ceiling gates simulation on all local checks", { skip: skipVm }, (t) => {
+  const { invoke } = directory(t);
+  const args = [...localVm, vmLimit, "150", "--simulate", "1"];
+  const blocked = invoke([...args, "--min-free", "8192"], 1);
+  assert.equal(blocked.vm.computeWithinLimit, true);
+  assert.equal(blocked.networkGate.simulation, "skipped");
+  assert.deepEqual(blocked.issues, ["insufficient-room"]);
+  const skipped = invoke([
+    ...args, "--min-free", "8192", ...transferPins(native), "--require-ml-sender",
+  ], 1);
+  assert.equal(skipped.vm, undefined);
+  assert.equal(skipped.networkGate.simulation, "skipped");
+  const allowed = invoke([...args, "--gate-network"], 1, mock);
+  assert.equal(allowed.vm.computeWithinLimit, true);
+  assert.equal(allowed.networkGate.simulation, "completed");
+  assert.equal(allowed.simulation.failed, 1);
+});
+
+test("CLI VM ceiling rejects missing metering even with a matching RPC count", (t) => {
+  const { invoke } = directory(t);
+  const args = [...localVm, vmLimit, "150", "--simulate", "1"];
+  if (skipVm) {
+    assert.match(invoke(args, 2), /install litesvm/);
+    return;
+  }
+  const override = (value) => offline + `
+    import { createRequire } from "node:module";
+    const { TransactionMetadata } = createRequire(${JSON.stringify(cli)})("litesvm");
+    TransactionMetadata.prototype.computeUnitsConsumed = () => ${value};
+  `;
+  for (const value of ["undefined", "null", "-1n", "1n << 64n", "'150'"])
+    assert.match(invoke(args, 2, override(value)), /local VM/);
+  const zero = invoke([...localVm, vmLimit, "0"], 0, override("0n"));
+  assert.equal(zero.vm.computeWithinLimit, true);
+  assert.equal(zero.vm.vmComputeUnitsConsumed, "0");
+});
 
 test("CLI evidence pins cover the whole file even when signed bytes and balance deltas match", (t) => {
   const { invoke, put } = directory(t);
