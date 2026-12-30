@@ -9,7 +9,7 @@
 | `quote_mainnet_swap` | `amountIn`, `slippageBps`, `allowPublicRpc` | Estimate WSOL to USDC in one small Raydium reference pool on mainnet |
 | `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
-| `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional SOL order and fee checks |
+| `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional [signed binary](#match-the-reviewed-signed-binary), SOL order and fee checks |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
 | `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
 
@@ -71,6 +71,24 @@ Call `verify_transaction_readiness` with `{}`. Require `solTransferMatched === t
 Set all three order variables together or leave all three unset. Use distinct nonzero Solana addresses and a positive decimal u64 string in lamports without leading zeros. An incomplete or malformed order stops startup. For an embedded server, add `expectedSolTransfer: { sender, recipient, lamports }` to the operator's `readiness` configuration alongside `file`, `sha256` and `expectedFeePayer`.
 
 Only a single direct System Program SOL transfer with static accounts qualifies. Additional instructions and address lookups fail the order check. With these six settings the tool checks the signed transaction without replaying balances or comparing the reported fee.
+
+### Match the reviewed signed binary
+
+Two valid signatures over the same Solana v2 message can produce different files with the same transaction ID. If you reviewed a signed binary and later received a JSON record, you can require the record to contain those exact bytes.
+
+Keep the [six direct SOL order settings](#match-a-direct-sol-order) above for the archived Edgenet transfer. Restart this checkout’s local bridge with one more setting.
+
+```sh
+export QAVVI_READINESS_WIRE_SHA256=a6a17fa4d9d63bda00e6512ccaa54d26eb223af19f35819ef81d994c09260920
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_transaction_readiness` with `{}`. Require `wireDigestChecked === true` when your workflow needs this comparison. An unconfigured or older bridge can omit the field. Changing the last digit above to `1` and restarting produces a tool error on the same record.
+
+- `QAVVI_READINESS_SHA256` remains required. It covers the complete input file, including JSON formatting.
+- `QAVVI_READINESS_WIRE_SHA256` is optional. Use 64 lowercase hex digits from the independently reviewed [signed binary](../tests/interop/wallet-lab/README.md#match-a-reviewed-file), including all signatures. For JSON the bridge hashes the decoded bytes in `transaction[0]`. For a raw `.bin` both digests must match the entire file. The embedded configuration field is `wireSha256`.
+
+The bridge checks both digests on every call when configured. The agent cannot set either value. Signature checks and any configured order or fee checks still apply. A digest match alone says nothing about execution or settlement.
 
 ### Check a reported fee against a limit
 

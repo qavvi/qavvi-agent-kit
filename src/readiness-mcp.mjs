@@ -8,6 +8,15 @@ import {
 import { signedWireFromJson, transferPin } from "./capsules/readiness-execution.js";
 import { address, amount } from "./capsules/wire.js";
 
+const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const validDigest = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+
+function wirePin(descriptor) {
+  if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || !validDigest(descriptor.value))
+    throw Error("Invalid readiness file or pins.");
+  return descriptor.value;
+}
+
 export function readinessFromEnvironment(env) {
   const base = [
     "QAVVI_READINESS_FILE", "QAVVI_READINESS_SHA256", "QAVVI_READINESS_FEE_PAYER",
@@ -17,15 +26,18 @@ export function readinessFromEnvironment(env) {
   ];
   const limit = "QAVVI_READINESS_MAX_FEE_LAMPORTS";
   const senderFlag = "QAVVI_READINESS_REQUIRE_ML_SENDER";
+  const wire = "QAVVI_READINESS_WIRE_SHA256";
   const supplied = (key) => key in env;
   const value = (key) => Object.getOwnPropertyDescriptor(env, key)?.value;
   // Even one empty setting must trigger validation of its whole group.
   const hasOrder = order.some(supplied);
   const hasLimit = supplied(limit);
   const hasSenderFlag = supplied(senderFlag);
-  if (!hasSenderFlag && !hasLimit && !hasOrder && !base.some(supplied)) return undefined;
+  const hasWire = supplied(wire);
+  if (!hasWire && !hasSenderFlag && !hasLimit && !hasOrder && !base.some(supplied)) return undefined;
   const [file, sha256, expectedFeePayer] = base.map(value);
   const config = { file, sha256, expectedFeePayer };
+  if (hasWire) config.wireSha256 = wirePin(Object.getOwnPropertyDescriptor(env, wire));
   if (hasOrder) {
     const [sender, recipient, lamports] = order.map(value);
     config.expectedSolTransfer = { sender, recipient, lamports };
@@ -43,25 +55,29 @@ export function readinessFromEnvironment(env) {
 // Capture the operator's pins once. An unset, inherited or computed property
 // must not silently disable a check or change it between calls.
 export function createReadinessReader(config) {
-  let file, sha256, expectedFeePayer, expectedSolTransfer, json, budget;
+  let file, sha256, wireSha256, expectedFeePayer, expectedSolTransfer, json, budget;
   let requireMlDsa44Sender = false;
   try {
     expectedSolTransfer = transferPin(config);
     const hasLimit = "maxFeeLamports" in config;
     const hasSenderFlag = "requireMlDsa44Sender" in config;
-    const count = 3 + (expectedSolTransfer ? 1 : 0) + Number(hasLimit) + Number(hasSenderFlag);
-    if (Reflect.ownKeys(config).length !== count) throw Error();
+    const hasWire = "wireSha256" in config;
+    const count = 3 + [expectedSolTransfer, hasLimit, hasSenderFlag, hasWire].filter(Boolean).length;
     const own = Object.getOwnPropertyDescriptors(config);
+    if (Reflect.ownKeys(own).length !== count) throw Error();
     file = own.file?.value;
     sha256 = own.sha256?.value;
+    if (hasWire) {
+      if (!Object.hasOwn(own, "wireSha256")) throw Error();
+      wireSha256 = wirePin(own.wireSha256);
+    }
     expectedFeePayer = address(own.expectedFeePayer?.value);
     if (
       !isAbsolute(file) ||
       resolve(file) !== file ||
       file.includes("\0") ||
       ![".bin", ".json"].includes(extname(file)) ||
-      typeof sha256 !== "string" ||
-      !/^[0-9a-f]{64}$/.test(sha256)
+      !validDigest(sha256)
     ) throw Error();
     json = extname(file) === ".json";
     if (hasSenderFlag) {
@@ -93,17 +109,13 @@ export function createReadinessReader(config) {
         throw Error();
       // Only parse the same bounded buffer whose exact digest was approved.
       const bytes = readPacket(file, json ? 65536 : 8192, stat);
-      if (createHash("sha256").update(bytes).digest("hex") !== sha256)
-        throw Error();
-      // Never fall back to a wire-only check if the budget needs a record.
-      let wire, replay;
-      if (budget) {
-        const archive = parseReadinessRecord(bytes);
-        wire = archive.wire;
-        replay = verifyReadinessTransferBudget(wire, archive.record, budget);
-      } else {
-        wire = json ? signedWireFromJson(bytes) : bytes;
-      }
+      if (digest(bytes) !== sha256) throw Error();
+      // Bind the reviewed signature bytes separately from the archive that carries them.
+      let wire = bytes, record;
+      if (budget) ({ wire, record } = parseReadinessRecord(bytes));
+      else if (json) wire = signedWireFromJson(bytes);
+      if (wireSha256 && digest(wire) !== wireSha256) throw Error();
+      const replay = budget && verifyReadinessTransferBudget(wire, record, budget);
       const { inspection: tx, solSenderScheme, passesPolicy, issues } = assessReadiness(wire, {
         expectedFeePayer,
         ...(expectedSolTransfer && { expectedSolTransfer, requireMlDsa44Sender }),
@@ -113,6 +125,7 @@ export function createReadinessReader(config) {
       // Do not forward raw inspection data, RPC metadata or operator pins.
       return {
         scope: replay ? "signed-transaction-and-reported-balances" : "signed-transaction-only",
+        ...(wireSha256 && { wireDigestChecked: true }),
         ...(replay && {
           balanceReplayVerified: replay.balanceReplayVerified,
           feeWithinLimit: replay.transferBudget.feeWithinLimit,

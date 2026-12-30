@@ -138,6 +138,85 @@ test("Edgenet requires signer zero and an immutable operator digest on every cal
   assert.deepEqual(await result(c), summary);
 });
 
+test("a wire digest distinguishes valid signatures with the same ID across approved archives", async (t) => {
+  const [first, second] = JSON.parse(readFileSync("tests/interop/solana-kit/fixtures/mixed.json"));
+  const inspect = (row) => inspectReadiness(Buffer.from(row.wireBase64, "base64"));
+  const { transactionId } = inspect(first);
+  assert.equal(transactionId, inspect(second).transactionId);
+  assert.notEqual(first.wireSha256, second.wireSha256);
+  const archive = (row) => ({
+    ...fileIn(t, JSON.stringify({
+      transactionId, transaction: [row.wireBase64, "base64"], version: 2,
+      wireSha256: first.wireSha256, wireDigestChecked: true,
+    }), ".json"),
+    expectedFeePayer: row.payer,
+  });
+  const a = archive(first), b = archive(second);
+  const before = await result(await connect(t, a));
+  assert.equal(Object.hasOwn(before, "wireDigestChecked"), false);
+  assert.deepEqual(await result(await connect(t, b)), before);
+  const pins = { ...a, wireSha256: first.wireSha256 };
+  const c = await connect(t, pins);
+  pins.wireSha256 = second.wireSha256;
+  const checked = { ...before, wireDigestChecked: true };
+  assert.deepEqual(await result(c), checked);
+  assert.deepEqual(await result(await connect(t, { ...b, wireSha256: second.wireSha256 })), checked);
+  const stale = await connect(t, { ...b, wireSha256: first.wireSha256 });
+  await rejected(stale);
+  for (const args of [{ wireSha256: second.wireSha256 }, { wireDigestChecked: true }]) {
+    const reply = await call(stale, args);
+    assert.equal(reply.isError, true);
+    for (const pin of [first.wireSha256, second.wireSha256, b.sha256, b.file, transactionId])
+      assert.ok(!JSON.stringify(reply).includes(pin));
+  }
+  // Formatting changed. The wire still matches, but the operator must approve the new archive.
+  const padded = readFileSync(a.file, "utf8") + "\n";
+  writeFileSync(a.file, padded);
+  await rejected(c);
+  assert.deepEqual(await result(await connect(t, {
+    ...a, sha256: sha(padded), wireSha256: first.wireSha256,
+  })), checked);
+});
+
+test("binary wire pins supplement file, signature and payer checks", async (t) => {
+  const file = fileIn(t, two);
+  const pins = { ...file, wireSha256: file.sha256 };
+  assert.deepEqual(await result(await connect(t, pins)), {
+    ...await result(await connect(t, file)), wireDigestChecked: true,
+  });
+  await rejected(await connect(t, { ...pins, wireSha256: transfer.sha256 }));
+  await rejected(await connect(t, { ...pins, sha256: transfer.sha256 }));
+  await rejected(await connect(t, { ...pins, expectedFeePayer: cosigner.address }));
+  const changed = Buffer.from(two);
+  changed[changed.length - 1] ^= 1;
+  await rejected(await connect(t, { ...fileIn(t, changed), wireSha256: sha(changed) }));
+});
+
+test("wire digest settings cannot silently disable verification or replace required pins", () => {
+  const setting = "QAVVI_READINESS_WIRE_SHA256";
+  const env = {
+    QAVVI_READINESS_FILE: transfer.file, QAVVI_READINESS_SHA256: transfer.sha256,
+    QAVVI_READINESS_FEE_PAYER: transfer.expectedFeePayer,
+  };
+  const invalid = (input) => assert.throws(input, { message: "Invalid readiness file or pins." });
+  const badConfig = (readiness) => invalid(() => createServer({}, { readiness }));
+  const badEnv = (input) => invalid(() => createServer({}, { readiness: readinessFromEnvironment(input) }));
+  const pin = transfer.sha256;
+  badEnv({ [setting]: pin });
+  badConfig({ file: transfer.file, expectedFeePayer: order.sender, wireSha256: pin });
+  for (const value of [undefined, null, true, [pin], "", pin.toUpperCase(), pin.slice(1), pin + "\n"]) {
+    badConfig({ ...transfer, wireSha256: value });
+    badEnv({ ...env, [setting]: value });
+  }
+  let reads = 0;
+  for (const [base, key, reject] of [[transfer, "wireSha256", badConfig], [env, setting, badEnv]]) {
+    reject(Object.assign(Object.create({ [key]: pin }), base));
+    reject(Object.defineProperty({ ...base }, key, { value: pin }));
+    reject({ ...base, get [key]() { reads++; return pin; } });
+  }
+  assert.equal(reads, 0);
+});
+
 test("mixed signer projection can pass with a classical cosigner", async (t) => {
   const row = JSON.parse(readFileSync("tests/interop/solana-kit/fixtures/mixed.json"))[0];
   const pins = fileIn(t, Buffer.from(row.wireBase64, "base64"));
@@ -229,14 +308,16 @@ test("the operator can require an ML sender even when the sponsor and reported f
       postBalances: [1990000, 1999999, 2000001, 1],
     },
   };
-  const sponsor = () => connect(t, {
+  const sponsor = (wireSha256 = row.wireSha256) => connect(t, {
     ...fileIn(t, JSON.stringify(record), ".json"), expectedFeePayer: row.payer,
+    wireSha256,
     expectedSolTransfer: pins.expectedSolTransfer, maxFeeLamports: "10000", requireMlDsa44Sender: true,
   });
   assert.deepEqual(await result(await sponsor()), {
     ...failed, scope: "signed-transaction-and-reported-balances",
-    balanceReplayVerified: true, feeWithinLimit: true,
+    balanceReplayVerified: true, feeWithinLimit: true, wireDigestChecked: true,
   });
+  await rejected(await sponsor(transfer.sha256));
   record.meta.postBalances[0]++;
   record.meta.postBalances[1]--;
   await rejected(await sponsor());
@@ -546,6 +627,7 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
     { QAVVI_READINESS_MAX_FEE_LAMPORTS: "5000" },
     { ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: "" },
     { ...env, QAVVI_READINESS_REQUIRE_ML_SENDER: "private-invalid-flag" },
+    { ...env, QAVVI_READINESS_WIRE_SHA256: "private-invalid-flag" },
   ]) {
     const run = spawnSync(process.execPath, args, { env: partial, encoding: "utf8" });
     assert.equal(run.status, 1);
@@ -560,11 +642,13 @@ test("stdio requires an explicit success marker for the pinned fee budget", asyn
       await c.connect(new StdioClientTransport({
         command: process.execPath, args, env: {
           ...env, QAVVI_READINESS_MAX_FEE_LAMPORTS: limit, QAVVI_READINESS_REQUIRE_ML_SENDER: "true",
+          QAVVI_READINESS_WIRE_SHA256: "a6a17fa4d9d63bda00e6512ccaa54d26eb223af19f35819ef81d994c09260920",
         },
       }));
       if (limit === "4999") await rejected(c);
       else {
         const report = await result(c);
+        assert.equal(report.wireDigestChecked, true);
         assert.equal(report.balanceReplayVerified, true);
         assert.equal(report.feeWithinLimit, true);
         assert.equal(report.solSenderScheme, "ML-DSA-44");
