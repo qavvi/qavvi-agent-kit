@@ -335,6 +335,8 @@ The CLI also supports provider configuration publishing and updates, plus local 
 
 Use the [reviewed-call workflow](docs/reviewed-calls.md) to validate and approve requests before execution. It is available through MCP and the JavaScript API.
 
+For SOL invoices, [set an accepted range of transfer slots](docs/mcp-tools-reference.md#check-an-invoice-slot-window) in the local bridge. Payment replay and hardware audit checks can then reject a matching transfer that predates the invoice or arrived after it expired.
+
 ## Boundaries you can inspect
 
 - **Bound requests.** The gateway requires a signed, single-use review token for the exact request, backed by a shared database. Reused or cancelled reviews are rejected across processes. The local bridge exposes no direct-call bypass. Keep your MCP client’s tool approval enabled; an approval flag alone does not prove human consent.

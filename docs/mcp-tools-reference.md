@@ -176,6 +176,24 @@ Use distinct Ed25519 wallet addresses. Enter the amount in lamports as a positiv
 
 The agent supplies only the signature. Require `solTransferMatched: true` when an order is mandatory. The response omits the wallet addresses and still shows the public amount and fee. Without a configured order the marker is absent. A match cannot replace missing audit evidence, establish invoice uniqueness or authorize credit.
 
+### Check an invoice slot window
+
+A customer can send the same amount to the same address twice. To reject a transfer outside the invoice period, add `paymentSlotWindow` alongside `expectedSolTransfer` in the local `pins.json` entry. This works with both `replay_public_payment` and `verify_public_payment_audit`. Configure each inbox separately and restart the bridge.
+
+For the archived example above, add this field to the order entry.
+
+```json
+{
+  "paymentSlotWindow": { "firstSlot": 485853042, "lastSlot": 485853142 }
+}
+```
+
+Both bounds are inclusive. Use positive, safe integer slot numbers from the invoice terms. For a single slot, set both bounds to the same value. A missing order, a missing bound or a reversed range stops startup. The agent still supplies only the transaction signature.
+
+The example records place the transfer at slot `485853042`. Change `firstSlot` to `485853043` and restart the bridge. Replay now fails because the reported transfer predates the invoice. Later RPC read heights and the hardware audit timestamp cannot extend the window. Paired records must still agree.
+
+Require both `solTransferMatched: true` and `reportedSlotInWindow: true` when the window matters. The second field is absent without a window. This checks archived RPC observations. It cannot prove consensus or identify which invoice a customer meant to pay. Track used signatures separately and never issue credit from this result alone.
+
 ## Verify a hardware audit offline
 
 Use `verify_public_payment_audit` to check a pinned Intel TDX worker’s audit of a public SOL transfer that Solana RPC reported as finalized. The tool checks the wallet’s Ed25519 signature, the worker’s ML-DSA-65 signature, the reported block position and the hardware evidence. It uses the bridge’s clock and cached Intel verification data. It never calls an RPC or fetches fresh evidence.
