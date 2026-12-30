@@ -40,6 +40,12 @@ The reader checks the original spelling of numbers in these fields at every dept
 
 The reader returns `{ wire, record }`. Decoding alone verifies no signatures. Compare the record with your own signed bytes using `verifyReadinessExecution`. It checks both `signature` and `transactionId` when present. With `--wire-only`, the CLI still checks file bounds and unique keys, then discards execution fields and checks only the signed transaction. These offline checks cannot establish inclusion or finality.
 
+### What a replay needs
+
+In this checkout, the record itself must supply `version`, `slot`, the base64 `transaction` pair and `meta`. The metadata must include `fee`, `err`, `preBalances` and `postBalances`. A successful result needs an explicit `"err": null`. A missing `err` leaves the outcome unknown and stops replay, even if `status` says `Ok`. Every expected balance needs its own entry. If `computeUnitsConsumed` is absent, the readiness report shows `null`.
+
+These checks also apply to [transfer fee ceilings](#check-a-sol-transfer-against-a-fee-ceiling). JavaScript properties inherited from a prototype cannot fill missing fields. Approving a file digest identifies the bytes you chose. It cannot supply missing evidence or authenticate a reported slot.
+
 Use Node 22.13 or later. In a browser, checking numeric fields requires a JSON parser that provides the original number token through the reviver's `context.source`. The reader rejects numeric execution fields if the runtime omits this information.
 
 The SDK's built-in `getTransaction` readers apply the same key and number checks to the full JSON-RPC response. The 32 KiB limit and 32 nesting levels include the envelope. A repeated `id` or `result` fails even when the last value matches the request. A single `result: null` still means the provider returned no record. Custom readers that return parsed objects must check the original response bytes themselves.

@@ -5,6 +5,7 @@ import { blake3 } from "@noble/hashes/blake3.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { address, amount, fields } from "./wire.js";
 import { edgenetGenesis, edgenetFee } from "./edgenet.js";
+import { denseArray, executionRecord, ownField } from "./readiness-archive.js";
 import { edgenetReadRpc } from "./devnet-rpc.js";
 import {
   deriveMlDsa44Address,
@@ -278,16 +279,17 @@ function validate(input) {
 // Read only the raw token amount. The RPC's floating-point UI representation
 // cannot be used to establish either side of an exact exchange.
 function tokens(rows, swap) {
-  check(Array.isArray(rows) && rows.length === 2);
+  check(denseArray(rows, 2));
   return [swap.seller, swap.buyer].map((owner, index) => {
-    const row = rows.find((item) => item?.accountIndex === index + 2);
+    const row = rows.find((item) => ownField(item, "accountIndex") === index + 2);
+    const raw = ownField(row, "uiTokenAmount");
     check(
-      row?.owner === owner &&
-        row.mint === swap.mint &&
-        row.programId === TOKEN_PROGRAM_ID &&
-        row.uiTokenAmount?.decimals === swap.decimals,
+      ownField(row, "owner") === owner &&
+        ownField(row, "mint") === swap.mint &&
+        ownField(row, "programId") === TOKEN_PROGRAM_ID &&
+        ownField(raw, "decimals") === swap.decimals,
     );
-    const value = row.uiTokenAmount.amount;
+    const value = ownField(raw, "amount");
     return value === "0" ? 0n : amount(value);
   });
 }
@@ -301,23 +303,22 @@ function requireRecord(record) {
 }
 
 function settlement(record, { swap, encoded }, finalized) {
-  const { slot, version, transaction, meta } = requireRecord(record);
+  const { slot, version, transaction, meta } = executionRecord(requireRecord(record), swap);
   check(
     positive(slot) &&
       version === 2 &&
-      Array.isArray(transaction) &&
-      transaction.length === 2 &&
+      denseArray(transaction, 2) &&
       transaction[0] === encoded &&
       transaction[1] === "base64" &&
-      meta?.err === null &&
+      meta.err === null &&
       meta.fee === fee,
   );
   if (Object.hasOwn(meta, "status"))
-    check(meta.status?.Ok === null && Object.keys(meta.status).length === 1);
+    check(ownField(meta.status, "Ok") === null && Object.keys(meta.status).length === 1);
   if (meta.loadedAddresses != null)
     for (const group of [
-      meta.loadedAddresses.writable,
-      meta.loadedAddresses.readonly,
+      ownField(meta.loadedAddresses, "writable"),
+      ownField(meta.loadedAddresses, "readonly"),
     ])
       check(Array.isArray(group) && group.length === 0);
   for (const group of [meta.innerInstructions, meta.rewards])
@@ -326,8 +327,7 @@ function settlement(record, { swap, encoded }, finalized) {
   const { preBalances: pre, postBalances: post } = meta;
   for (const balances of [pre, post])
     check(
-      Array.isArray(balances) &&
-        balances.length === 7 &&
+      denseArray(balances, 7) &&
         Array.from(balances).every((n) => Number.isSafeInteger(n) && n >= 0),
     );
   check(
@@ -387,7 +387,7 @@ export async function lookupEdgenetSwap(transactionId) {
     typeof transactionId === "string" && /^[a-f0-9]{64}$/.test(transactionId),
   );
   const record = requireRecord(await finalizedRecord(transactionId));
-  const encoded = record?.transaction?.[0];
+  const encoded = ownField(ownField(record, "transaction"), 0);
   check(
     typeof encoded === "string" &&
       encoded.length === 4 * Math.ceil(signedSize / 3),

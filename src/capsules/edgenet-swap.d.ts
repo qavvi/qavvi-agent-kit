@@ -99,7 +99,8 @@ export function inspectEdgenetSwap(
   expected: EdgenetSwapTerms,
 ): EdgenetSwapInspection;
 
-/** A local record cannot establish finality. */
+/** Supply one getTransaction result without an RPC wrapper. Any signature
+ * or transactionId label must match the swap. A local record cannot establish finality. */
 export function inspectEdgenetSwapSettlement(
   record: unknown,
   expected: EdgenetSwapExpected,

@@ -10,7 +10,10 @@ import {
 import {
   checkResult,
   decodeRecordJson,
+  denseArray,
+  executionRecord,
   normalizeArchive,
+  ownField,
 } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 import { address, amount, fields } from "./wire.js";
@@ -25,10 +28,9 @@ function check(ok, reason = "Invalid transaction execution record.") {
 
 // This decoder establishes only canonical transport encoding and byte bounds.
 export function signedBytesFromRecord(record) {
-  const tuple = record?.transaction;
+  const tuple = ownField(record, "transaction");
   check(
-    Array.isArray(tuple) &&
-      tuple.length === 2 &&
+    denseArray(tuple, 2) &&
       tuple[1] === "base64" &&
       typeof tuple[0] === "string" &&
       tuple[0].length <= 4 * Math.ceil(8192 / 3),
@@ -96,7 +98,7 @@ function accounts(tx, loaded) {
       );
       const values = groups[group];
       check(
-        Array.isArray(values) && values.length === expected,
+        denseArray(values, expected),
         "Lookup count mismatch.",
       );
       for (const key of values) {
@@ -146,7 +148,7 @@ function executionStatus(meta) {
 
 function balances(values, length) {
   check(
-    Array.isArray(values) && values.length === length,
+    denseArray(values, length),
     "Wrong balance count.",
   );
   return Array.from(values, (n) => {
@@ -374,22 +376,23 @@ function replay({ tx, wire }, record, state, execution) {
   };
 }
 
-function inspect(signed, record, source) {
+function inspect(signed, input, source) {
   const { tx, encoded } = signed;
-  checkResult(record, tx.transactionId);
+  const record = source === "snapshot" && tx.version === 1
+    ? normalizeArchive(input, tx)
+    : executionRecord(input, tx);
   check(
-    record?.version === tx.version &&
+    record.version === tx.version &&
       count(record.slot) &&
       record.slot > 0 &&
-      Array.isArray(record.transaction) &&
-      record.transaction.length === 2 &&
+      denseArray(record.transaction, 2) &&
       record.transaction[1] === "base64" &&
       record.transaction[0] === encoded,
     "Slot, version or signed bytes mismatch.",
   );
   const { meta } = record;
   check(
-    count(meta?.fee) &&
+    count(meta.fee) &&
       (meta.computeUnitsConsumed == null || count(meta.computeUnitsConsumed)) &&
       empty(meta.rewards),
     "Unexpected fee, compute units or rewards.",
@@ -428,9 +431,7 @@ function inspect(signed, record, source) {
 }
 
 function inspectSnapshot(signed, record) {
-  const snapshot = structuredClone(record);
-  if (signed.tx.version === 1) normalizeArchive(snapshot, signed.tx);
-  return inspect(signed, snapshot, "snapshot");
+  return inspect(signed, structuredClone(record), "snapshot");
 }
 
 export function verifyReadinessExecution(wire, record) {

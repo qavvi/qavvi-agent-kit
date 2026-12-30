@@ -157,7 +157,7 @@ export function decodeRecordJson(
       512 * 1024,
       wireOnly ? undefined : transactionNumbers,
     );
-    if (wireOnly) return { transaction: record?.transaction };
+    if (wireOnly) return { transaction: ownField(record, "transaction") };
     // A saved null result has a distinct "history unavailable" exit status.
     if (allowMissing && record === null) return null;
     checkResult(record);
@@ -166,6 +166,30 @@ export function decodeRecordJson(
     // A native JSON error may contain private file contents.
     throw Error("Invalid transaction record JSON.");
   }
+}
+
+// JSON objects and structured clones can still inherit host defaults. Never
+// let a missing field or sparse array element become part of a replay.
+export function ownField(object, key) {
+  return object != null && Object.hasOwn(object, key) ? object[key] : undefined;
+}
+
+export function denseArray(values, length) {
+  if (!Array.isArray(values) || values.length !== length) return false;
+  for (let i = 0; i < length; i++) if (!Object.hasOwn(values, i)) return false;
+  return true;
+}
+
+// Project just the two levels used by execution checks before normalizing
+// numbers. Keep the original record intact for callers of the RPC reader.
+export function executionRecord(input, tx) {
+  checkResult(input, tx.transactionId);
+  const record = { __proto__: null, ...input };
+  const { meta } = record;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta))
+    throw Error("Invalid transaction archive.");
+  record.meta = { __proto__: null, ...meta };
+  return record;
 }
 
 // Solana Kit archives preserve integers as decimal strings. Reject anything
@@ -178,19 +202,20 @@ function exact(value) {
   return value;
 }
 
-// Only for a private clone of a local record and a verified v1 or v2 wire.
-// Neither version uses address lookup tables.
-export function normalizeArchive(record, tx) {
-  const meta = record?.meta;
-  if (!meta) throw Error("Invalid transaction archive.");
+// Only for a local record and a verified v1 or v2 wire. Neither version
+// uses address lookup tables. Check for missing inputs before conversion.
+export function normalizeArchive(input, tx) {
+  const record = executionRecord(input, tx);
+  const { meta } = record;
   record.slot = exact(record.slot);
   meta.fee = exact(meta.fee);
   if (meta.computeUnitsConsumed != null)
     meta.computeUnitsConsumed = exact(meta.computeUnitsConsumed);
   for (const key of ["preBalances", "postBalances"]) {
     const values = meta[key];
-    if (!Array.isArray(values) || values.length !== tx.accountKeys.length)
+    if (!denseArray(values, tx.accountKeys.length))
       throw Error("Wrong balance count.");
     meta[key] = Array.from(values, exact);
   }
+  return record;
 }

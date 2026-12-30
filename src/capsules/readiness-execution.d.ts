@@ -74,6 +74,8 @@ export interface ReadinessExecution {
 /** Match a base64 getTransaction result to independently supplied signed bytes.
  * Use parseReadinessRecord on raw files first. An object cannot reveal lost keys
  * or numeric precision. Optional signature and transactionId must match the wire.
+ * The record must supply version, slot, transaction and meta. Metadata needs
+ * its own err, fee and complete preBalances and postBalances arrays.
  * Only v1 snapshots also accept canonical unsigned decimal strings for slot,
  * fee, compute units and lamport balances. All must fit safe integers.
  * A snapshot cannot prove the network, slot, execution or finality. */

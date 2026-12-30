@@ -133,8 +133,8 @@ export function auditQuantumTransaction(input, options = {}) {
 
   // Readiness accepts archived v1 integers directly. Only the audit also
   // accepts decimal strings for native v2 records.
-  if (!vector) normalizeArchive(record, tx);
-  const execution = verifyReadinessExecution(wire, record);
+  const snapshot = vector ? record : normalizeArchive(record, tx);
+  const execution = verifyReadinessExecution(wire, snapshot);
   check(execution.execution === "success");
   checkBudget(tx, execution);
   const profile = vector ? inspectVectorCompute(record) : null;

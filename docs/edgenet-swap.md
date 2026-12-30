@@ -28,6 +28,8 @@ The standalone SDK also provides `npx --no-install qavvi-verify-edgenet-swap` wi
 
 The default check independently reconstructs both transactions from pinned terms and checks four signatures across the two transactions. It reconciles the setup balances and exchange deltas, including fees and raw token amounts. It reports `finalized: false` because a snapshot cannot establish finality. The faucet ID is informational. The verifier starts with the funded sponsor's pre-setup balance.
 
+For local checks, pass `proof.record` from the example to `inspectEdgenetSwapSettlement` alongside your approved wire, terms and transaction ID. This checkout checks the same [execution fields](readiness.md#what-a-replay-needs) as the readiness SDK. It rejects JSON-RPC envelopes, conflicting `transactionId` or `signature` labels, and incomplete token balance rows. Include the raw token amount and decimals for both accounts before and after the swap.
+
 With `--settlement`, the verifier also checks the pinned genesis hash and compares both transactions to finalized records from [Solana Edgenet](https://edgenet.solana.com/). This trusts the RPC's account of finality. Test cluster resets and record pruning can make historical lookups unavailable. To query the exchange independently, request `getTransaction` with the hex ID above, base64 encoding, finalized commitment and `maxSupportedTransactionVersion: 2`.
 
 ## Integrate the read-only SDK
