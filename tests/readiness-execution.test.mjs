@@ -223,6 +223,26 @@ test("legacy and v2 snapshots recompute SOL transfers without asserting finality
   assert.equal(globalThis.fetch.mock.callCount(), 0);
 });
 
+test("reported success respects the signed compute limit on v1 and v2 records", () => {
+  // Keep the original signed bytes. Only the reported usage is synthetic.
+  for (const [source, limit, encode] of [
+    [payment.record, 20_000, Number],
+    [swap.record, 200_000, Number],
+    [archived, 1_400_000, String],
+    [numericArchive(), 1_400_000, Number],
+  ]) {
+    const record = structuredClone(source);
+    for (const units of [0, limit]) {
+      record.meta.computeUnitsConsumed = encode(units);
+      assert.equal(offline(record).computeUnitsConsumed, units);
+    }
+    record.meta.computeUnitsConsumed = encode(limit + 1);
+    assert.throws(() => offline(record), /signed compute limit/);
+    delete record.meta.computeUnitsConsumed;
+    assert.equal(offline(record).computeUnitsConsumed, null);
+  }
+});
+
 test("archived v1 decimals match numeric snapshots without asserting Vector execution", () => {
   const record = structuredClone(archived);
   const report = offline(record);
@@ -450,6 +470,9 @@ test("a v2 transfer includes its signed priority fee in the payer debit", () => 
     meta: {
       err: null,
       fee: 5037,
+      // The signed mask declares only a priority fee. The absent limit
+      // decodes to zero but does not impose a zero-unit budget.
+      computeUnitsConsumed: 150,
       preBalances: [2_000_000, 0, 1],
       postBalances: [994_963, 1_000_000, 1],
     },
@@ -483,6 +506,7 @@ test("a failed execution charges only a fee and never reports successful transfe
     err,
     status: { Err: err },
     postBalances: [1995000, 0, 1],
+    computeUnitsConsumed: 20_001,
   });
   const result = offline(record);
   assert.equal(result.execution, "failed");
@@ -587,6 +611,10 @@ test("live lookup only sends the locally verified ID after pinning and matches t
   await assert.rejects(fetchReadinessExecution(valid), /mismatch/);
   response = { ...payment.record, result: null };
   await assert.rejects(fetchReadinessExecution(valid), /envelope/);
+  response = structuredClone(payment.record);
+  response.meta.computeUnitsConsumed = 20_001;
+  await assert.rejects(fetchReadinessExecution(valid), /signed compute limit/);
+  await assert.rejects(lookupEdgenetExecution(payment.transactionId), /signed compute limit/);
 });
 
 test("unsigned wires, endpoint overrides and cancellation fail closed", async () => {

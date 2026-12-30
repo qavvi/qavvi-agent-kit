@@ -49,6 +49,8 @@ export interface ReadinessExecution {
   readonly transactionId: string;
   readonly slot: number;
   readonly feeLamports: number;
+  /** RPC-reported usage, null if absent. A successful v1 or v2 result
+   * must respect any explicit signed limit when usage is present. */
   readonly computeUnitsConsumed: number | null;
   readonly execution: "success" | "failed";
   readonly source: "snapshot" | "edgenet";

@@ -210,6 +210,27 @@ try {
   skipVm = "Install litesvm@1.6.4 and @solana/kit@8.7.0 for CLI VM tests.";
 }
 
+test("CLI stops an over-budget success before simulation or saving the RPC result", (t) => {
+  const { put, invoke, cwd } = directory(t);
+  const record = structuredClone(native.record);
+  record.meta.computeUnitsConsumed = 20_001;
+  put("native.json", record);
+  invoke(["native.json", "--simulate", "1"], 2);
+  invoke(["native.bin", "--rpc", "--save-record", "saved.json", "--simulate", "1"],
+    2, rpcFixture(false));
+  assert.throws(() => statSync(join(cwd, "saved.json")), { code: "ENOENT" });
+  assert.equal(invoke(["native.json", "--wire-only"], 0).execution, undefined);
+});
+
+test("CLI withholds a simulation that exceeds the original signed compute limit", (t) => {
+  const { invoke } = directory(t);
+  const impossible = mock.replace(
+    'err:"AccountNotFound",unitsConsumed:0',
+    'err:null,unitsConsumed:20001,replacementBlockhash:{blockhash:"test"}',
+  );
+  invoke(["native.bin", "--simulate", "1"], 2, impossible);
+});
+
 test("CLI VM ceiling requires a pinned local replay before any network request", (t) => {
   const { invoke, cwd, put } = directory(t);
   assert.match(invoke(["--help"], 0), /--max-vm-compute-units/);

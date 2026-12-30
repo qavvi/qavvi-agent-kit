@@ -190,6 +190,47 @@ test("default three samples record local latency and failed execution without mi
   });
 });
 
+test("simulation stops at the first success above the signed compute limit", async () => {
+  const progress = [];
+  const input = Uint8Array.from(native);
+  const calls = respond((method) =>
+    method === "getGenesisHash" ? edgenetGenesis : success(20_000 + progress.length),
+  );
+  await assert.rejects(
+    benchmarkEdgenet(input, {
+      onProgress(done) {
+        progress.push(done);
+        input.fill(0);
+      },
+    }),
+    /signed compute limit/,
+  );
+  assert.deepEqual(progress, [1]);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[1].params, calls[3].params);
+});
+
+test("simulation checks only reported usage on a successful budgeted transaction", async () => {
+  for (const [wire, units, err] of [
+    [legacy, 20_001, null],
+    [native, 20_001, "AccountNotFound"],
+    [native, null, null],
+    [native, 0, null],
+    [Buffer.from(swap.record.transaction[0], "base64"), 200_000, null],
+  ]) {
+    respond((method) => {
+      if (method === "getGenesisHash") return edgenetGenesis;
+      const result = success(units);
+      result.value.err = err;
+      return result;
+    });
+    const report = await benchmarkEdgenet(wire, { samples: 1 });
+    assert.equal(report.succeeded, err === null ? 1 : 0);
+    assert.equal(report.attempts[0].computeUnitsConsumed, units);
+    assert.equal(report.computeUnitsConsumed.max, err === null ? units : null);
+  }
+});
+
 test("rejects a changed network, mismatched response ID or malformed success", async () => {
   let checks = 0;
   const calls = respond((method) =>

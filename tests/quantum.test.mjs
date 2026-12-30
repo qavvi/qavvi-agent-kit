@@ -185,8 +185,10 @@ test("Edgenet plans are based on all requested attempts with signature redaction
   assert.equal(b.simulation.succeeded, 1);
   assert.equal(b.budget, null);
   assert.equal(b.passes, false);
-  for (let i = 0; i < 2; i++)
-    assert.equal((await simulate(signed, { samples: 1 })).budget, null);
+  // Zero supplies no budget measurement. A successful report above
+  // the signed limit contradicts the wire and invalidates the response.
+  assert.equal((await simulate(signed, { samples: 1 })).budget, null);
+  await assert.rejects(simulate(signed, { samples: 1 }), /signed compute limit/);
   assert.deepEqual(signed, wire(native));
 });
 

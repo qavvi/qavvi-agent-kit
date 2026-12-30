@@ -15,7 +15,7 @@ import {
   normalizeArchive,
   ownField,
 } from "./readiness-archive.js";
-import { inspectReadiness } from "./readiness-inspect.js";
+import { checkSignedComputeLimit, inspectReadiness } from "./readiness-inspect.js";
 import { address, amount, fields } from "./wire.js";
 
 const system = "11111111111111111111111111111111";
@@ -398,6 +398,8 @@ function inspect(signed, input, source) {
     "Unexpected fee, compute units or rewards.",
   );
   const execution = executionStatus(meta);
+  if (execution === "success")
+    checkSignedComputeLimit(tx.config, meta.computeUnitsConsumed);
   const state = ledger(tx, meta, execution);
   const checked = replay(signed, record, state, execution);
   const balanceReplayVerified = checked.verification !== "reported-only";

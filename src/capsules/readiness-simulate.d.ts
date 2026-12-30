@@ -48,6 +48,8 @@ export interface EdgenetSimulationReport {
  * Sends that copy to the public Edgenet RPC for read-only simulation. Accounts,
  * instruction data and any signatures embedded in instructions remain visible.
  * The RPC replaces the blockhash and skips its transaction signature check.
+ * A successful sample above the original signed v2 compute limit rejects
+ * the entire benchmark. Unreported usage stays null.
  * Never signs or broadcasts. Uses current state and measures no finality.
  */
 export function benchmarkEdgenet(

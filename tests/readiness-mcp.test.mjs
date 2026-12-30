@@ -587,6 +587,17 @@ test("SOL reference forces both replays and captures operator pins without expos
   assert.equal(network.mock.callCount(), 0);
 });
 
+test("agreement and an operator ceiling cannot override the signed compute limit", async (t) => {
+  const record = JSON.parse(readFileSync(transfer.file));
+  record.meta.computeUnitsConsumed = 20_001;
+  const pins = {
+    ...fileIn(t, JSON.stringify(record), ".json"), expectedFeePayer: order.sender,
+    expectedSolTransfer: order, ...referenceIn(t, JSON.stringify(record, null, 2)),
+  };
+  await rejected(await connect(t, pins));
+  await rejected(await connect(t, { ...pins, maxComputeUnits: 30_000 }));
+});
+
 test("SOL reference rejects any divergent reported position, usage or account balance", async (t) => {
   const original = JSON.parse(readFileSync(transfer.file));
   const check = (a, b) => connect(t, {
@@ -790,7 +801,8 @@ test("compute ceiling requires explicit numeric evidence on a successful replay,
   };
   const zero = await result(await read(0, 0));
   assert.equal(zero.reportedComputeWithinLimit, true);
-  assert.deepEqual(await result(await read(73820194, Number.MAX_SAFE_INTEGER)), zero);
+  assert.deepEqual(await result(await read(20_000, Number.MAX_SAFE_INTEGER)), zero);
+  await rejected(await read(20_001, Number.MAX_SAFE_INTEGER));
   await rejected(await read(1, 0));
   for (const units of [undefined, null, "150", false, 1.5, -1, Number.MAX_SAFE_INTEGER + 1])
     await rejected(await read(units, 150));

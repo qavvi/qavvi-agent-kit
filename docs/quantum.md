@@ -69,6 +69,8 @@ The planner adds headroom to the **maximum** observed CU, rounding up. Its defau
 
 This command accepts a signed v2 binary or a base64 RPC record with a `.json` extension. The SDK checks signatures locally and removes transaction signatures from an in-memory copy. The public Edgenet RPC still receives account addresses, instruction data and signatures embedded in instructions. Only use public test inputs. Each attempt checks the genesis hash before [simulation](https://solana.com/docs/rpc/http/simulatetransaction), replaces the blockhash and skips RPC signature verification. A failed or unmetered attempt suppresses the recommendation. A simulation uses current network state and may differ from an archived record.
 
+This checkout rejects a successful simulation that reports more compute units than the signed v2 limit. For example, a success at 20,001 CU contradicts the archived transfer's 20,000 CU limit. `simulateQuantumBudget` rejects the promise and the CLI exits 2 without a report. Capsules 0.38.0 returned a null budget and exit 1 in this case. A valid measurement above your own `--max-cu` policy still produces a report and exit 1.
+
 ### Skip a simulation that cannot meet your sample policy
 
 Add `--require-feasible-samples` to `simulate` or pass `requireFeasibleSamples: true` to `simulateQuantumBudget`. The following example deliberately requests too few attempts. It exits with code 2 before the genesis check or any transaction upload.

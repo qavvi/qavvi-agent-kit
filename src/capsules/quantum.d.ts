@@ -103,7 +103,9 @@ export interface QuantumSimulation {
 
 /** Sends a copy without transaction signatures to public Edgenet. Account keys,
  * instructions and embedded signatures are visible. No signing or broadcasting.
- * A failed or unmetered attempt suppresses the entire recommendation. */
+ * A failed or unmetered attempt suppresses the entire recommendation.
+ * A successful sample above an explicit signed compute limit rejects
+ * the promise without returning a partial report. */
 export function simulateQuantumBudget(
   wire: Uint8Array,
   options?: QuantumSimulationOptions,

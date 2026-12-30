@@ -2,7 +2,7 @@
 // Every transaction signature is removed before the first network request.
 import { edgenetGenesis } from "./edgenet.js";
 import { decodeRpcJson } from "./readiness-archive.js";
-import { inspectReadiness } from "./readiness-inspect.js";
+import { checkSignedComputeLimit, inspectReadiness } from "./readiness-inspect.js";
 
 const rpc = "https://edgenet.solana.com";
 const disclaimer =
@@ -21,7 +21,7 @@ function simulationWire(input) {
     error,
   );
   const wire = new Uint8Array(input);
-  const { version, signers, messageBytes, signaturesVerified } =
+  const { version, signers, messageBytes, signaturesVerified, config } =
     inspectReadiness(wire);
   check(signaturesVerified && signers.length > 0, error);
   check(
@@ -52,7 +52,7 @@ function simulationWire(input) {
     );
     wire.fill(0, 1, end);
   }
-  return btoa(String.fromCharCode(...wire));
+  return { wire: btoa(String.fromCharCode(...wire)), config };
 }
 
 function canceled() {
@@ -193,7 +193,7 @@ function describe(err) {
   return "Transaction simulation failed.";
 }
 
-async function simulate(wire, sample, signal) {
+async function simulate({ wire, config }, sample, signal) {
   const start = performance.now();
   let result, failure;
   try {
@@ -224,12 +224,14 @@ async function simulate(wire, sample, signal) {
       (units === null || (Number.isSafeInteger(units) && units >= 0)),
   );
   const error = describe(value.err);
-  if (!error)
+  if (!error) {
+    checkSignedComputeLimit(config, units);
     check(
       typeof value.replacementBlockhash?.blockhash === "string" &&
         value.replacementBlockhash.blockhash.length > 0,
       "Missing Edgenet replacement blockhash.",
     );
+  }
   return {
     sample,
     ok: error === null,

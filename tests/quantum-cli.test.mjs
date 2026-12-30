@@ -176,6 +176,8 @@ test("CLI simulation requires explicit Edgenet opt-in and supports JSON or binar
   const args = ["simulate", "--edgenet", "--samples", "1"];
   assert.equal(run([...args, native], 0, mock(false)).budget.max, 150);
   assert.equal(run([...args, wire], 1, mock(true)).budget, null);
+  const over = mock().replace("unitsConsumed:150", "unitsConsumed:20001");
+  run([...args, native], 2, over);
 });
 
 test("simulation distinguishes a re-signed transfer from a refreshed message", (t) => {

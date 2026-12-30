@@ -206,9 +206,10 @@ Call `verify_transaction_readiness` with `{}`. Require `scope` to equal `signed-
 
 - Set a decimal integer from 0 to 9007199254740991 without leading zeros. An embedded server uses a number such as `maxComputeUnits: 150` on `readiness`. Omit the setting to disable the check. Empty settings and binary inputs prevent startup.
 - Supply a pinned JSON result with a successful System transfer or supported Edgenet swap. The bridge checks balance changes and requires an explicit JSON integer in `meta.computeUnitsConsumed`. Zero is valid. A missing, null or quoted count fails. The compute limit alone requires no order terms.
+- A higher operator ceiling cannot override a signed v1 or v2 compute limit. Even when both pinned observations agree, replay rejects a successful record that reports more units than the transaction permits.
 - Check `passesPolicy` separately. A transfer with an Ed25519 payer can pass the compute check and fail the ML-DSA-44 payer requirement. Older or unconfigured bridges can omit the compute flag. Treat a missing flag as a failed requirement.
 
-Use the same reviewed record and ceiling in the [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/blob/82cae808fd72111f55f87c8a8925d9b07b66bc67/README.md#limit-reported-compute-units). Both tools compare a count supplied by the RPC. They cannot independently measure validator work, establish finality or predict how much compute a future signature scheme will use.
+For v2, use the same reviewed record and ceiling in the [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/blob/014cb33c8843678f51bd2f4e6b7a2fe574d0714e/README.md#limit-reported-compute-units). That revision checks signed v2 limits. Agent Kit also checks signed v1 limits during replay. Both tools compare a count supplied by the RPC. They cannot independently measure validator work, establish finality or predict how much compute a future signature scheme will use.
 
 ### Require an ML-DSA-44 sender
 

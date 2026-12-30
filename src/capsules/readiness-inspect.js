@@ -349,6 +349,16 @@ export function inspectReadiness(wire) {
   return inspect(wire, 4096);
 }
 
+// Internal to replay and simulation. An omitted v1/v2 limit also decodes
+// to zero, so only the signed configuration mask can establish a limit.
+export function checkSignedComputeLimit(config, units) {
+  if (units != null && (config?.mask & 4))
+    check(
+      units <= config.computeUnitLimit,
+      "Reported usage exceeds the signed compute limit.",
+    );
+}
+
 // Internal, isolated to the SIMD-0772 size rehearsal under SIMD-0742.
 // The regular readiness entry point keeps its current v1 limit.
 export function inspectRegistrationWire(wire) {
