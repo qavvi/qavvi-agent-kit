@@ -329,6 +329,85 @@ const order = {
   lamports: "47729801",
 };
 
+test("invoice bounds include the reported transfer slot, regardless of later RPC reads", () => {
+  const slot = saved.transaction.slot;
+  const input = { expectedSignature, record: archive, expectedSha256, expectedSolTransfer: order };
+  const reference = readFileSync(new URL("../examples/solana/public-payment/reference.json", import.meta.url));
+  const pair = { ...input, reference, expectedReferenceSha256: sha256(reference) };
+  const plain = replayPublicPaymentRecord(input);
+  assert.ok(plain.statusContextSlot > slot);
+  assert.ok(!Object.hasOwn(plain, "reportedSlotInWindow"));
+  assert.ok(!Object.hasOwn(comparePublicPaymentRecords(pair), "reportedSlotInWindow"));
+  for (const paymentSlotWindow of [
+    { firstSlot: slot, lastSlot: slot },
+    { firstSlot: 1, lastSlot: slot },
+    { firstSlot: slot, lastSlot: Number.MAX_SAFE_INTEGER },
+  ]) {
+    assert.deepEqual(replayPublicPaymentRecord({ ...input, paymentSlotWindow }), {
+      ...plain, reportedSlotInWindow: true,
+    });
+    const result = comparePublicPaymentRecords({ ...pair, paymentSlotWindow });
+    assert.equal(result.matches, true);
+    assert.equal(result.reportedSlotInWindow, true);
+    assert.equal(result.reference.reportedSlotInWindow, true);
+    assert.equal(result.authorizesCredit, false);
+    assert.equal(result.consensusVerified, false);
+  }
+  for (const paymentSlotWindow of [
+    { firstSlot: slot + 1, lastSlot: Number.MAX_SAFE_INTEGER },
+    { firstSlot: 1, lastSlot: slot - 1 },
+  ]) {
+    assert.throws(() => replayPublicPaymentRecord({ ...input, paymentSlotWindow }), invalid);
+    assert.throws(() => comparePublicPaymentRecords({ ...pair, paymentSlotWindow }), invalid);
+  }
+});
+
+test("invoice comparisons check each slot and withhold a joint match on disagreement", () => {
+  const slot = saved.transaction.slot;
+  const shifted = edited(({ transaction, block, status }) => {
+    transaction.slot++;
+    block.slot++;
+    status.value[0].slot++;
+  });
+  const pair = { expectedSignature, record: archive, reference: shifted, expectedSolTransfer: order };
+  const paymentSlotWindow = { firstSlot: slot, lastSlot: slot + 1 };
+  const result = comparePublicPaymentRecords({ ...pair, paymentSlotWindow });
+  assert.equal(result.matches, false);
+  assert.deepEqual(result.differences, ["slot"]);
+  assert.equal(result.record.reportedSlotInWindow, true);
+  assert.equal(result.reference.reportedSlotInWindow, true);
+  assert.ok(!Object.hasOwn(result, "reportedSlotInWindow"));
+  for (const only of [slot, slot + 1])
+    assert.throws(() => comparePublicPaymentRecords({
+      ...pair, paymentSlotWindow: { firstSlot: only, lastSlot: only },
+    }), invalid);
+});
+
+test("invoice windows require an exact order and two positive safe integer data fields", () => {
+  const slot = saved.transaction.slot;
+  const bounds = { firstSlot: slot, lastSlot: slot };
+  const input = { expectedSignature, record: archive };
+  let reads = 0;
+  assert.throws(() => replayPublicPaymentRecord({ ...input, paymentSlotWindow: bounds }));
+  assert.throws(() => comparePublicPaymentRecords({ ...input, reference: archive, paymentSlotWindow: bounds }));
+  const approved = { ...input, expectedSolTransfer: order };
+  assert.throws(() => replayPublicPaymentRecord({
+    ...approved, get paymentSlotWindow() { reads++; return bounds; },
+  }));
+  for (const paymentSlotWindow of [
+    undefined, null, [slot, slot], { firstSlot: slot }, { lastSlot: slot },
+    { ...bounds, extra: true }, { ...bounds, [Symbol()]: true }, Object.create(bounds),
+    { ...bounds, get lastSlot() { reads++; return slot; } },
+    { firstSlot: slot + 1, lastSlot: slot },
+    ...[0, -1, 1.5, "1", true, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1].flatMap((value) =>
+      [{ ...bounds, firstSlot: value }, { ...bounds, lastSlot: value }]),
+  ]) {
+    assert.throws(() => replayPublicPaymentRecord({ ...approved, paymentSlotWindow }));
+    assert.throws(() => comparePublicPaymentRecords({ ...approved, reference: archive, paymentSlotWindow }));
+  }
+  assert.equal(reads, 0);
+});
+
 test("approved SOL terms match the signed transfer separately from fees and file agreement", () => {
   const reference = readFileSync(new URL("../examples/solana/public-payment/reference.json", import.meta.url));
   const single = { expectedSignature, record: archive, expectedSha256 };

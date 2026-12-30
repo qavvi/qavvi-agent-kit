@@ -95,6 +95,27 @@ The signed instruction sends 47,729,801 lamports. The payer's reported debit of 
 
 The order stays local. The historical hardware audit did not sign your order. A match cannot establish that a transfer belongs to a unique invoice, prove consensus or authorize credit.
 
+### Check an invoice slot window
+
+An older transfer can match the sender, recipient and amount on a new invoice. In this source checkout you can also require the reported transfer slot to fall within an inclusive range. Set both bounds from your own invoice before accepting evidence.
+
+Reuse the variables from [the order example](#match-a-transfer-to-an-order). This test interval starts at the archived payment's reported slot.
+
+```sh
+node cli/public-payment.mjs compare "$sig" "$dir/record.json" "$dir/reference.json" \
+  --sha256 "$first" --reference-sha256 "$second" \
+  --expect-sender "$sender" --expect-recipient "$recipient" --expect-lamports 47729801 \
+  --first-slot 485853042 --last-slot 485853142
+```
+
+Expect `matches`, `solTransferMatched` and `reportedSlotInWindow` to be true. Raise the first slot to `485853043` and the command exits with status 1 without a report. Later RPC reads and hardware audits cannot extend the invoice period.
+
+- With `replay`, `compare` or `verify-bundle`, put both flags after all three order flags. Use decimal integers from 1 to 9007199254740991 without leading zeros. Equal bounds select one slot. Missing, reversed or malformed bounds are usage errors (status 2).
+- With the same three SDK functions above, supply `paymentSlotWindow: { firstSlot: 485853042, lastSlot: 485853142 }` alongside `expectedSolTransfer`. Use numbers for the slots. The SDK throws if either record falls outside the interval.
+- Require the window verdict on the top-level result. When both slots are in range but the records disagree, `compare` reports the differences and exits with status 1. The individual records can pass the window check while the joint verdict is absent. Without a window the field is always absent.
+
+The wallet signs the transfer message. The reported slot comes from RPC. Keep trusted file digests separately and track signatures already used for payment. A window cannot prove consensus, prevent reuse within the interval or authorize credit.
+
 ## Verify the hardware audit offline
 
 A colleague can check the recorded transfer and Qavvi's signed audit together, even on a disconnected machine. Use public audits only. The file contains readable transaction data. Keep wallet backups, private reviews and order information out of it.

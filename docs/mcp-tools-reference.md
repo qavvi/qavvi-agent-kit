@@ -192,6 +192,8 @@ Both bounds are inclusive. Use positive, safe integer slot numbers from the invo
 
 The example records place the transfer at slot `485853042`. Change `firstSlot` to `485853043` and restart the bridge. Replay now fails because the reported transfer predates the invoice. Later RPC read heights and the hardware audit timestamp cannot extend the window. Paired records must still agree.
 
+To reproduce this decision outside the bridge, [check the same invoice in the SDK or CLI](../examples/solana/public-payment/README.md#check-an-invoice-slot-window). Both use the same slot bounds as the local bridge.
+
 Require both `solTransferMatched: true` and `reportedSlotInWindow: true` when the window matters. The second field is absent without a window. This checks archived RPC observations. It cannot prove consensus or identify which invoice a customer meant to pay. Track used signatures separately and never issue credit from this result alone.
 
 ## Verify a hardware audit offline

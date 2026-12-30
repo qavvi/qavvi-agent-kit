@@ -335,7 +335,7 @@ The CLI also supports provider configuration publishing and updates, plus local 
 
 Use the [reviewed-call workflow](docs/reviewed-calls.md) to validate and approve requests before execution. It is available through MCP and the JavaScript API.
 
-For SOL invoices, [set an accepted range of transfer slots](docs/mcp-tools-reference.md#check-an-invoice-slot-window) in the local bridge. Payment replay and hardware audit checks can then reject a matching transfer that predates the invoice or arrived after it expired.
+For SOL invoices, [set an accepted range of transfer slots](docs/mcp-tools-reference.md#check-an-invoice-slot-window) in the local bridge or [check the same bounds in the SDK and CLI](examples/solana/public-payment/README.md#check-an-invoice-slot-window) from this checkout. Payment replay and hardware audit checks can then reject a matching transfer that falls outside the invoice period.
 
 ## Boundaries you can inspect
 

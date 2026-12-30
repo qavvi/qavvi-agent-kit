@@ -360,6 +360,35 @@ if (process.env.QAVVI_TEST_COLLATERAL) {
   });
 }
 
+test("invoice bounds apply before the hardware check with or without a pinned reference", async (t) => {
+  network(t);
+  const expectedSolTransfer = {
+    sender: "8hJ6azPbFzGdEbpD7XHbNQY43RpjpeD9YNhAWUDzq6Hk",
+    recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
+    lamports: "47729801",
+  };
+  const { slot } = JSON.parse(record).transaction;
+  const bounds = { firstSlot: slot, lastSlot: slot };
+  await assert.rejects(verify(saved, { expectedSolTransfer, paymentSlotWindow: bounds }));
+  const check = verdict(t);
+  for (const pins of [{}, { reference, expectedReferenceSha256: sha256(reference) }]) {
+    const paymentSlotWindow = { ...bounds };
+    const input = { ...pins, expectedSolTransfer, paymentSlotWindow };
+    const pending = verify(saved, input);
+    paymentSlotWindow.firstSlot++;
+    paymentSlotWindow.lastSlot++;
+    const result = await pending;
+    assert.equal(result.reportedSlotInWindow, true);
+    assert.equal(result.solTransferMatched, true);
+    assert.equal(result.hardwareVerified, true);
+    assert.equal(result.authorizesCredit, false);
+    await assert.rejects(verify(saved, input));
+    await assert.rejects(verify(saved, { ...pins, paymentSlotWindow: bounds }));
+    await assert.rejects(verify(saved, { ...input, paymentSlotWindow: undefined }));
+  }
+  assert.equal(check.mock.callCount(), 2);
+});
+
 test("the local order is captured before audit verification and cannot replace it", async (t) => {
   network(t);
   const expectedSolTransfer = {

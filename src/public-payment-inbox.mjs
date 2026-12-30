@@ -2,7 +2,7 @@ import { lstatSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { readPacket, readVoteJson } from "../cli/vote-input.mjs";
-import { publicSolOrder } from "./capsules/payment-terms.js";
+import { publicPaymentSlotWindow, publicSolOrder } from "./capsules/payment-terms.js";
 import { comparePublicPaymentRecords, replayPublicPaymentRecord } from "./capsules/public-record.js";
 import { decodeSignature } from "./capsules/public-transfer.js";
 
@@ -13,14 +13,11 @@ export const publicPaymentInput = z.strictObject(
   { signature },
   { error: "Expected only a public transaction signature." },
 );
-const slot = z.int().positive();
-const paymentSlotWindow = z.strictObject({ firstSlot: slot, lastSlot: slot })
-  .refine(({ firstSlot, lastSlot }) => firstSlot <= lastSlot);
 const transferPins = {
   signature,
   referenceSha256: digest.optional(),
   expectedSolTransfer: z.unknown().transform(publicSolOrder).optional(),
-  paymentSlotWindow: paymentSlotWindow.optional(),
+  paymentSlotWindow: z.unknown().transform(publicPaymentSlotWindow).optional(),
 };
 const paymentPins = z.strictObject({ ...transferPins, recordSha256: digest });
 const auditPins = z.strictObject({ ...transferPins, bundleSha256: digest });
@@ -66,14 +63,9 @@ function transferSummary(report, pins, verdict = report) {
   const ordered = Object.hasOwn(pins, "expectedSolTransfer");
   if (ordered && (!Object.hasOwn(verdict, "solTransferMatched") || verdict.solTransferMatched !== true))
     throw Error();
-  // Compare the reported transfer slot after any reference has agreed.
-  // A later RPC read or audit cannot bring an old payment into the window.
   const windowed = Object.hasOwn(pins, "paymentSlotWindow");
-  if (windowed) {
-    const { firstSlot, lastSlot } = pins.paymentSlotWindow;
-    if (!ordered || !Number.isSafeInteger(report.slot) || report.slot < firstSlot || report.slot > lastSlot)
-      throw Error();
-  }
+  if (windowed && (!ordered || !Object.hasOwn(verdict, "reportedSlotInWindow") ||
+      verdict.reportedSlotInWindow !== true)) throw Error();
   return {
     scope: report.scope,
     network: report.network,
@@ -108,6 +100,7 @@ export function createPublicPaymentReader(directory) {
       const record = readPacket(join(root, expectedSha256 + ".json"), recordLimit);
       const input = { expectedSignature: signature, expectedSha256, record };
       if (Object.hasOwn(pins, "expectedSolTransfer")) input.expectedSolTransfer = pins.expectedSolTransfer;
+      if (Object.hasOwn(pins, "paymentSlotWindow")) input.paymentSlotWindow = pins.paymentSlotWindow;
       if (pins.referenceSha256 !== undefined) {
         const expectedReferenceSha256 = pins.referenceSha256;
         const reference = readPacket(join(root, expectedReferenceSha256 + ".json"), recordLimit);
@@ -141,6 +134,7 @@ export function createPublicAuditReader(directory) {
       const bundle = readPacket(join(root, bundleSha256 + ".json"), 8 * 1024 * 1024);
       const input = { expectedSignature: signature, expectedSha256: bundleSha256, bundle };
       if (Object.hasOwn(pins, "expectedSolTransfer")) input.expectedSolTransfer = pins.expectedSolTransfer;
+      if (Object.hasOwn(pins, "paymentSlotWindow")) input.paymentSlotWindow = pins.paymentSlotWindow;
       if (referenceSha256 !== undefined) {
         input.reference = readPacket(join(root, referenceSha256 + ".json"), recordLimit);
         input.expectedReferenceSha256 = referenceSha256;

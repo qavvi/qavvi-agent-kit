@@ -26,6 +26,16 @@ export function publicSolOrder(terms) {
   return Object.freeze(order);
 }
 
+// The caller defines the invoice period in Solana slots, including both endpoints.
+export function publicPaymentSlotWindow(value) {
+  const bounds = fields(value, ["firstSlot", "lastSlot"]);
+  const { firstSlot, lastSlot } = bounds;
+  if (!Number.isSafeInteger(firstSlot) || !Number.isSafeInteger(lastSlot) ||
+      firstSlot < 1 || lastSlot < firstSlot)
+    throw Error("Expected an inclusive range of positive Solana slots.");
+  return Object.freeze(bounds);
+}
+
 // Both sides compare independently supplied terms with the same canonical v0 layout.
 // Snapshot the caller's bytes before any asynchronous hardware or RPC operation.
 export function paymentTerms(input, challenge, sender, recipient, lamports) {
