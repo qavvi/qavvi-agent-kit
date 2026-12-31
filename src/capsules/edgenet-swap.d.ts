@@ -106,6 +106,23 @@ export function inspectEdgenetSwapSettlement(
   expected: EdgenetSwapExpected,
 ): EdgenetSwapSettlement<false>;
 
+export interface EdgenetSwapPairReport extends EdgenetSwapSettlement<false> {
+  /** Missing or null in both records means unknown. Zero is a reported value. */
+  readonly transactionIndex: number | null;
+  readonly computeUnitsConsumed: number | null;
+  readonly swapReferenceMatched: true;
+  readonly independentSourcesVerified: false;
+}
+
+/** Compare two getTransaction results against one approved signed swap offline.
+ * Throws on conflicting positions, compute usage or absolute SOL or SPL balances.
+ * Agreement cannot establish finality or the independence of the data sources. */
+export function verifyEdgenetSwapPair(
+  record: unknown,
+  reference: unknown,
+  expected: EdgenetSwapExpected,
+): EdgenetSwapPairReport;
+
 /** Check the approved bytes, execution and both balance legs via the pinned RPC. */
 export function verifyEdgenetSwapSettlement(
   expected: EdgenetSwapExpected,

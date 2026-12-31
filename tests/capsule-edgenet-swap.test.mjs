@@ -15,6 +15,7 @@ import {
   inspectEdgenetSwapSettlement,
   planEdgenetSwap,
   lookupEdgenetSwap,
+  verifyEdgenetSwapPair,
   verifyEdgenetSwapSettlement,
 } from "../src/capsules/edgenet-swap.js";
 
@@ -179,6 +180,117 @@ test("the snapshot must reconcile every SOL balance, SPL account, authority, dec
       }
     }
   }
+});
+
+test("the offline pair binds both sides to the approved bytes, terms and ID", () => {
+  const other = structuredClone(record);
+  other.transactionId = transactionId;
+  other.signature = transactionId;
+  other.meta.logMessages = ["provider text"];
+  for (const rows of [other.meta.preTokenBalances, other.meta.postTokenBalances]) {
+    rows.reverse();
+    rows[0].uiTokenAmount.uiAmount = 42;
+    rows[0].uiTokenAmount.uiAmountString = "42";
+  }
+  const pair = verifyEdgenetSwapPair(record, other, expected);
+  assert.deepEqual(pair, {
+    ...inspectEdgenetSwapSettlement(record, expected),
+    transactionIndex: 0,
+    computeUnitsConsumed: 255,
+    swapReferenceMatched: true,
+    independentSourcesVerified: false,
+  });
+  assert.ok(Object.isFrozen(pair));
+  assert.equal(pair.finalized, false);
+  assert.equal(other.meta.preTokenBalances[0].accountIndex, 3);
+  for (const patch of [
+    { wire: change(7777) },
+    { terms: { ...terms, tokenAmount: "2" } },
+    { transactionId: "0".repeat(64) },
+  ])
+    assert.throws(() => verifyEdgenetSwapPair(record, other, { ...expected, ...patch }));
+  assert.throws(() => verifyEdgenetSwapPair(record, null, expected), {
+    code: "QAVVI_NOT_FINALIZED",
+  });
+});
+
+test("reported zero stays distinct from unknown position and compute", () => {
+  const first = structuredClone(record);
+  const second = structuredClone(record);
+  const compare = () => verifyEdgenetSwapPair(first, second, expected);
+  delete first.transactionIndex;
+  delete first.meta.computeUnitsConsumed;
+  second.transactionIndex = second.meta.computeUnitsConsumed = null;
+  const unknown = compare();
+  assert.equal(unknown.transactionIndex, null);
+  assert.equal(unknown.computeUnitsConsumed, null);
+  second.transactionIndex = 0;
+  assert.throws(compare, /disagree/);
+  first.transactionIndex = 0;
+  second.meta.computeUnitsConsumed = 0;
+  assert.throws(compare, /disagree/);
+  first.meta.computeUnitsConsumed = 0;
+  assert.equal(compare().computeUnitsConsumed, 0);
+});
+
+test("two consistent swap deltas still require identical absolute balances and placement", () => {
+  const conflicts = [
+    row => { row.slot++; },
+    row => { row.transactionIndex++; },
+    row => { row.meta.computeUnitsConsumed++; },
+    ...record.meta.preBalances.map((_, i) => ({ meta }) => {
+      meta.preBalances[i]++;
+      meta.postBalances[i]++;
+    }),
+    ...[0, 1].map(i => ({ meta }) => {
+      for (const rows of [meta.preTokenBalances, meta.postTokenBalances]) {
+        const raw = rows[i].uiTokenAmount;
+        raw.amount = String(BigInt(raw.amount) + 9007199254740993n);
+      }
+    }),
+  ];
+  for (const change of conflicts) {
+    const other = structuredClone(record);
+    change(other);
+    assert.doesNotThrow(() => inspectEdgenetSwapSettlement(other, expected));
+    assert.throws(() => verifyEdgenetSwapPair(record, other, expected), /disagree/);
+    assert.throws(() => verifyEdgenetSwapPair(other, record, expected), /disagree/);
+  }
+});
+
+test("agreement on invalid swap evidence cannot authorize it", () => {
+  for (const change of [
+    row => { row.signature = "other"; },
+    row => { row.jsonrpc = "2.0"; },
+    row => { row.transaction[0] = "AA=="; },
+    row => { row.transactionIndex = "0"; },
+    row => { row.meta.computeUnitsConsumed = 200001; },
+    row => { row.meta.returnData = {}; },
+    row => { row.meta.loadedAddresses.extra = []; },
+    row => { row.meta.preBalances[5] = row.meta.postBalances[5] = -0; },
+    row => { row.meta.fee++; },
+    row => { row.meta.postTokenBalances[1].owner = terms.seller; },
+  ]) {
+    const bad = structuredClone(record);
+    change(bad);
+    assert.throws(() => inspectEdgenetSwapSettlement(bad, expected));
+    assert.throws(() => verifyEdgenetSwapPair(bad, bad, expected));
+  }
+});
+
+test("a reference getter cannot change a checked amount or the approved wire", () => {
+  const first = structuredClone(record);
+  const mutable = { ...expected, wire: Buffer.from(wire) };
+  const reference = {
+    ...record,
+    get meta() {
+      mutable.wire.fill(0);
+      first.meta.preBalances[0]++;
+      first.meta.postBalances[0]++;
+      return first.meta;
+    },
+  };
+  assert.throws(() => verifyEdgenetSwapPair(first, reference, mutable), /disagree/);
 });
 
 function fakeRpc(results) {
@@ -413,6 +525,90 @@ test("the historical verifier is offline by default and the pilot requires exact
     run("edgenet-swap-pilot", "--send-on-edgenet", "--other").status,
     2,
   );
+});
+
+function compareSwap(change, reads) {
+  const example = (name) =>
+    fileURLToPath(new URL("../examples/solana/" + name, import.meta.url));
+  const mock = `
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    const proof = JSON.parse(readFileSync(${JSON.stringify(example("edgenet-ml-dsa-swap.json"))}));
+    (${change})(proof);
+    const expected = [
+      ["getGenesisHash", [], proof.genesisHash],
+      ...[[proof.transactionId, proof.record], [proof.setupId, proof.setup]].map(
+        ([id, result]) => ["getTransaction", [id, {
+          commitment: "finalized", encoding: "base64", maxSupportedTransactionVersion: 2,
+        }], result],
+      ),
+    ];
+    let calls = 0;
+    globalThis.fetch = async (url, init) => {
+      const { method, params, id, jsonrpc } = JSON.parse(init.body);
+      const [name, args, result] = expected[calls++];
+      if (url !== "https://edgenet.solana.com" || method !== name) process.exit(90);
+      assert.deepEqual(params, args);
+      return Response.json({ jsonrpc, id, result });
+    };
+    process.on("exit", () => assert.equal(calls, ${reads}));
+  `;
+  return spawnSync(process.execPath, [
+    "--import", "data:text/javascript," + encodeURIComponent(mock),
+    example("edgenet-swap.mjs"), "--settlement",
+  ], { encoding: "utf8", timeout: 30000 });
+}
+
+test("the swap CLI accepts reordered token rows and ignores display values", () => {
+  const ok = compareSwap(({ record, setup }) => {
+    for (const { meta } of [record, setup]) {
+      meta.postTokenBalances.reverse();
+      meta.postTokenBalances[0].uiTokenAmount.uiAmountString = "provider text";
+    }
+  }, 3);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).swap.finalized, true);
+  assert.ok(!ok.stdout.includes("provider text"));
+});
+
+for (const [leg, reads, variants] of [
+  ["swap", 2, [
+    ({ record }) => { record.transactionIndex++; },
+    ({ record }) => { record.meta.computeUnitsConsumed = null; },
+    ({ record: { meta } }) => { meta.preBalances[0]++; meta.postBalances[0]++; },
+    ({ record: { meta } }) => {
+      for (const rows of [meta.preTokenBalances, meta.postTokenBalances])
+        rows[1].uiTokenAmount.amount = String(BigInt(rows[1].uiTokenAmount.amount) + 1n);
+    },
+    ({ record }) => { delete record.meta.status; },
+  ]],
+  ["setup", 3, [
+    ({ setup }) => { delete setup.transactionIndex; },
+    ({ setup }) => { setup.meta.computeUnitsConsumed++; },
+    ({ setup }) => { setup.signature = "unexpected provider text"; },
+    ({ setup }) => { setup.result = {}; },
+    ({ setup }) => { setup.meta.rewards = [{}]; },
+  ]],
+]) {
+  test("the swap CLI stops on conflicting " + leg + " observations", () => {
+    for (const change of variants) {
+      const bad = compareSwap(change, reads);
+      assert.equal(bad.status, 1, String(change));
+      assert.equal(bad.stdout, "");
+      assert.equal(bad.stderr, "Edgenet swap verification failed.\n");
+    }
+  });
+}
+
+test("the swap CLI distinguishes unavailable history from contradictory evidence", () => {
+  for (const missing of [
+    compareSwap(proof => { proof.record = null; }, 2),
+    compareSwap(proof => { proof.setup = null; }, 3),
+  ]) {
+    assert.equal(missing.status, 1);
+    assert.equal(missing.stdout, "");
+    assert.equal(missing.stderr, "Finalized Edgenet swap unavailable.\n");
+  }
 });
 
 test("public lookup verifies both signatures and binds every decoded field to the supplied hex ID", async () => {

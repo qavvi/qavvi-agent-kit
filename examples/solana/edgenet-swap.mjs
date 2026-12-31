@@ -7,8 +7,13 @@ import bs58 from "bs58";
 import { edgenetGenesis } from "../../src/capsules/edgenet.js";
 import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
 import {
+  decodeRecordJson,
+  executionRecord,
+  ownField,
+} from "../../src/capsules/readiness-archive.js";
+import {
   inspectEdgenetSwapSettlement,
-  verifyEdgenetSwapSettlement,
+  verifyEdgenetSwapPair,
 } from "../../src/capsules/edgenet-swap.js";
 import { TOKEN_PROGRAM_ID } from "../../src/capsules/token.js";
 import { buildSetup, trade } from "./edgenet-swap-setup.mjs";
@@ -26,8 +31,10 @@ const terms = Object.freeze({
   ...trade,
 });
 
-function verifySetup(record) {
+function verifySetup(input) {
+  const record = executionRecord(input, { transactionId: setupId });
   assert.equal(record.slot, 607903);
+  assert.equal(record.transactionIndex, 0);
   assert.equal(record.version, "legacy");
   const wire = Buffer.from(record.transaction[0], "base64");
   assert.deepEqual(record.transaction, [wire.toString("base64"), "base64"]);
@@ -49,6 +56,12 @@ function verifySetup(record) {
   assert.equal(meta.err, null);
   assert.deepEqual(meta.status, { Ok: null });
   assert.equal(meta.fee, 10000);
+  assert.equal(meta.computeUnitsConsumed, 28275);
+  assert.equal(meta.returnData ?? null, null);
+  assert.deepEqual(meta.rewards ?? [], []);
+  assert.deepEqual(meta.innerInstructions ?? [], []);
+  if (meta.loadedAddresses != null)
+    assert.deepEqual(meta.loadedAddresses, { writable: [], readonly: [] });
   assert.deepEqual(
     meta.preBalances,
     [10000000, 0, 0, 0, 0, 0, 1, 1141440, 744887040],
@@ -61,26 +74,37 @@ function verifySetup(record) {
     ],
   );
   assert.deepEqual(meta.preTokenBalances, []);
+  assert.ok(Array.isArray(meta.postTokenBalances));
   assert.equal(meta.postTokenBalances.length, 2);
   for (const [index, owner, amount] of [
     [4, terms.seller, "1000000"],
     [5, terms.buyer, "0"],
   ]) {
-    const row = meta.postTokenBalances.find((r) => r.accountIndex === index);
-    assert.equal(row.mint, terms.mint);
-    assert.equal(row.owner, owner);
-    assert.equal(row.programId, TOKEN_PROGRAM_ID);
-    assert.equal(row.uiTokenAmount.decimals, 6);
-    assert.equal(row.uiTokenAmount.amount, amount);
+    const row = meta.postTokenBalances.find((r) => ownField(r, "accountIndex") === index);
+    const raw = ownField(row, "uiTokenAmount");
+    assert.equal(ownField(row, "mint"), terms.mint);
+    assert.equal(ownField(row, "owner"), owner);
+    assert.equal(ownField(row, "programId"), TOKEN_PROGRAM_ID);
+    assert.equal(ownField(raw, "decimals"), 6);
+    assert.equal(ownField(raw, "amount"), amount);
   }
 }
 
+async function readFinalized(id) {
+  const record = await edgenetReadRpc(fetch, "getTransaction", [
+    id,
+    { commitment: "finalized", encoding: "base64", maxSupportedTransactionVersion: 2 },
+  ]);
+  if (record === null)
+    throw Object.assign(Error("Finalized transaction unavailable."), {
+      code: "QAVVI_NOT_FINALIZED",
+    });
+  return record;
+}
+
 async function verify(live) {
-  const proof = JSON.parse(
-    readFileSync(
-      new URL("./edgenet-ml-dsa-swap.json", import.meta.url),
-      "utf8",
-    ),
+  const proof = decodeRecordJson(
+    readFileSync(new URL("./edgenet-ml-dsa-swap.json", import.meta.url)),
   );
   assert.equal(proof.network, "edgenet");
   assert.equal(proof.genesisHash, edgenetGenesis);
@@ -93,28 +117,23 @@ async function verify(live) {
   const expected = { wire, transactionId, terms };
   const snapshot = inspectEdgenetSwapSettlement(proof.record, expected);
   assert.equal(snapshot.slot, 607920);
+  assert.equal(ownField(proof.record, "transactionIndex"), 0);
+  assert.equal(ownField(proof.record.meta, "computeUnitsConsumed"), 255);
+  assert.deepEqual(ownField(proof.record.meta, "status"), { Ok: null });
   assert.equal(snapshot.buyerDebitLamports, 1010000);
   assert.equal(snapshot.buyerTokenCredit, "1000000");
   assert.deepEqual(
     proof.record.meta.preBalances,
     [2000000, 1000000, 2039280, 2039280, 1461600, 1, 1141440],
   );
-  assert.deepEqual(
-    proof.record.meta.preTokenBalances.map((row) => row.uiTokenAmount.amount),
-    ["1000000", "0"],
-  );
-  let swap = snapshot;
+  for (const row of proof.record.meta.preTokenBalances)
+    assert.equal(row.uiTokenAmount.amount, row.accountIndex === 2 ? "1000000" : "0");
   if (live) {
-    swap = await verifyEdgenetSwapSettlement(expected);
-    assert.deepEqual(swap, { ...snapshot, finalized: true });
-    const setup = await edgenetReadRpc(fetch, "getTransaction", [
-      setupId,
-      {
-        commitment: "finalized",
-        encoding: "base64",
-        maxSupportedTransactionVersion: 2,
-      },
-    ]);
+    assert.equal(await edgenetReadRpc(fetch, "getGenesisHash", []), edgenetGenesis);
+    const record = await readFinalized(transactionId);
+    verifyEdgenetSwapPair(proof.record, record, expected);
+    assert.deepEqual(ownField(record.meta, "status"), { Ok: null });
+    const setup = await readFinalized(setupId);
     verifySetup(setup);
     assert.deepEqual(setup.transaction, proof.setup.transaction);
   }
@@ -131,7 +150,7 @@ async function verify(live) {
           feeLamports: proof.setup.meta.fee,
           transactionId: setupId,
         },
-        swap: { ...swap, signatures: 2 },
+        swap: { ...snapshot, finalized: live, signatures: 2 },
         hardwareVerified: false,
       },
       null,

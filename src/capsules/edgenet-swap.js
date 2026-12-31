@@ -303,8 +303,9 @@ function requireRecord(record) {
   return record;
 }
 
-function settlement(record, { swap, wire }, finalized) {
-  const { slot, version, transaction, meta } = executionRecord(requireRecord(record), swap);
+function observation(record, { swap, wire }, finalized) {
+  const { slot, version, transaction, transactionIndex, meta } =
+    executionRecord(requireRecord(record), swap);
   check(
     positive(slot) &&
       version === 2 &&
@@ -312,18 +313,17 @@ function settlement(record, { swap, wire }, finalized) {
       transaction[0] === encode(wire) &&
       transaction[1] === "base64" &&
       meta.err === null &&
+      meta.returnData == null &&
       meta.fee === fee,
   );
   if (Object.hasOwn(meta, "computeUnitsConsumed"))
     checkEdgenetCompute(wire, meta.computeUnitsConsumed);
   if (Object.hasOwn(meta, "status"))
     check(ownField(meta.status, "Ok") === null && Object.keys(meta.status).length === 1);
-  if (meta.loadedAddresses != null)
-    for (const group of [
-      ownField(meta.loadedAddresses, "writable"),
-      ownField(meta.loadedAddresses, "readonly"),
-    ])
-      check(Array.isArray(group) && group.length === 0);
+  if (meta.loadedAddresses != null) {
+    const { writable, readonly } = fields(meta.loadedAddresses, ["writable", "readonly"]);
+    check(denseArray(writable, 0) && denseArray(readonly, 0));
+  }
   for (const group of [meta.innerInstructions, meta.rewards])
     check(group == null || (Array.isArray(group) && group.length === 0));
 
@@ -331,7 +331,7 @@ function settlement(record, { swap, wire }, finalized) {
   for (const balances of [pre, post])
     check(
       denseArray(balances, 7) &&
-        Array.from(balances).every((n) => Number.isSafeInteger(n) && n >= 0),
+        Array.from(balances).every((n) => Number.isSafeInteger(n) && n >= 0 && !Object.is(n, -0)),
     );
   check(
     BigInt(pre[0]) - BigInt(post[0]) === BigInt(swap.lamports) + BigInt(fee) &&
@@ -346,7 +346,7 @@ function settlement(record, { swap, wire }, finalized) {
       received - to === BigInt(swap.tokenAmount),
     "Swap token balances differ.",
   );
-  return Object.freeze({
+  const report = Object.freeze({
     ...swap,
     slot,
     feeLamports: fee,
@@ -356,10 +356,39 @@ function settlement(record, { swap, wire }, finalized) {
     sellerTokenDebit: String(from - remaining),
     finalized,
   });
+  // Retain the checked amounts in account order for comparison only. Net
+  // changes alone cannot distinguish two different starting ledgers.
+  return {
+    report,
+    transactionIndex: transactionIndex ?? null,
+    computeUnitsConsumed: meta.computeUnitsConsumed ?? null,
+    balances: [...pre, ...post, from, to, remaining, received],
+  };
 }
 
 export function inspectEdgenetSwapSettlement(record, expected) {
-  return settlement(record, validate(expected), false);
+  return observation(record, validate(expected), false).report;
+}
+
+export function verifyEdgenetSwapPair(record, reference, expected) {
+  // Pin both signatures and the terms before reading either caller's record.
+  const verified = validate(expected);
+  const first = observation(structuredClone(record), verified, false);
+  const second = observation(structuredClone(reference), verified, false);
+  check(
+    first.report.slot === second.report.slot &&
+      first.transactionIndex === second.transactionIndex &&
+      first.computeUnitsConsumed === second.computeUnitsConsumed &&
+      first.balances.every((value, i) => value === second.balances[i]),
+    "Edgenet swap observations disagree.",
+  );
+  return Object.freeze({
+    ...first.report,
+    transactionIndex: first.transactionIndex,
+    computeUnitsConsumed: first.computeUnitsConsumed,
+    swapReferenceMatched: true,
+    independentSourcesVerified: false,
+  });
 }
 
 async function finalizedRecord(transactionId) {
@@ -375,11 +404,11 @@ async function finalizedRecord(transactionId) {
 
 export async function verifyEdgenetSwapSettlement(expected) {
   const verified = validate(expected);
-  return settlement(
+  return observation(
     await finalizedRecord(verified.swap.transactionId),
     verified,
     true,
-  );
+  ).report;
 }
 
 // Public explorers start with an ID, not a wallet's private approval. Parse
@@ -408,5 +437,5 @@ export async function lookupEdgenetSwap(transactionId) {
     decimals: wire[309],
     blockhash: keyAt(8),
   };
-  return settlement(record, validate({ terms, wire, transactionId }), true);
+  return observation(record, validate({ terms, wire, transactionId }), true).report;
 }

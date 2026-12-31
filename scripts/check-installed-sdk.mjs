@@ -94,6 +94,19 @@ assert.partialDeepStrictEqual(checkPair(), {
 });
 second.transactionIndex++;
 assert.throws(checkPair, /disagree/);
+const { verifyEdgenetSwapPair } = await import("@qavvi/capsules/edgenet-swap");
+const swap = JSON.parse(readFileSync(join(installed, "examples/solana/edgenet-ml-dsa-swap.json")));
+const swapCopy = structuredClone(swap.record);
+const compareSwap = () => verifyEdgenetSwapPair(swap.record, swapCopy, {
+  wire: signedBytesFromRecord(swap.record), terms: swap.terms, transactionId: swap.transactionId,
+});
+assert.partialDeepStrictEqual(compareSwap(), {
+  slot: 607920, transactionIndex: 0, computeUnitsConsumed: 255,
+  swapReferenceMatched: true, independentSourcesVerified: false, finalized: false,
+});
+swapCopy.meta.preBalances[0]++;
+swapCopy.meta.postBalances[0]++;
+assert.throws(compareSwap, /disagree/);
 const compareInvoice = (firstSlot, lastSlot) => comparePublicPaymentRecords({
   ...input, reference: readFileSync(reference), expectedSolTransfer,
   paymentSlotWindow: { firstSlot, lastSlot },
@@ -189,6 +202,17 @@ try {
     const independent: false = matched.independentSourcesVerified;
     // @ts-expect-error Matching observations alone cannot supply an approved order.
     verifyReadinessTransferPair(wireBytes, left, right);
+    import { verifyEdgenetSwapPair } from "@qavvi/capsules/edgenet-swap";
+    import type { EdgenetSwapExpected, EdgenetSwapPairReport } from "@qavvi/capsules/edgenet-swap";
+    declare const approved: EdgenetSwapExpected;
+    const swap: EdgenetSwapPairReport = verifyEdgenetSwapPair(left, right, approved);
+    const swapPosition: number | null = swap.transactionIndex;
+    const swapCompute: number | null = swap.computeUnitsConsumed;
+    const swapMatch: true = swap.swapReferenceMatched;
+    const swapFinalized: false = swap.finalized;
+    const swapIndependent: false = swap.independentSourcesVerified;
+    // @ts-expect-error A pair of records cannot supply the approved swap.
+    verifyEdgenetSwapPair(left, right);
     // @ts-expect-error Transfer selection requires an independent file digest.
     extractBenchmarkTransfer(archive, { expectedTransactionId });
     // @ts-expect-error Export always requires the original archive bytes.

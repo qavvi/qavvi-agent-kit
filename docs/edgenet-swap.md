@@ -36,6 +36,24 @@ For local checks, pass `proof.record` from the example to `inspectEdgenetSwapSet
 
 With `--settlement`, the verifier also checks the pinned genesis hash and compares both transactions to finalized records from [Solana Edgenet](https://edgenet.solana.com/). This trusts the RPC's account of finality. Test cluster resets and record pruning can make historical lookups unavailable. To query the exchange independently, request `getTransaction` with the hex ID above, base64 encoding, finalized commitment and `maxSupportedTransactionVersion: 2`.
 
+In this checkout the example pins transaction index zero for both records, 28,275 CU for setup and 255 CU for the exchange. It requires the recorded success status, exact signed bytes, fees and absolute balances at each slot. If an RPC reports the same debit against a different starting balance, verification stops. A null result for either transaction means history is unavailable.
+
+## Compare two observations of one swap
+
+Use `verifyEdgenetSwapPair` with two decoded `getTransaction` results and your own copy of the approved swap. This offline API and the stricter example checks are newer than Capsules 0.38.0.
+
+```js
+import { verifyEdgenetSwapPair } from "@qavvi/capsules/edgenet-swap";
+
+export function compareSwap(record, reference, { wire, transactionId, terms }) {
+  return verifyEdgenetSwapPair(record, reference, { wire, transactionId, terms });
+}
+```
+
+Both records must match the signed bytes, terms and fixed fee. The SDK checks the slot, transaction index, compute usage, all seven accounts' starting and ending lamports and both token accounts' raw balances. It matches the token rows by account index and checks owner, program, mint and decimals. Row order, display amounts and logs do not determine agreement. The swap reader rejects unexpected return data, extra lookup fields and negative zero balances.
+
+An absent or null index or compute count matches only another unknown value. Zero counts as reported. A mismatch throws. A successful report includes `swapReferenceMatched: true`, `transactionIndex` and `computeUnitsConsumed`. It keeps `finalized: false` and `independentSourcesVerified: false`. Two copies of one record can agree. This method checks the exchange alone. The example above also checks the separate setup.
+
 ## Integrate the read-only SDK
 
 Import `@qavvi/capsules/edgenet-swap` or `qavvi-agent-kit/solana/edgenet-swap`. A public explorer can recover the signed terms by ID.
