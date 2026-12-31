@@ -131,6 +131,7 @@ test("the snapshot must reconcile every SOL balance, SPL account, authority, dec
     { version: 1 },
     { slot: 0 },
     { slot: 2 ** 54 },
+    { transactionIndex: "0" },
     { transaction: [record.transaction[0], "base58"] },
     { transaction: [change(7777).toString("base64"), "base64"] },
   ])

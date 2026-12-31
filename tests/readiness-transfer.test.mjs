@@ -47,6 +47,9 @@ test("a replayed direct transfer must match the fee ceiling as well as the order
   const report = check(budget);
   const { transferBudget, ...old } = report;
   assert.deepEqual(old, verifyReadinessExecution(wire, classic.record));
+  assert.throws(() => verifyReadinessTransferBudget(
+    wire, { ...classic.record, transactionIndex: false }, budget,
+  ));
   assert.equal(report.rpcFinalized, false);
   assert.ok(Object.isFrozen(report) && Object.isFrozen(transferBudget));
   assert.deepEqual(transferBudget, {

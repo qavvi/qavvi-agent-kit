@@ -232,6 +232,28 @@ test("offline settlement accounts for transfer and fee but never asserts finalit
   });
 });
 
+test("direct settlement checks transaction positions and labels on the same result", () => {
+  const { record, expected } = sample();
+  const inspect = (patch) => inspectEdgenetSettlement({ ...record, ...patch }, expected);
+  const baseline = inspect({});
+  for (const transactionIndex of [null, 0, 7])
+    assert.deepEqual(inspect({ transactionIndex, transactionId: expected.transactionId }), baseline);
+  for (const transactionIndex of ["0", false, [], {}, -1, -0, 0.5, 2 ** 53, undefined])
+    assert.throws(() => inspect({ transactionIndex }));
+  const inherited = (values) => Object.setPrototypeOf(new Array(values.length), values);
+  for (const patch of [
+    { signature: "0".repeat(64) },
+    { transactionId: "0".repeat(64) },
+    { jsonrpc: "2.0", result: null },
+    { meta: Object.create(record.meta) },
+    { transaction: inherited(record.transaction) },
+    { meta: { ...record.meta, preBalances: inherited(record.meta.preBalances) } },
+    { meta: { ...record.meta, status: { __proto__: { Ok: null }, Err: "failed" } } },
+    { meta: { ...record.meta, loadedAddresses: Object.create(record.meta.loadedAddresses) } },
+  ])
+    assert.throws(() => inspect(patch));
+});
+
 test("transfer settlement checks reported compute against the signed 20,000 CU limit", () => {
   const { record, expected } = sample();
   const inspect = () => inspectEdgenetSettlement(record, expected);
@@ -369,6 +391,12 @@ test("only the pinned Edgenet genesis and the exact finalized v2 record establis
   record.meta.computeUnitsConsumed = 20_001;
   await assert.rejects(verifyEdgenetSettlement(expected), /compute/);
   record.meta.computeUnitsConsumed = 20_000;
+  assert.deepEqual(await verifyEdgenetSettlement(expected), final);
+  response = { ...record, transactionIndex: "0" };
+  await assert.rejects(verifyEdgenetSettlement(expected));
+  response = { ...record, transactionIndex: 0, signature: "0".repeat(64) };
+  await assert.rejects(verifyEdgenetSettlement(expected));
+  response = { ...record, transactionIndex: 0, signature: expected.transactionId };
   assert.deepEqual(await verifyEdgenetSettlement(expected), final);
 });
 

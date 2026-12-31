@@ -40,6 +40,7 @@ const offline = (record) => verifyReadinessExecution(bytes(record), record);
 function numericArchive() {
   const record = structuredClone(archived);
   record.slot = Number(record.slot);
+  record.transactionIndex = Number(record.transactionIndex);
   const { meta } = record;
   meta.fee = Number(meta.fee);
   meta.computeUnitsConsumed = Number(meta.computeUnitsConsumed);
@@ -192,6 +193,42 @@ test("execution numbers must be exact in the file, including swap token fields",
       '"fee":' + token,
     );
     assert.throws(() => parse(v1));
+  }
+});
+
+test("reported transaction positions are optional, exact and separate from balance replay", () => {
+  const parse = (record) => parseReadinessRecord(Buffer.from(JSON.stringify(record)));
+  for (const original of [payment.migration, payment.record, swap.record, archived]) {
+    const expected = offline(original);
+    for (const index of [undefined, null, 0, Number.MAX_SAFE_INTEGER]) {
+      const record = { ...original, transactionIndex: index };
+      if (index === undefined) delete record.transactionIndex;
+      assert.deepEqual(parse(record).record, record);
+      assert.deepEqual(offline(record), expected);
+    }
+    for (const transactionIndex of ["00", "9007199254740992", false, [], {}, -1, 0.5, 2 ** 53]) {
+      const record = { ...original, transactionIndex };
+      assert.throws(() => parse(record));
+      assert.throws(() => offline(record));
+    }
+    for (const transactionIndex of [undefined, -0, NaN, 1n])
+      assert.throws(() => offline({ ...original, transactionIndex }));
+  }
+});
+
+test("only local v1 readiness archives accept a decimal transaction position", () => {
+  const parse = (record) => parseReadinessRecord(Buffer.from(JSON.stringify(record)));
+  for (const original of [payment.migration, payment.record, swap.record]) {
+    const record = { ...original, transactionIndex: "0" };
+    assert.throws(() => parse(record));
+    assert.throws(() => offline(record));
+    assert.throws(() => parse({ ...record, version: 1 }));
+  }
+  for (const transactionIndex of ["0", "7", "9007199254740991"]) {
+    const record = { ...archived, transactionIndex };
+    assert.deepEqual(parse(record).record, record);
+    assert.deepEqual(offline(record), offline(archived));
+    assert.equal(record.transactionIndex, transactionIndex);
   }
 });
 
@@ -611,6 +648,9 @@ test("live lookup only sends the locally verified ID after pinning and matches t
   await assert.rejects(fetchReadinessExecution(valid), /mismatch/);
   response = { ...payment.record, result: null };
   await assert.rejects(fetchReadinessExecution(valid), /envelope/);
+  response = { ...payment.record, transactionIndex: "0" };
+  await assert.rejects(fetchReadinessExecution(valid), /transaction index/);
+  await assert.rejects(lookupEdgenetExecution(payment.transactionId), /transaction index/);
   response = structuredClone(payment.record);
   response.meta.computeUnitsConsumed = 20_001;
   await assert.rejects(fetchReadinessExecution(valid), /signed compute limit/);

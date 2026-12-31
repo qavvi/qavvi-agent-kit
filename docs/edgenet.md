@@ -75,6 +75,8 @@ Amounts are positive decimal strings in lamports. The profile requires one canon
 
 In this checkout, `inspectEdgenetSettlement` and `verifyEdgenetSettlement` check the reported compute count against the 20,000 CU limit signed by the payer. A report of 20,001 CU fails even when every balance matches. An omitted or null count stays unknown. Supply counts as nonnegative integers. Quoted numbers fail. This checks consistency with the signed message. It cannot independently measure execution or prove finality. Capsules 0.38.0 predates this check.
 
+This checkout also checks the [reported transaction position](readiness.md#read-a-saved-result-without-losing-precision) for direct transfers and swaps. For example, `transactionIndex: 0` is valid and `transactionIndex: "0"` fails. Omit the field or use `null` when it is unknown. Any `signature` or `transactionId` label must match the signed transaction's ID. A consistent snapshot alone cannot prove inclusion.
+
 ## Run the pilot intentionally
 
 Only the repository example can request faucet funds. `npm run capsules:edgenet` prints help. Passing `-- --send-on-edgenet` explicitly creates disposable keys, requests 0.003 test SOL, checks [proof of control](migration.md), funds the ML-DSA-44 account, reviews a fresh native transfer and submits each simulated transaction once. It accepts no wallet, network or amount overrides. Keys are discarded and remaining faucet balances cannot be recovered.

@@ -224,11 +224,26 @@ export function denseArray(values, length) {
   return true;
 }
 
+// Preserve zero. Missing and null RPC positions stay unknown.
+export function checkedTransactionIndex(record, allowDecimal) {
+  if (!Object.hasOwn(record, "transactionIndex")) return;
+  const value = record.transactionIndex;
+  if (value === null) return;
+  if (!allowDecimal && typeof value !== "number")
+    throw Error("Invalid transaction index.");
+  return exact(value);
+}
+
 // Project just the two levels used by execution checks before normalizing
 // numbers. Keep the original record intact for callers of the RPC reader.
-export function executionRecord(input, tx) {
+export function executionRecord(input, tx, decimalArchive = false) {
   checkResult(input, tx.transactionId);
   const record = { __proto__: null, ...input };
+  const index = checkedTransactionIndex(
+    record,
+    decimalArchive || record.version === 1,
+  );
+  if (index !== undefined) record.transactionIndex = index;
   const { meta } = record;
   if (!meta || typeof meta !== "object" || Array.isArray(meta))
     throw Error("Invalid transaction archive.");
@@ -249,7 +264,7 @@ function exact(value) {
 // Only for a local record and a verified v1 or v2 wire. Neither version
 // uses address lookup tables. Check for missing inputs before conversion.
 export function normalizeArchive(input, tx) {
-  const record = executionRecord(input, tx);
+  const record = executionRecord(input, tx, true);
   const { meta } = record;
   record.slot = exact(record.slot);
   meta.fee = exact(meta.fee);

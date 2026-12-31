@@ -66,6 +66,7 @@ test("All 32 archived native transfers have distinct IDs and one workload", () =
 test("the audit still reads decimal v2 archives and requires compute usage for both versions", () => {
   const record = structuredClone(native);
   record.slot = String(record.slot);
+  record.transactionIndex = "0";
   const { meta } = record;
   meta.fee = String(meta.fee);
   meta.computeUnitsConsumed = String(meta.computeUnitsConsumed);
@@ -74,6 +75,7 @@ test("the audit still reads decimal v2 archives and requires compute usage for b
   const original = structuredClone(record);
   assert.deepEqual(audit(record), audit(native));
   assert.deepEqual(record, original);
+  assert.throws(() => audit({ ...record, transactionIndex: "00" }));
   for (const archive of [record, vector("02-transfer")]) {
     delete archive.meta.computeUnitsConsumed;
     assert.throws(() => audit(archive));

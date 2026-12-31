@@ -13,6 +13,7 @@ export function signedBytesFromRecord(record: unknown): Uint8Array;
 
 /** Decode a UTF-8 getTransaction result (512 KiB maximum) before JSON
  * parsing can discard duplicate keys or round execution integers.
+ * Checks the optional transactionIndex and preserves its original representation.
  * This only decodes the archive. Check signatures and execution separately. */
 export function parseReadinessRecord(bytes: Uint8Array): {
   readonly wire: Uint8Array;
@@ -78,8 +79,10 @@ export interface ReadinessExecution {
  * or numeric precision. Optional signature and transactionId must match the wire.
  * The record must supply version, slot, transaction and meta. Metadata needs
  * its own err, fee and complete preBalances and postBalances arrays.
+ * An absent or null transactionIndex means unknown. Zero is valid.
  * Only v1 snapshots also accept canonical unsigned decimal strings for slot,
- * fee, compute units and lamport balances. All must fit safe integers.
+ * transactionIndex, fee, compute units and lamport balances. All must fit
+ * nonnegative safe integers.
  * A snapshot cannot prove the network, slot, execution or finality. */
 export function verifyReadinessExecution(
   wire: Uint8Array,

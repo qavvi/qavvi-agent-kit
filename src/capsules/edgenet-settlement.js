@@ -5,6 +5,7 @@ import {
   inspectEdgenetTransfer,
 } from "./edgenet.js";
 import { edgenetReadRpc } from "./devnet-rpc.js";
+import { denseArray, executionRecord, ownField } from "./readiness-archive.js";
 import { checkEdgenetCompute } from "./readiness-inspect.js";
 import { fields } from "./wire.js";
 
@@ -13,8 +14,7 @@ function check(ok) {
 }
 const encode = (wire) => btoa(String.fromCharCode(...wire));
 const balances = (values) =>
-  Array.isArray(values) &&
-  values.length === 3 &&
+  denseArray(values, 3) &&
   [0, 1, 2].every((i) => Number.isSafeInteger(values[i]) && values[i] >= 0);
 function validate(expected) {
   const { transactionId, wire, sender, recipient, lamports } = fields(
@@ -37,13 +37,12 @@ function inspect(record, { result, wire }, finalized) {
     throw Object.assign(Error("No finalized Edgenet transaction found."), {
       code: "QAVVI_NOT_FINALIZED",
     });
-  const { version, slot, transaction, meta } = record;
+  const { version, slot, transaction, meta } = executionRecord(record, result);
   check(
     version === 2 &&
       Number.isSafeInteger(slot) &&
       slot > 0 &&
-      Array.isArray(transaction) &&
-      transaction.length === 2 &&
+      denseArray(transaction, 2) &&
       transaction[0] === encode(wire) &&
       transaction[1] === "base64",
   );
@@ -56,11 +55,11 @@ function inspect(record, { result, wire }, finalized) {
   if (Object.hasOwn(meta, "computeUnitsConsumed"))
     checkEdgenetCompute(wire, meta.computeUnitsConsumed);
   if (Object.hasOwn(meta, "status"))
-    check(meta.status?.Ok === null && Object.keys(meta.status).length === 1);
+    check(ownField(meta.status, "Ok") === null && Object.keys(meta.status).length === 1);
   if (meta.loadedAddresses != null)
     for (const group of [
-      meta.loadedAddresses.writable,
-      meta.loadedAddresses.readonly,
+      ownField(meta.loadedAddresses, "writable"),
+      ownField(meta.loadedAddresses, "readonly"),
     ])
       check(Array.isArray(group) && group.length === 0);
   for (const group of [

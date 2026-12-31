@@ -598,6 +598,14 @@ test("agreement and an operator ceiling cannot override the signed compute limit
   await rejected(await connect(t, { ...pins, maxComputeUnits: 30_000 }));
 });
 
+test("malformed transaction positions fail even without a second SOL observation", async (t) => {
+  const record = JSON.parse(readFileSync(transfer.file));
+  const file = fileIn(t, JSON.stringify({ ...record, transactionIndex: "0" }), ".json");
+  const pins = { ...file, expectedFeePayer: order.sender };
+  await rejected(await connect(t, pins));
+  await rejected(await connect(t, { ...pins, expectedSolTransfer: order, maxFeeLamports: "5000" }));
+});
+
 test("SOL reference rejects any divergent reported position, usage or account balance", async (t) => {
   const original = JSON.parse(readFileSync(transfer.file));
   const check = (a, b) => connect(t, {

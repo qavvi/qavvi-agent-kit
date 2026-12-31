@@ -8,6 +8,7 @@ import {
   inspectEdgenetSwapSettlement,
 } from "./edgenet-swap.js";
 import {
+  checkedTransactionIndex,
   checkResult,
   decodeRecordJson,
   denseArray,
@@ -52,7 +53,13 @@ export function signedBytesFromRecord(record) {
 // Decode only. A self-contained record cannot establish what the caller signed.
 export function parseReadinessRecord(bytes) {
   const record = decodeRecordJson(bytes);
-  return { wire: signedBytesFromRecord(record), record };
+  const wire = signedBytesFromRecord(record);
+  // A JSON version label alone cannot select the v1 archive exception.
+  checkedTransactionIndex(
+    record,
+    wire[0] === 0x81 && ownField(record, "version") === 1,
+  );
+  return { wire, record };
 }
 
 // CLI modes that keep only the wire must check labels before discarding them.

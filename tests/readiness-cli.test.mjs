@@ -1092,6 +1092,9 @@ test("snapshot files reject ambiguous JSON and conflicting claims before reporti
 
 test("wire-only ignores execution values but still requires an unambiguous transaction", (t) => {
   const { put, invoke } = directory(t);
+  put("position.json", { ...native.record, transactionIndex: "0" });
+  invoke(["position.json"], 2);
+  assert.equal(invoke(["position.json", "--wire-only"], 0).execution, undefined);
   const record = {
     ...native.record,
     signature: "sentinel",

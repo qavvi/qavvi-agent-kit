@@ -127,6 +127,8 @@ For an optional Edgenet simulation, pass that copy directly to `simulateQuantumB
 
 When reading a file with the SDK, pass the original bytes to `parseReadinessRecord` from `@qavvi/capsules/readiness`. Pass the returned `record` to the measurement functions. Supply your own signed bytes as `expectedWire` to check that the record matches the transaction you intended to measure.
 
+In this checkout, the [readiness reader](readiness.md#read-a-saved-result-without-losing-precision) requires a number for a known v2 `transactionIndex`. The separate `auditQuantumTransaction` archive reader also accepts exact unsigned decimal strings for that field in v1 and v2 snapshots. Neither reader verifies the reported position against a block.
+
 ```js
 import {
   auditQuantumTransaction,

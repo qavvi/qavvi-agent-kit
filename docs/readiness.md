@@ -30,6 +30,8 @@ For v1 snapshots, `verifyReadinessExecution` accepts safe integers or canonical 
 
 The CLI uses `parseReadinessRecord` for JSON files and `--record`. Pass the original UTF-8 bytes to the reader. Calling `JSON.parse` first can discard a repeated key or round a fraction to an integer. An object passed directly to `verifyReadinessExecution` cannot reveal those changes.
 
+This checkout adds a check for the optional top-level `transactionIndex` beyond Capsules 0.38.0. Omit it or use `null` if the position is unknown. Zero means the first transaction. Otherwise supply a nonnegative safe integer. Only saved v1 records in this reader may also use canonical decimal strings such as `"0"`. The parser preserves the original value. The position comes from the provider and cannot prove block inclusion or finality.
+
 Save the base64 `getTransaction` result without the JSON-RPC envelope. Files may contain up to 512 KiB and 32 levels of objects and arrays. Each object must have unique keys after decoding escapes.
 
 The reader checks the original spelling of numbers in these fields at every depth. Use unsigned safe integers without fractions or exponents.
