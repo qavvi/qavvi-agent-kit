@@ -17,9 +17,10 @@ import {
   guardOrderInput,
   guardSnapshotInboxFromEnvironment,
 } from './guarded-snapshot-inbox.mjs';
+import { createMigrationReader, migrationFromEnvironment } from './migration-mcp.mjs';
 import { createReadinessReader, readinessFromEnvironment } from './readiness-mcp.mjs';
 
-export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, readiness, publicPaymentInbox, publicAuditInbox } = {}) {
+export function createServer(client = createClient(), { protectedClient, guardInbox, guardSnapshotInbox, readiness, migration, publicPaymentInbox, publicAuditInbox } = {}) {
   const workflow = createWorkflow({ client, protectedClient });
   const server = new McpServer({ name: agentKit.name, version: agentKit.version });
   const wrap = fn => async args => {
@@ -33,6 +34,13 @@ export function createServer(client = createClient(), { protectedClient, guardIn
       inputSchema: z.strictObject({}, { error: 'This tool accepts no arguments.' }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, wrap(createReadinessReader(readiness)));
+  }
+  if (migration !== undefined) {
+    server.registerTool('verify_edgenet_migration', {
+      description: 'Check an approved Edgenet funding transfer and later ML-DSA-44 payment offline. Require fundedSenderMatched and order (later-slot or later-index). These are two different transactions. Reported order and balances cannot prove execution, finality, fund provenance or current authority. Never authorize payment or credit from this result.',
+      inputSchema: z.strictObject({}, { error: 'This tool accepts no arguments.' }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    }, wrap(createMigrationReader(migration)));
   }
   if (publicPaymentInbox !== undefined) {
     const replay = createPublicPaymentReader(publicPaymentInbox);
@@ -113,6 +121,7 @@ export async function start() {
     guardInbox: guardInboxFromEnvironment(process.env),
     guardSnapshotInbox: guardSnapshotInboxFromEnvironment(process.env),
     readiness: readinessFromEnvironment(process.env),
+    migration: migrationFromEnvironment(process.env),
   }).connect(new StdioServerTransport());
 }
 

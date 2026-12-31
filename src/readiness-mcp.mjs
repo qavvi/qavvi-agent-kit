@@ -1,15 +1,10 @@
-import { createHash } from "node:crypto";
-import { constants, lstatSync, realpathSync } from "node:fs";
-import { extname, isAbsolute, resolve } from "node:path";
-import { readPacket } from "../cli/vote-input.mjs";
+import { extname } from "node:path";
+import { approvedPath, digest, readPinned, validDigest } from "./pinned-mcp-file.mjs";
 import {
   assessReadiness, parseReadinessRecord, verifyReadinessExecution, verifyReadinessTransferBudget,
 } from "./capsules/readiness.js";
 import { matchTransferObservations, signedWireFromJson, transferPin } from "./capsules/readiness-execution.js";
 import { address, amount, fields } from "./capsules/wire.js";
-
-const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const validDigest = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 
 function digestPin(descriptor) {
   if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value") || !validDigest(descriptor.value))
@@ -96,23 +91,6 @@ export function readinessFromEnvironment(env) {
   return config;
 }
 
-function approvedPath(file) {
-  if (!isAbsolute(file) || resolve(file) !== file || file.includes("\0") ||
-      ![".bin", ".json"].includes(extname(file))) throw Error();
-  // Match the macOS aliases accepted by the public payment CLI.
-  return process.platform === "darwin" && /^\/(tmp|var)\//.test(file) ? "/private" + file : file;
-}
-
-function readPinned(file, sha256, limit, prior) {
-  const stat = lstatSync(file, { bigint: true });
-  if (!stat.isFile() || stat.nlink !== 1n || realpathSync(file) !== file ||
-      (prior && stat.dev === prior.dev && stat.ino === prior.ino)) throw Error();
-  // Authenticate and parse one bounded buffer from the checked file.
-  const bytes = readPacket(file, limit, stat);
-  if (digest(bytes) !== sha256) throw Error();
-  return { bytes, stat };
-}
-
 function checkReference(reference, stat, wire, record, replay) {
   const { bytes } = readPinned(reference.solReferenceFile, reference.solReferenceSha256, 65536, stat);
   const other = parseReadinessRecord(bytes).record;
@@ -184,7 +162,6 @@ export function createReadinessReader(config) {
   const needsReplay = Boolean(budget || bounds || reference) || maxComputeUnits !== undefined;
   return () => {
     try {
-      if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK) throw Error();
       const { bytes, stat } = readPinned(file, sha256, json ? 65536 : 8192);
       // Bind the reviewed signature bytes separately from the archive that carries them.
       let wire = bytes, record;

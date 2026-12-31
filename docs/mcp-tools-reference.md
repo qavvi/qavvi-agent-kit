@@ -10,6 +10,7 @@
 | `verify_guarded_purchase` | `orderSha256` | Compare reported balances and any exact fee in a locally approved order, optionally [requiring an approved report](#pin-a-launch-guard-balance-report) |
 | `verify_guarded_purchase_snapshot` | `orderSha256` | Check the same purchase and fee policy against a pinned lock snapshot through the buyer’s deadline |
 | `verify_transaction_readiness` | None | Check signatures, fee payer and migration size, with optional [signed binary](#match-the-reviewed-signed-binary), SOL order, fee, slot, [compute limits](#limit-reported-compute-units) and [agreement between records](#compare-two-reports-of-a-sol-transfer) |
+| `verify_edgenet_migration` | None | [Check a funding transfer and a later payment](#check-an-edgenet-migration-offline) against separate Edgenet approvals |
 | `replay_public_payment` | `signature` | [Replay a saved SOL payment](#replay-a-saved-sol-payment) against one or two pinned local records |
 | `verify_public_payment_audit` | `signature` | [Verify a hardware audit offline](#verify-a-hardware-audit-offline) using a pinned bundle and optional reference |
 
@@ -257,6 +258,45 @@ Call `verify_transaction_readiness` with `{}`. Require `solReferenceMatched`, `s
 - For your own transfer, use separate unwrapped base64 `getTransaction` results from the same cluster. Approve each file digest independently. The [file rules](#check-a-signed-transaction-offline) apply to both. An embedded server sets `solReferenceFile` and `solReferenceSha256` on `readiness`. Either setting requires both, two distinct JSON files and [all three order terms](#match-a-direct-sol-order).
 - Both records must report success for the same direct SOL transfer. The bridge compares the full signed bytes, slot, fee and each account's starting and ending balances. If either reports `transactionIndex` or `meta.computeUnitsConsumed`, the other must report the same value. Use JSON integers. Zero counts and null means unreported. A mismatch returns a tool error.
 - The [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/blob/368b877dbadf0ebbcc8c3ae6a41668a22c04ce81/README.md#compare-two-observations-of-a-sol-payment) can check the same fields in CI. These checks exclude logs, block contents and confirmation status. Use [public payment replay](#replay-a-saved-sol-payment) for full supported archives. Agreement cannot establish independent sources, execution or finality, or authorize signing or credit.
+
+## Check an Edgenet migration offline
+
+Use `verify_edgenet_migration` to answer one question. Did the address funded by the Ed25519 transfer sign and pay for the later ML-DSA-44 transfer in these records? This optional local Agent Kit tool calls the [migration pair inspector](migration.md#link-funding-to-a-later-payment). It checks two different transactions. [Readiness reference files](#compare-two-reports-of-a-sol-transfer) must still describe the same signed transaction. An Ed25519 payer still fails the ML-DSA-44 readiness policy.
+
+### Replay the public pilot
+
+Run these commands from this Agent Kit checkout. The [fixture script](../examples/solana/edgenet-migration-files.mjs) writes three JSON files to a new temporary directory and prints its path. It reconstructs test terms from a public Edgenet archive. It cannot prove the wallet's original intent.
+
+```sh
+dir="$(node examples/solana/edgenet-migration-files.mjs)"
+export QAVVI_MIGRATION_APPROVAL_FILE="$dir/approval.json"
+export QAVVI_MIGRATION_APPROVAL_SHA256=a340a3f59c4d2613383cbc2c2441c8726c924965296b753548e674cbc81802a3
+export QAVVI_MIGRATION_FUNDING_FILE="$dir/funding.json"
+export QAVVI_MIGRATION_PAYMENT_FILE="$dir/payment.json"
+node bin/qavvi.mjs mcp
+```
+
+Call `verify_edgenet_migration` with `{}` through your MCP client. The pilot returns `fundedSenderMatched: true`, `order: "later-slot"` and `finalized: false`. No wallet or RPC is needed. Only this tool's checks are offline. Other bridge tools can make requests.
+
+Leave all four settings unset to keep the tool hidden. Partial settings stop startup. Restart after changing pins. Embedded servers can pass `{ migration: { approvalFile, approvalSha256, fundingFile, paymentFile } }` as the second argument to `createServer`. Use absolute canonical paths to three distinct, regular, single-link `.json` files. Each call checks their exact bytes again.
+
+### Supply an independent approval
+
+Retain the original [migration plan](migration.md), funding signature, signed payment bytes and approved payment terms separately. Save each original base64 `getTransaction` result as UTF-8 JSON without its RPC envelope (32 KiB each). Independently review both files before recording their SHA-256 digests. Keep the approval file's own digest outside the evidence directory in trusted operator configuration. Never let an agent or a receipt supply the approval.
+
+The approval is UTF-8 JSON up to 16 KiB. Use exactly these fields, with lowercase hex digests and canonical padded base64 for binary data.
+
+| Field | Value |
+| --- | --- |
+| `format` | `qavvi.edgenet-migration.v1` |
+| `funding` | `sha256` of the funding file, Ed25519 `signature` in base58 and `plan` below |
+| `funding.plan` | Copy `network` (`edgenet`), `genesisHash`, `source`, `destination`, `recentBlockhash`, `lamports`, `feeLamports`, `maxFeeLamports` and `slot` from the plan. Encode its `publicKey` and `message` in base64. |
+| `native` | `sha256` of the payment file, `transactionId`, `sender`, `recipient`, `lamports` and the exact signed `wire` in base64 |
+| `lastSlot` | Last acceptable reported payment slot, inclusive |
+
+Use decimal strings for lamports and positive safe integer numbers for slots. Require `fundedSenderMatched`, `signaturesVerified`, `balanceReplayVerified`, `approvalDigestChecked`, `recordDigestsChecked` and `reportedSlotsInWindow` to be true. Funding must be at or after the planning slot. The payment must follow in a later slot (`later-slot`) or at a higher transaction index in the same slot (`later-index`). Missing same-slot positions return a tool error. Never substitute an individual readiness check for a failed pair.
+
+The summary omits addresses, balances, amounts, signatures, hashes, positions and file paths. Reported balances can differ between transfers because other activity may intervene. Matching records cannot establish where the funds came from, execution on a particular cluster, chain finality or current key control. Never use this result to authorize a payment or credit.
 
 ## Replay a saved SOL payment
 
