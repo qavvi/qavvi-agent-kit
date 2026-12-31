@@ -146,7 +146,7 @@ try {
     verifyPublicPaymentBundle({ ...input, paymentSlotWindow });
     // @ts-expect-error A reference digest cannot be used without a reference file.
     verifyPublicPaymentBundle({ ...input, expectedReferenceSha256 });
-    import { verifyBenchmark } from "@qavvi/capsules/benchmark";
+    import { extractBenchmarkTransfer, verifyBenchmark } from "@qavvi/capsules/benchmark";
     import type { BenchmarkRun } from "@qavvi/capsules/benchmark";
     declare const run: BenchmarkRun;
     declare const archive: Uint8Array;
@@ -155,6 +155,16 @@ try {
     verifyBenchmark(run, { rpc: false });
     // @ts-expect-error A parsed object cannot prove the original file digest.
     verifyBenchmark(run, { expectedSha256: input.expectedSha256 });
+    declare const expectedTransactionId: string;
+    const selection = { expectedSha256: archivePin, expectedTransactionId };
+    const exported = extractBenchmarkTransfer(archive, selection);
+    const recordBytes: Uint8Array = exported.recordBytes;
+    const wireBytes: Uint8Array = exported.wire;
+    const snapshot: "offline-snapshot" = exported.verification;
+    // @ts-expect-error Transfer selection requires an independent file digest.
+    extractBenchmarkTransfer(archive, { expectedTransactionId });
+    // @ts-expect-error Export always requires the original archive bytes.
+    extractBenchmarkTransfer(run, selection);
   `);
   execFileSync(process.execPath, [
     join(modules, "typescript/bin/tsc"), "--noEmit", "--strict", "--module",

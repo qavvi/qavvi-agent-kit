@@ -82,3 +82,20 @@ export function verifyBenchmark(
   run: unknown,
   options?: BenchmarkOptions & { expectedSha256?: never },
 ): Promise<BenchmarkVerification>;
+/**
+ * Verify the full pinned archive offline and extract one successful measured
+ * transfer by its exact ID. The compact JSON record and signed wire have
+ * separate digests. Neither proves current network state or finality.
+ */
+export function extractBenchmarkTransfer(
+  archive: Uint8Array,
+  options: { expectedSha256: string; expectedTransactionId: string },
+): {
+  verification: "offline-snapshot";
+  network: "edgenet";
+  archiveSha256: string;
+  recordSha256: string;
+  wireSha256: string;
+  recordBytes: Uint8Array;
+  wire: Uint8Array;
+};

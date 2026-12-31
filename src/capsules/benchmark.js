@@ -1,7 +1,7 @@
 // This entry point never submits transactions. The test runner is repository-only.
 import { inspectTypedTransaction, SIMD_0759 } from "./typed-signers.js";
 export { summarizeBenchmark, validateBenchmark } from "../../examples/solana/benchmark-stats.mjs";
-export { verifyBenchmark } from "../../examples/solana/benchmark-verify-core.mjs";
+export { extractBenchmarkTransfer, verifyBenchmark } from "../../examples/solana/benchmark-verify-core.mjs";
 
 const mlBytes = 1 + 1 + 1312 + 2420;
 const edBytes = 1 + 64;

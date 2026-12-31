@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
@@ -9,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
 import { verifyBenchmark } from "../examples/solana/benchmark-verify-core.mjs";
+import { extractBenchmarkTransfer } from "../src/capsules/benchmark.js";
 import { createTransferMessage } from "../src/capsules/transfer.js";
 
 const path = (name) =>
@@ -377,6 +386,29 @@ test("edits fail before any RPC, even with matching copies of the changed bytes"
   assert.equal(globalThis.fetch.mock.callCount(), 0);
 });
 
+test("benchmark records reject conflicting labels, envelopes and invalid positions", async () => {
+  const run = fixture();
+  for (const extra of [
+    { signature: run.funding.transactionId },
+    { transactionId: run.attempts[1].transactionId },
+    { result: null },
+    { error: null },
+    { jsonrpc: "2.0" },
+    { transactionIndex: "0" },
+    { transactionIndex: -1 },
+  ]) {
+    const changed = structuredClone(run);
+    Object.assign(changed.attempts[0].record, extra);
+    const bytes = Buffer.from(JSON.stringify(changed));
+    await assert.rejects(
+      verifyBenchmark(bytes, { expectedSha256: digest(bytes) }),
+    );
+  }
+  run.funding.record.transactionId = run.attempts[0].transactionId;
+  await assert.rejects(verifyBenchmark(run));
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
 test("failed attempts retain signature checks but cannot qualify as finalized", async () => {
   const run = fixture();
   const last = run.attempts[1];
@@ -400,12 +432,138 @@ test("failed attempts retain signature checks but cannot qualify as finalized", 
   assert.equal(result.failedAttempts, 1);
   assert.equal(result.verifiedTransfers, 1);
   assert.equal(result.summary.completePairs, 0);
+  const bytes = Buffer.from(JSON.stringify(run));
+  const selection = {
+    expectedSha256: digest(bytes),
+    expectedTransactionId: last.transactionId,
+  };
+  assert.throws(
+    () => extractBenchmarkTransfer(bytes, selection),
+    /No matching/,
+  );
+  assert.equal(
+    extractBenchmarkTransfer(bytes, {
+      ...selection,
+      expectedTransactionId: run.attempts[0].transactionId,
+    }).verification,
+    "offline-snapshot",
+  );
   damageWire(last, 2000);
   await assert.rejects(verifyBenchmark(run));
 });
 
+test("export verifies every row, excludes funding and requires both pins", () => {
+  const run = fixture();
+  const bytes = Buffer.from(JSON.stringify(run));
+  const expectedTransactionId = run.attempts[0].transactionId;
+  const expectedSha256 = digest(bytes);
+  const options = { expectedTransactionId, expectedSha256 };
+  for (const id of [
+    undefined,
+    null,
+    "",
+    "0".repeat(64),
+    run.funding.transactionId,
+    run.funding.airdrop,
+    expectedTransactionId + " ",
+  ]) {
+    assert.throws(() =>
+      extractBenchmarkTransfer(bytes, {
+        ...options,
+        expectedTransactionId: id,
+      }),
+    );
+  }
+  let accessed = false;
+  for (const input of [
+    { expectedTransactionId },
+    { expectedSha256 },
+    Object.create(options),
+    { ...options, rpc: true },
+    { ...options, expectedSha256: undefined },
+    {
+      expectedSha256,
+      get expectedTransactionId() {
+        accessed = true;
+        return expectedTransactionId;
+      },
+    },
+  ])
+    assert.throws(() => extractBenchmarkTransfer(bytes, input));
+  assert.equal(accessed, false);
+  assert.throws(() => extractBenchmarkTransfer(run, options), /bytes/);
+  assert.throws(
+    () => extractBenchmarkTransfer(Buffer.of(255), options),
+    /SHA-256 mismatch/,
+  );
+  for (const alter of [
+    (r) => r.funding.record.meta.fee++,
+    (r) => damageWire(r.attempts[1], 2000),
+    (r) => (r.attempts[1].transactionId = expectedTransactionId),
+    (r) => (r.attempts[1].record.transactionId = expectedTransactionId),
+  ]) {
+    const changed = structuredClone(run);
+    alter(changed);
+    const edited = Buffer.from(JSON.stringify(changed));
+    assert.throws(() =>
+      extractBenchmarkTransfer(edited, {
+        expectedTransactionId,
+        expectedSha256: digest(edited),
+      }),
+    );
+  }
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("only bounded record fields can leave the archive", () => {
+  const run = fixture();
+  const row = run.attempts[1];
+  const extract = (json) =>
+    extractBenchmarkTransfer(Buffer.from(json), {
+      expectedSha256: digest(json),
+      expectedTransactionId: row.transactionId,
+    });
+  row.computeUnitsConsumed = null;
+  delete row.record.meta.computeUnitsConsumed;
+  row.record.transactionIndex = 0;
+  row.record.blockTime = null;
+  run.debug = "sentinel";
+  const report = extract(JSON.stringify(run));
+  const text = new TextDecoder().decode(report.recordBytes);
+  assert.doesNotMatch(text, /sentinel|computeUnitsConsumed/);
+  assert.deepEqual(JSON.parse(text), row.record);
+  for (const alter of [
+    (r) => (r.debug = "sentinel"),
+    (r) => (r.meta.debug = "sentinel"),
+    (r) => (r.meta.logMessages = ["sentinel"]),
+    (r) => (r.meta.costUnits = "sentinel"),
+    (r) => (r.meta.loadedAccountsDataSize = { text: "sentinel" }),
+    (r) => (r.blockTime = "sentinel"),
+    (r) => (r.signature = "sentinel"),
+  ]) {
+    const changed = structuredClone(run);
+    alter(changed.attempts[1].record);
+    assert.throws(
+      () => extract(JSON.stringify(changed)),
+      (e) => !e.message.includes("sentinel"),
+    );
+  }
+  const json = JSON.stringify(run);
+  for (const token of [
+    '"blockTime":150.000000000000001',
+    '"blockTime":null,"blockTime":0',
+  ]) {
+    assert.throws(
+      () => extract(json.replace('"blockTime":null', token)),
+      /Invalid benchmark JSON/,
+    );
+  }
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
 test("RPC verification pins Edgenet and compares the funding split and each finalized record", async () => {
   const run = fixture();
+  run.attempts[1].record.transactionIndex = 0;
   const server = structuredClone(run);
   const records = [server.funding, ...server.attempts];
   const calls = [];
@@ -461,6 +619,11 @@ test("RPC verification pins Edgenet and compares the funding split and each fina
   server.genesisHash = run.genesisHash;
   for (const alter of [
     (r) => r.slot++,
+    (r) => (r.transactionId = run.funding.transactionId),
+    (r) => (r.transactionIndex = 1),
+    (r) => delete r.transactionIndex,
+    (r) => (r.transactionIndex = null),
+    (r) => (r.transactionIndex = "1"),
     (r) => (r.transaction[0] = run.attempts[0].wireBase64),
     (r) => r.meta.preBalances[0]++,
     (r) => r.meta.computeUnitsConsumed++,
@@ -521,6 +684,69 @@ test("CLI checks a single independent pin before reading Edgenet", (t) => {
     assert.equal(bad.stdout, "");
     assert.doesNotMatch(bad.stderr, /sentinel/);
   }
+});
+
+test("CLI exports a single new record offline without printing sensitive inputs", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qavvi-export-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "sentinel.json");
+  const saved = join(dir, "sentinel-result.json");
+  const run = fixture();
+  const row = run.attempts[1];
+  const bytes = Buffer.from(JSON.stringify(run));
+  writeFileSync(file, bytes);
+  const pin = ["--sha256", digest(bytes)];
+  const id = ["--transaction-id", row.transactionId];
+  const save = ["--save-record", saved];
+  function cli(code, ...args) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript,globalThis.fetch=()=>process.exit(90)",
+        path("benchmark-verify.mjs"),
+        file,
+        ...args,
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    );
+    assert.equal(result.status, code, result.stderr);
+    for (const secret of [
+      "sentinel",
+      row.transactionId,
+      row.wireBase64,
+      row.sender,
+    ])
+      assert.ok(!(result.stdout + result.stderr).includes(secret));
+    if (code !== 0) assert.equal(result.stdout, "");
+    else return JSON.parse(result.stdout);
+  }
+  cli(2, ...pin, ...save);
+  cli(2, ...id, ...save);
+  cli(2, ...pin, ...id);
+  cli(2, ...pin, ...id, ...save, "--rpc");
+  cli(2, ...pin, ...id, ...save, ...save);
+  cli(2, ...id, ...id, ...pin, ...save);
+  cli(1, ...pin, "--transaction-id", run.funding.transactionId, ...save);
+  cli(1, "--sha256", "0".repeat(64), ...id, ...save);
+  assert.equal(existsSync(saved), false);
+  const report = cli(0, ...save, ...id, ...pin);
+  assert.deepEqual(report, {
+    verification: "offline-snapshot",
+    network: "edgenet",
+    archiveSha256: digest(bytes),
+    recordSha256: digest(JSON.stringify(row.record)),
+    wireSha256: digest(Buffer.from(row.wireBase64, "base64")),
+  });
+  assert.equal(statSync(saved).mode & 0o077, 0);
+  assert.equal(readFileSync(saved, "utf8"), JSON.stringify(row.record));
+  writeFileSync(saved, "keep this");
+  cli(1, ...pin, ...id, ...save);
+  assert.equal(readFileSync(saved, "utf8"), "keep this");
+  rmSync(saved);
+  symlinkSync(file, saved);
+  cli(1, ...pin, ...id, ...save);
+  assert.deepEqual(readFileSync(file), bytes);
 });
 
 test("CLI verifies local JSON, rejects endpoint overrides and avoids echoing input", (t) => {

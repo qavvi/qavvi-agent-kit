@@ -8,9 +8,14 @@ import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
 import { copyEvidence } from "../../src/capsules/public-envelope.js";
 import {
   benchmarkByteLimit,
+  checkResult,
   decodeBenchmarkJson,
   ownField,
 } from "../../src/capsules/readiness-archive.js";
+import {
+  parseReadinessRecord,
+  verifyReadinessExecution,
+} from "../../src/capsules/readiness-execution.js";
 import { checkEdgenetCompute } from "../../src/capsules/readiness-inspect.js";
 import {
   edgenetFee,
@@ -101,8 +106,19 @@ function balances(values, payer, recipient) {
   );
 }
 const empty = (value) => Array.isArray(value) && value.length === 0;
+const optionalCount = (value) =>
+  value == null ||
+  (Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0));
 
 function verifyRecord(record, expected) {
+  checkResult(record, expected.transactionId);
+  const index = ownField(record, "transactionIndex");
+  check(
+    optionalCount(index) &&
+      (expected.transactionIndex == null ||
+        expected.transactionIndex === index),
+    "Invalid or conflicting transaction index.",
+  );
   const {
     scheme,
     wireBase64,
@@ -169,6 +185,7 @@ function snapshot(transfer, payerBefore, recipientBefore) {
     wireBase64,
     transactionId,
     slot,
+    transactionIndex: ownField(transfer.record, "transactionIndex"),
     computeUnitsConsumed,
     payerBefore,
     recipientBefore,
@@ -320,6 +337,16 @@ function pinnedBytes(input, expectedSha256) {
   return bytes;
 }
 
+function inspectBenchmark(input) {
+  const run = validateBenchmark(
+    input instanceof Uint8Array
+      ? decodeBenchmarkJson(input)
+      : structuredClone(input),
+  );
+  const records = inspectRun(run);
+  return { run, records, summary: summarizeBenchmark(run) };
+}
+
 export async function verifyBenchmark(input, options = {}) {
   // A misspelled or explicitly empty pin must not turn into an unpinned run.
   const names = ["rpc", "onProgress", "expectedSha256"].filter((name) =>
@@ -335,13 +362,7 @@ export async function verifyBenchmark(input, options = {}) {
     "Invalid verification options.",
   );
   if (pinned) input = pinnedBytes(input, settings.expectedSha256);
-  const run = validateBenchmark(
-    input instanceof Uint8Array
-      ? decodeBenchmarkJson(input)
-      : structuredClone(input),
-  );
-  const records = inspectRun(run);
-  const summary = summarizeBenchmark(run);
+  const { run, records, summary } = inspectBenchmark(input);
   const verifiedTransfers = records.length - 1;
   const failedAttempts = run.attempts.length - verifiedTransfers;
   // All expected record fields are local primitives before the first await.
@@ -363,5 +384,100 @@ export async function verifyBenchmark(input, options = {}) {
         : "Recorded slots and execution are snapshots. No live finality check was performed.",
       "Timings, failed attempts, faucet origin and completeness are runner reports.",
     ],
+  };
+}
+
+export function isBenchmarkTransferId(value) {
+  return (
+    typeof value === "string" &&
+    (/^[a-f0-9]{64}$/.test(value) ||
+      /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(value))
+  );
+}
+
+// Preserve the selected record, including a reported index of zero. Reject
+// extra fields rather than copying diagnostics or silently dropping claims.
+function encodeTransferRecord(record) {
+  const { meta } = fields(record, [
+    "slot",
+    "version",
+    "transaction",
+    "meta",
+    ...["blockTime", "transactionIndex"].filter((key) =>
+      Object.hasOwn(record, key),
+    ),
+  ]);
+  fields(meta, [
+    "err",
+    "status",
+    "fee",
+    "innerInstructions",
+    "loadedAddresses",
+    "preBalances",
+    "postBalances",
+    "preTokenBalances",
+    "postTokenBalances",
+    "rewards",
+    ...[
+      "computeUnitsConsumed",
+      "costUnits",
+      "loadedAccountsDataSize",
+      "logMessages",
+      "returnData",
+    ].filter((key) => Object.hasOwn(meta, key)),
+  ]);
+  fields(meta.status, ["Ok"]);
+  fields(meta.loadedAddresses, ["readonly", "writable"]);
+  const logs = ownField(meta, "logMessages");
+  check(
+    optionalCount(ownField(record, "blockTime")) &&
+      optionalCount(ownField(meta, "costUnits")) &&
+      optionalCount(ownField(meta, "loadedAccountsDataSize")) &&
+      (logs == null || empty(logs)),
+    "Unsupported benchmark record metadata.",
+  );
+  return new TextEncoder().encode(JSON.stringify(record));
+}
+
+// Offline only. The entire pinned run must verify, including the funding
+// split and every other attempt, before any single record can leave it.
+export function extractBenchmarkTransfer(input, options) {
+  const { expectedSha256, expectedTransactionId } = fields(options, [
+    "expectedSha256",
+    "expectedTransactionId",
+  ]);
+  check(
+    isBenchmarkTransferId(expectedTransactionId),
+    "Invalid expected transaction ID.",
+  );
+  const { run } = inspectBenchmark(pinnedBytes(input, expectedSha256));
+  // validateBenchmark enforces unique attempt IDs. Funding is separate.
+  const row = run.attempts.find(
+    (attempt) =>
+      ownField(attempt, "transactionId") === expectedTransactionId &&
+      ownField(attempt, "status") === "finalized",
+  );
+  check(
+    row && Object.hasOwn(row, "record"),
+    "No matching successful benchmark transfer.",
+  );
+  const recordBytes = encodeTransferRecord(row.record);
+  const { wire, record } = parseReadinessRecord(recordBytes);
+  const replay = verifyReadinessExecution(wire, record);
+  check(
+    replay.transactionId === expectedTransactionId &&
+      replay.execution === "success" &&
+      replay.verification === "system-transfers" &&
+      replay.transfers.length === 1,
+    "Benchmark transfer replay mismatch.",
+  );
+  return {
+    verification: "offline-snapshot",
+    network: "edgenet",
+    archiveSha256: expectedSha256,
+    recordSha256: bytesToHex(sha256(recordBytes)),
+    wireSha256: bytesToHex(sha256(wire)),
+    recordBytes,
+    wire,
   };
 }

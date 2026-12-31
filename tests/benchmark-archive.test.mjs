@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { verifyBenchmark } from "../src/capsules/benchmark.js";
+import {
+  extractBenchmarkTransfer,
+  verifyBenchmark,
+} from "../src/capsules/benchmark.js";
+import {
+  parseReadinessRecord,
+  verifyReadinessExecution,
+} from "../src/capsules/readiness.js";
 
 const archive = "benchmarks/edgenet-001.json";
 const digest =
@@ -71,6 +78,55 @@ test("Edgenet 001 has its published checksum and only public fields", () => {
     fields(record.meta.status, "Ok");
     assert.ok(record.meta.logMessages === null);
   }
+});
+
+test("pinned legacy and v2 exports reproduce the reviewed record and signed bytes", (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () =>
+    assert.fail("Unexpected RPC"),
+  );
+  const bytes = read(archive);
+  const run = originalRun();
+  for (const [slot, index, recordSha256, wireSha256] of [
+    [
+      845179,
+      33,
+      "bfbf0a8662368ba16ac395491dd60769fcad8f13375ac04383c70c16b12c2d5a",
+      "b38f7be43f37e44d2e565694d596abddc22f94d8e89327565ca18ad103fd4424",
+    ],
+    [
+      845190,
+      0,
+      "76e37213e49f02bace0c80db85022616e5b9501a7171c94589ddce2b4bf2ec74",
+      "77f3dad2bca3bd432fc8e3b332e9712b714e9ad751ecb81a84ab31ab7c18c6c6",
+    ],
+  ]) {
+    const row = run.attempts.find((a) => a.slot === slot);
+    const { recordBytes, wire, ...report } = extractBenchmarkTransfer(bytes, {
+      expectedSha256: digest,
+      expectedTransactionId: row.transactionId,
+    });
+    assert.deepEqual(report, {
+      verification: "offline-snapshot",
+      network: "edgenet",
+      archiveSha256: digest,
+      recordSha256,
+      wireSha256,
+    });
+    assert.equal(
+      createHash("sha256").update(recordBytes).digest("hex"),
+      recordSha256,
+    );
+    assert.equal(createHash("sha256").update(wire).digest("hex"), wireSha256);
+    const parsed = parseReadinessRecord(recordBytes);
+    assert.deepEqual(parsed.record, row.record);
+    assert.equal(parsed.record.transactionIndex, index);
+    assert.deepEqual(parsed.wire, wire);
+    const replay = verifyReadinessExecution(wire, parsed.record);
+    assert.equal(replay.transactionId, row.transactionId);
+    assert.equal(replay.balanceReplayVerified, true);
+    assert.equal(replay.rpcFinalized, false);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
 test("Edgenet 001 reproduces signed transfers, first observations and paired timings offline", async (t) => {

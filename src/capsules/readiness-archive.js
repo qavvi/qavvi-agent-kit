@@ -113,6 +113,9 @@ function decodeUniqueJson(
 export const benchmarkByteLimit = 8 * 1024 * 1024;
 const benchmarkIntegers = new Set([
   ...integerFields,
+  "blockTime",
+  "costUnits",
+  "loadedAccountsDataSize",
   "pairs",
   "pair",
   "order",

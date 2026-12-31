@@ -47,6 +47,8 @@ node examples/solana/benchmark-verify.mjs benchmarks/edgenet-001.json --sha256 4
 
 The installed `qavvi-verify-benchmark` command accepts the same arguments. Supply 64 lowercase hex characters. A mismatch stops verification before parsing or any optional `--rpc` reads. The CLI exits with code 2 for invalid arguments and 1 for failed verification. Even a single added newline changes the digest. A matching file still has to pass the transaction and record checks.
 
+When the archive reports a transaction index, including zero, an RPC reread must report the same position in the slot. Missing or null positions in the archive remain unknown. Conflicting transaction ID labels and nested RPC envelopes fail verification.
+
 In this checkout, the CLI and `verifyBenchmark` can check the original UTF-8 bytes before a JSON parser loses duplicate keys or rounds a fractional compute count. For example, a report that lists 20,001 CU in both the row and its execution metadata still fails. The native transfer signed a limit of 20,000 CU. The limit belongs to that transfer profile. Legacy Ed25519 transfers have no such signed field.
 
 ```js
@@ -63,6 +65,51 @@ console.log(report.verification, report.verifiedTransfers);
 The published archive prints `offline-snapshot 64`. A browser can pass a `Uint8Array` from a local file. Check the file size first. The verifier accepts up to 8 MiB, 32 levels of nesting and 262,144 opening brackets, opening braces and commas outside strings in total. It needs a JSON parser that exposes the original numeric token through `context.source`. Fractional timings are allowed. A missing execution count remains unknown and drops out of the paired compute statistics.
 
 Only a successful check against a supplied digest includes `archiveSha256` in the report. It identifies the file, while the runner still controls its clock and the provider reports compute usage. Omit `expectedSha256` entirely for an unpinned check. Parsed objects still work without a pin. Use plain options with only `rpc`, `onProgress` and `expectedSha256` as needed. The verifier rejects unknown options to catch misspelled pins. `summarizeBenchmark` checks the fixed profile and computes statistics. Use `verifyBenchmark` to verify signed transactions.
+
+## Replay one transfer in the Solana Readiness Action
+
+Use this checkout or an SDK packed from it. The published 0.38.0 package predates this export. Start in the repository root with an unused output name. This example selects the ML-DSA-44 transfer at slot 845190 by its exact transaction ID.
+
+```sh
+node examples/solana/benchmark-verify.mjs benchmarks/edgenet-001.json \
+  --sha256 4889f7e386aea40392b2e7b4d4b926c37533b62c063f2a465a35ba44c3539084 \
+  --transaction-id 25bb98561fc48af91e724c8aec651464c6bbbce9e4cdb4136d41ffa0c7dc0e33 \
+  --save-record transfer.json
+```
+
+The installed `qavvi-verify-benchmark` accepts the same flags. Export is offline and rejects `--rpc`. Both pins are required. The verifier checks the entire archive before selecting a successful measured transfer. It excludes funding and failed attempts. A changed file, a bad signature elsewhere in the run or an unknown ID stops the export. Use a trusted local directory on a filesystem supporting hard links. The writer refuses existing destinations and symlinks.
+
+The new file contains one compact JSON transaction result, including addresses and signed bytes. Unknown record fields and nonempty provider logs stop the export. The command prints the network, verification mode and three digests. `archiveSha256` identifies the input file, `recordSha256` identifies the new JSON file and `wireSha256` identifies the signed binary inside it. Reformatting the JSON changes the record digest.
+
+With the exported file in the workflow workspace, this step checks it against the reviewed values for this example. The Action reads one JSON file, so use `transaction-sha256` for its digest. Keep the Action revision, verifier, digests and expected ID outside the proposed change.
+
+```yaml
+- uses: qavvi/solana-readiness-action@014cb33c8843678f51bd2f4e6b7a2fe574d0714e
+  with:
+    transaction: transfer.json
+    transaction-sha256: '76e37213e49f02bace0c80db85022616e5b9501a7171c94589ddce2b4bf2ec74'
+    wire-sha256: '77f3dad2bca3bd432fc8e3b332e9712b714e9ad751ecb81a84ab31ab7c18c6c6'
+    expected-transaction-id: '25bb98561fc48af91e724c8aec651464c6bbbce9e4cdb4136d41ffa0c7dc0e33'
+    require-ml: 'true'
+    require-replay: 'true'
+    max-compute-units: '150'
+```
+
+The equivalent SDK call returns `recordBytes` and `wire` as separate byte arrays for in-memory checks. Pass the original file bytes and independently reviewed pins.
+
+```js
+import { extractBenchmarkTransfer } from "@qavvi/capsules/benchmark";
+import { readEvidenceBytes } from "@qavvi/capsules/finality/files";
+
+const archive = await readEvidenceBytes("edgenet-001.json", 8 * 1024 * 1024);
+const transfer = extractBenchmarkTransfer(archive, {
+  expectedSha256: "4889f7e386aea40392b2e7b4d4b926c37533b62c063f2a465a35ba44c3539084",
+  expectedTransactionId: "25bb98561fc48af91e724c8aec651464c6bbbce9e4cdb4136d41ffa0c7dc0e33",
+});
+console.log(transfer.recordSha256, transfer.wireSha256);
+```
+
+Both tools use the same archived Edgenet observation. They check signatures and recompute balance changes from reported starting balances. They cannot establish live execution, finality, or approval of an order. For a payment policy, supply the expected sender, recipient and amount from your own order system.
 
 ## Collect another run
 
