@@ -1,7 +1,7 @@
 // Internal accounting for an already authenticated candidate. These routines
 // alone cannot authenticate signatures, hardware, the RPC or chain finality.
 import bs58 from "bs58";
-import { checkResult, denseArray, executionRecord } from "./readiness-archive.js";
+import { denseArray, executionRecord } from "./readiness-archive.js";
 import { TOKEN_PROGRAM_ID } from "./token.js";
 import { fields } from "./wire.js";
 
@@ -48,9 +48,8 @@ function staticKeys(message, format) {
 
 function balances(values, count) {
   requireValue(
-    Array.isArray(values) &&
-      values.length === count &&
-      values.every((v) => Number.isSafeInteger(v) && v >= 0),
+    denseArray(values, count) &&
+      values.every((v) => Number.isSafeInteger(v) && v >= 0 && !Object.is(v, -0)),
   );
   return values.map(BigInt);
 }
@@ -158,16 +157,20 @@ function tokenChanges(meta, keys, before, lamports, rows) {
   return delta;
 }
 
+function empty(value) {
+  return value == null || denseArray(value, 0);
+}
+
 function checkMovements(meta, transfer, keys, before, lamports) {
   const { sender, recipient, kind, source, destination } = transfer;
-  if (kind !== "raydium-swap") {
-    requireValue(
-      meta.innerInstructions == null ||
-        (Array.isArray(meta.innerInstructions) &&
-          meta.innerInstructions.length === 0),
-    );
-  }
+  if (kind !== "raydium-swap") requireValue(empty(meta.innerInstructions));
   if (kind === undefined) {
+    requireValue(
+      meta.returnData == null &&
+        empty(meta.preTokenBalances) &&
+        empty(meta.postTokenBalances),
+      "Unexpected side effects for a single SOL transfer.",
+    );
     // System transfer policy requires payer, recipient, System Program in order.
     const amount = BigInt(transfer.lamports);
     lamports[0] -= amount;
@@ -262,6 +265,25 @@ function checkAmounts(meta, transfer, keys) {
   return details;
 }
 
+// Only the fixed v1 swap profiles supply a signed compute limit. Every
+// supported profile requires exact RPC counts and static account indices.
+function checkStaticMeta(meta, computeUnitLimit) {
+  if (Object.hasOwn(meta, "computeUnitsConsumed")) {
+    const units = meta.computeUnitsConsumed;
+    requireValue(
+      units === null ||
+        (Number.isSafeInteger(units) && units >= 0 && !Object.is(units, -0) &&
+          units <= computeUnitLimit),
+      "Invalid reported compute usage or signed limit exceeded.",
+    );
+  }
+  if (Object.hasOwn(meta, "loadedAddresses")) {
+    const { writable, readonly } = fields(meta.loadedAddresses, ["writable", "readonly"]);
+    requireValue(denseArray(writable, 0) && denseArray(readonly, 0));
+  }
+  requireValue(empty(meta.rewards));
+}
+
 // Both fixed v1 swap profiles sign a compute limit and use only static keys.
 // Their callers verify the wire and approval separately, then reconcile the
 // profile-specific token movements and inner calls against this same result.
@@ -290,54 +312,31 @@ export function checkV1SwapRecord(
       BigInt(meta.fee) <= feeCap,
     "Unconfirmed swap execution or network fee above the cap.",
   );
-  if (Object.hasOwn(meta, "computeUnitsConsumed")) {
-    const units = meta.computeUnitsConsumed;
-    requireValue(
-      units === null ||
-        (Number.isSafeInteger(units) && units >= 0 && !Object.is(units, -0) &&
-          units <= computeUnitLimit),
-      "Invalid swap compute usage or signed limit exceeded.",
-    );
-  }
-  if (Object.hasOwn(meta, "loadedAddresses")) {
-    const { writable, readonly } = fields(meta.loadedAddresses, ["writable", "readonly"]);
-    requireValue(denseArray(writable, 0) && denseArray(readonly, 0));
-  }
-  requireValue(meta.rewards == null || denseArray(meta.rewards, 0));
+  checkStaticMeta(meta, computeUnitLimit);
   return { slot, meta };
 }
 
 export function checkFinalizedRecord(confirmed, candidate, transfer, feeCap) {
-  const { slot, version, transaction, meta } = confirmed;
+  // The ID is the single verified wallet signature. Read only the record's
+  // own fields and keep legacy and v0 positions strictly numeric.
+  const { slot, version, transaction, meta } = executionRecord(
+    confirmed, { transactionId: bs58.encode(candidate.subarray(1, 65)) }, false,
+  );
   requireValue(Number.isSafeInteger(slot) && slot > 0);
   requireValue(
     version === (transfer.format === "v0" ? 0 : "legacy") &&
-      Array.isArray(transaction) &&
-      transaction.length === 2 &&
+      denseArray(transaction, 2) &&
       transaction[1] === "base64" &&
       transaction[0] === btoa(String.fromCharCode(...candidate)),
     "The finalized transaction differs from the signed review.",
   );
-  // Each supported transfer has one verified signature. An optional label
-  // on the RPC result must identify those same 64 bytes.
-  checkResult(confirmed, bs58.encode(candidate.subarray(1, 65)));
   requireValue(
-    meta?.err === null &&
-      (!Object.hasOwn(meta, "status") ||
-        (meta.status?.Ok === null && Object.keys(meta.status).length === 1)),
+    meta.err === null &&
+      !Object.hasOwn(meta, "error") &&
+      (!Object.hasOwn(meta, "status") || fields(meta.status, ["Ok"]).Ok === null),
     "Successful Solana execution could not be confirmed.",
   );
-  // Both supported wire formats use only the signed static account list.
-  if (Object.hasOwn(meta, "loadedAddresses")) {
-    const loaded = meta.loadedAddresses;
-    requireValue(
-      Array.isArray(loaded?.writable) &&
-        loaded.writable.length === 0 &&
-        Array.isArray(loaded.readonly) &&
-        loaded.readonly.length === 0,
-      "Unexpected Solana lookup addresses.",
-    );
-  }
+  checkStaticMeta(meta, Number.MAX_SAFE_INTEGER);
   const keys = staticKeys(candidate.subarray(65), transfer.format);
   const details = checkAmounts(meta, transfer, keys);
   if (feeCap !== undefined)

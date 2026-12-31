@@ -620,6 +620,23 @@ async function rejectChanges(fixture, edits) {
   }
 }
 
+test("SPL and swap settlement keep token evidence and check the shared RPC counters", async () => {
+  for (const swap of [false, true]) {
+    const f = await fixture({ swap });
+    const expected = await f.verify();
+    f.record.transactionIndex = 0;
+    f.record.meta.computeUnitsConsumed = 0;
+    f.record.meta.rewards = [];
+    assert.deepEqual(await f.verify(), expected);
+    await rejectChanges(f, [
+      (m) => (m.computeUnitsConsumed = "0"),
+      (m) => (m.rewards = [{}]),
+      (m) => (m.error = "unexpected"),
+    ]);
+    await assert.rejects(f.verify({ ...f.record, transactionIndex: "0" }));
+  }
+});
+
 test("static messages reject malformed or nonempty lookup metadata", async () => {
   for (const format of ["legacy", "v0"]) {
     const f = await fixture({ format, swap: format === "v0" });

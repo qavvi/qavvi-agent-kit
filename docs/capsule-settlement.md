@@ -77,6 +77,12 @@ Every result includes the transaction `signature`, finalized `slot`, network `fe
 3. For tokens, both [balance snapshots](https://solana.com/docs/rpc/json-structures) must identify exactly the expected accounts by index in the signed message. Each mint, owner, classic token program and decimal count must match. Only raw integer amounts enter the calculation. A transfer requires the exact sender debit and matching recipient credit. Wrapped SOL movements also require matching [lamport changes](https://github.com/solana-program/token/blob/main/program/src/processor.rs).
 4. For a [direct Raydium swap](https://github.com/raydium-io/raydium-cp-swap/blob/master/programs/cp-swap/src/instructions/swap_base_input.rs), the input vault must gain exactly what the sender spends. The destination must receive at least the minimum in the signed instruction, even when the review policy permits a lower minimum. The output vault must lose exactly that amount. The RPC must record both [inner token transfers](https://github.com/raydium-io/raydium-cp-swap/blob/master/programs/cp-swap/src/utils/token.rs) with the reviewed accounts and authorities. Missing or extra movements fail verification.
 
+### RPC evidence for legacy and v0 transactions
+
+This revision requires the record to supply `meta.err: null` and every balance entry. An optional `meta.status` must contain exactly `{"Ok": null}`. Conflicting errors, rewards or loaded addresses fail verification. A direct SOL transfer also fails if the record reports token balances, inner instructions or return data, even when the SOL debits and credits add up.
+
+For these settlement checks, `transactionIndex` and `meta.computeUnitsConsumed` can be absent or null. A reported value must be a nonnegative safe integer in JSON. Zero is valid. A quoted number such as `"150"` fails. These fields describe what the RPC reported. Checking their format does not establish block position or measure the compute used by a validator.
+
 ## Pending and failed checks
 
 If the RPC returns no finalized record, the verifier throws an error with code `QAVVI_NOT_FINALIZED`. A missing record alone cannot tell you whether a transaction is pending, unknown or unavailable. Keep the original signature and repeat the read-only check later. Do not automatically submit another payment.

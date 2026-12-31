@@ -75,6 +75,40 @@ test("strictly binds a public record to an external signature and canonical tran
     );
 });
 
+test("public SOL records require their own success, wire and balance evidence", () => {
+  const { signature, record } = sample();
+  const expected = checkPublicTransfer(signature, record);
+  for (const computeUnitsConsumed of [null, 0, Number.MAX_SAFE_INTEGER]) {
+    const meta = { ...record.meta, computeUnitsConsumed };
+    assert.deepEqual(checkPublicTransfer(signature, { ...record, meta }), expected);
+  }
+  function inherit(object, key) {
+    const prototype = Object.create(Object.getPrototypeOf(object));
+    prototype[key] = object[key];
+    delete object[key];
+    Object.setPrototypeOf(object, prototype);
+  }
+  for (const edit of [
+    (r) => inherit(r, "slot"),
+    (r) => inherit(r.meta, "err"),
+    (r) => inherit(r.meta, "fee"),
+    (r) => inherit(r.meta.loadedAddresses, "readonly"),
+    (r) => inherit(r.transaction, 0),
+    (r) => inherit(r.meta.preBalances, 1),
+    (r) => inherit(r.meta.postBalances, 2),
+    (r) => (r.meta.status = { __proto__: { Ok: null }, Err: "failed" }),
+    (r) => Object.defineProperty(r.meta.status, "Err", { value: "failed" }),
+    (r) => (r.transactionIndex = -0),
+    ...[undefined, -0, "150", true, 0.5, -1, 2 ** 53].map(
+      (units) => (r) => (r.meta.computeUnitsConsumed = units),
+    ),
+  ]) {
+    const changed = structuredClone(record);
+    edit(changed);
+    assert.throws(() => checkPublicTransfer(signature, changed), undefined, edit.toString());
+  }
+});
+
 test("rejects mismatched signatures, framing and noncanonical encoding", () => {
   const { signature, wire, record } = sample();
   assert.throws(() => checkPublicTransfer(sample().signature, record));

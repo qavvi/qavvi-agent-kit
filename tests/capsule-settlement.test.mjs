@@ -122,6 +122,36 @@ function mainnetOptions({ args }) {
 }
 
 for (const format of ["legacy", "v0"]) {
+  test(format + " SOL settlement checks optional counts and rejects unrelated effects", async () => {
+    const { args, receipt, rpc } = await setup(format);
+    const verify = (record) => verifyDevnetSettlement({ ...args, fetch: rpc(record) });
+    const expected = await verify(receipt);
+    for (const count of [null, 0, Number.MAX_SAFE_INTEGER]) {
+      const record = structuredClone(receipt);
+      record.transactionIndex = count;
+      delete record.meta.status;
+      Object.assign(record.meta, {
+        computeUnitsConsumed: count,
+        preTokenBalances: [], postTokenBalances: null, rewards: [],
+        returnData: null, innerInstructions: null,
+      });
+      assert.deepEqual(await verify(record), expected);
+    }
+    for (const count of ["0", false, -1, 1.5, 2 ** 53]) {
+      await assert.rejects(verify({ ...receipt, transactionIndex: count }));
+      await assert.rejects(verify({
+        ...receipt, meta: { ...receipt.meta, computeUnitsConsumed: count },
+      }));
+    }
+    for (const patch of [
+      { error: null }, { rewards: [{}] }, { returnData: {} },
+      { preTokenBalances: [{}] }, { postTokenBalances: [{}] },
+      { innerInstructions: [{}] }, { loadedAddresses: { writable: [] } },
+    ]) {
+      await assert.rejects(verify({ ...receipt, meta: { ...receipt.meta, ...patch } }));
+    }
+  });
+
   test(
     format +
       " mainnet verification is read-only and sends only the public ID and settings",

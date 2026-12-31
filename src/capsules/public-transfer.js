@@ -40,15 +40,11 @@ export function decodeSignature(signature) {
   throw Error(invalid);
 }
 
-function empty(value) {
-  return value == null || (Array.isArray(value) && value.length === 0);
-}
-
 // An RPC observation can be replayed locally. The signature authenticates the
 // message, not the reported slot, transaction index, execution or finality.
 export function checkPublicTransfer(signature, record) {
   const expected = decodeSignature(signature);
-  const { transaction, meta, transactionIndex } = record ?? {};
+  const { transaction, transactionIndex } = record ?? {};
   requireValue(
     record?.version === 0 &&
       !Object.hasOwn(record, "error") &&
@@ -84,18 +80,10 @@ export function checkPublicTransfer(signature, record) {
     ed25519.verify(expected, message, payer, { zip215: false }),
     "Invalid Solana payer signature.",
   );
-  requireValue(
-    meta?.fee === baseFee &&
-      !Object.hasOwn(meta, "error") &&
-      meta.returnData == null &&
-      empty(meta.rewards) &&
-      empty(meta.preTokenBalances) &&
-      empty(meta.postTokenBalances),
-    "Unexpected side effects or network fee for a single SOL transfer.",
-  );
-  // The shared verifier checks execution, static accounts, no CPI or lookups,
-  // and exact integer balance changes for all three accounts including fees.
+  // The shared verifier checks execution, side effects and balances.
+  // Only this public payment profile fixes the fee at 5,000 lamports.
   const { details, slot, fee } = checkFinalizedRecord(record, wire, transfer);
+  requireValue(fee === baseFee, "Unexpected network fee for a single SOL transfer.");
   return Object.freeze({
     signature,
     slot,
