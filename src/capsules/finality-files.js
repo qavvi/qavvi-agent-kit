@@ -57,7 +57,7 @@ function checkUnchanged(before, after) {
   }
 }
 
-async function readBytes(path, limit) {
+export async function readEvidenceBytes(path, limit) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_BYTES) {
     throw new RangeError(
       "Finality JSON size limit must be between 1 byte and 64 MiB.",
@@ -112,7 +112,7 @@ function decode(bytes) {
 }
 
 export async function readFinalityJSON(path, maxBytes = MAX_BYTES) {
-  return decode(await readBytes(path, maxBytes));
+  return decode(await readEvidenceBytes(path, maxBytes));
 }
 
 export async function loadFinalityCheckpoint(path, expectedDigest) {
@@ -122,7 +122,7 @@ export async function loadFinalityCheckpoint(path, expectedDigest) {
   ) {
     throw new Error("Expected a lowercase SHA-256 checkpoint digest.");
   }
-  const bytes = await readBytes(path, MAX_BYTES);
+  const bytes = await readEvidenceBytes(path, MAX_BYTES);
   if (sha256(bytes) !== expectedDigest)
     throw new Error("Finality checkpoint digest mismatch.");
   return decode(bytes);

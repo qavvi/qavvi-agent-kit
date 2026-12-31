@@ -20,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import { createFinalityObserver } from "../src/capsules/finality.js";
 import {
   loadFinalityCheckpoint as load,
+  readEvidenceBytes,
   readFinalityJSON as read,
   saveFinalityCheckpoint as save,
 } from "../src/capsules/finality-files.js";
@@ -133,6 +134,12 @@ test("byte limits include UTF-8 characters and cannot be raised past 64 MiB", as
   const { dir, file } = await fixture(t);
   const text = '"é"';
   await writeFile(file, text);
+  assert.deepEqual(
+    Buffer.from(await readEvidenceBytes(file, 4)),
+    Buffer.from(text),
+  );
+  await assert.rejects(readEvidenceBytes(file), RangeError);
+  await assert.rejects(readEvidenceBytes(file, 3), /size limit/);
   assert.equal(await read(file, 4), "é");
   await assert.rejects(read(file, 3), /size limit/);
   for (const limit of [0, -1, 0.5, NaN, "4", MAX + 1])

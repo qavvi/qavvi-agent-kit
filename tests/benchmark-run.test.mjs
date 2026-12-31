@@ -48,9 +48,13 @@ function fixture(t, mode = "ok") {
         });
       case "getFeeForMessage":
         return value(5000);
-      case "simulateTransaction":
+      case "simulateTransaction": {
         assert.equal(params[1].sigVerify, true);
-        return value({ err: null, unitsConsumed: 150 });
+        const native = Buffer.from(params[0], "base64")[0] === 130;
+        const unitsConsumed =
+          native && mode === "simulation-limit" ? 20_001 : 150;
+        return value({ err: null, unitsConsumed });
+      }
       case "sendTransaction": {
         assert.equal(params[1].maxRetries, 0);
         assert.equal(params[1].skipPreflight, false);
@@ -104,7 +108,8 @@ function fixture(t, mode = "ok") {
             rewards: [],
             preBalances,
             postBalances,
-            computeUnitsConsumed: 150,
+            computeUnitsConsumed:
+              native && mode === "record-limit" ? 20_001 : 150,
           },
         };
         polls = 0;
@@ -167,6 +172,33 @@ test("benchmark submits exactly once per leg, alternates order and preserves ski
   }
   assert.doesNotMatch(JSON.stringify(report), /secretKey|privateKey/);
 });
+
+for (const [mode, sent] of [
+  ["simulation-limit", false],
+  ["record-limit", true],
+]) {
+  test(`benchmark stops on a conflicting native compute count (${mode})`, async (t) => {
+    const { read, args, calls } = fixture(t, mode);
+    await assert.rejects(runBenchmark(args), /compute/i);
+    const report = read();
+    assert.equal(report.attempts.length, 2);
+    const [legacy, native] = report.attempts;
+    assert.equal(legacy.status, "finalized");
+    assert.equal(native.scheme, "mlDsa44");
+    assert.equal(native.status, "failed");
+    assert.equal(native.record, null);
+    assert.equal(native.computeUnitsConsumed, null);
+    assert.equal(native.sentAt !== null, sent);
+    assert.ok(native.transactionId && native.wireBase64);
+    assert.match(native.error, /compute/i);
+    // Funding and the first legacy payment precede the native attempt.
+    assert.equal(
+      calls.filter((m) => m === "sendTransaction").length,
+      sent ? 3 : 2,
+    );
+    assert.equal((await verifyBenchmark(report)).verifiedTransfers, 1);
+  });
+}
 
 test("rejects invalid parameters and a changed genesis before any faucet request", async (t) => {
   const { args, calls } = fixture(t, "reset");

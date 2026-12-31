@@ -1,6 +1,9 @@
 // Shared only by the disposable Edgenet pilots. Excluded from the Capsules SDK.
 import { setTimeout as delay } from "node:timers/promises";
 import { edgenetGenesis, edgenetFee } from "../../src/capsules/edgenet.js";
+import { decodeRpcJson } from "../../src/capsules/readiness-archive.js";
+import { checkEdgenetCompute } from "../../src/capsules/readiness-inspect.js";
+import { SIMD_0759 } from "../../src/capsules/typed-signers.js";
 
 const final = { commitment: "finalized" };
 // Never print a raw RPC response, provider exception, or JSON parser error.
@@ -8,6 +11,20 @@ class PilotError extends Error {}
 function check(ok, reason) {
   if (!ok) throw new PilotError(reason);
 }
+
+// The pilots and benchmark assemble and verify these wires locally. Only
+// native transfers and swaps carry the v2 limits. Never infer one from a
+// provider's version field or apply it to a legacy funding transaction.
+export function checkPilotCompute(encoded, units) {
+  const wire = Buffer.from(encoded, "base64");
+  if (wire[0] !== SIMD_0759.versionByte) return;
+  try {
+    checkEdgenetCompute(wire, units);
+  } catch {
+    throw new PilotError("Invalid compute usage for the signed transaction");
+  }
+}
+
 const encoding = {
   encoding: "base64",
   maxSupportedTransactionVersion: 2,
@@ -35,7 +52,7 @@ async function rpc(method, params = []) {
     check(size <= 65536, "Oversized RPC response");
     parts.push(chunk);
   }
-  const value = JSON.parse(Buffer.concat(parts).toString("utf8"));
+  const value = decodeRpcJson(method, Buffer.concat(parts));
   check(value.id === id && value.jsonrpc === "2.0", "Wrong RPC response");
   check(!Object.hasOwn(value, "error"), method + " returned an RPC error");
   check(Object.hasOwn(value, "result"), "Missing result");
@@ -81,11 +98,13 @@ async function submitOnce(
   check(
     Number.isSafeInteger(sim.context?.slot) &&
       sim.context.slot >= minContextSlot &&
+      Object.hasOwn(sim.value, "unitsConsumed") &&
       Number.isSafeInteger(sim.value.unitsConsumed) &&
       sim.value.unitsConsumed > 0 &&
       Date.now() < deadline,
     "Invalid or late simulation",
   );
+  checkPilotCompute(wire, sim.value.unitsConsumed);
   console.log("Simulation passed. Sending once", id);
   const sent = await rpc("sendTransaction", [
     wire,
@@ -108,6 +127,8 @@ async function submitOnce(
       record.meta.fee === expectedFee,
     "Finalized bytes or execution mismatch",
   );
+  if (Object.hasOwn(record.meta, "computeUnitsConsumed"))
+    checkPilotCompute(wire, record.meta.computeUnitsConsumed);
   return record;
 }
 

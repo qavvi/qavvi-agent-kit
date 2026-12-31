@@ -53,7 +53,11 @@ export type BenchmarkSummary = Record<BenchmarkScheme, BenchmarkMeasures & {
 /** Checks the measurement schema. Use verifyBenchmark for signed evidence. */
 export function validateBenchmark(run: unknown): BenchmarkRun;
 export function summarizeBenchmark(run: unknown): BenchmarkSummary;
-/** Checks finalized transfers in the supplied archive. RPC mode reads only the pinned cluster. */
+/**
+ * Checks transfers in a benchmark object or up to 8 MiB of original UTF-8
+ * JSON bytes (Uint8Array). Only bytes retain duplicate keys and number tokens.
+ * RPC mode reads only the pinned cluster.
+ */
 export function verifyBenchmark(run: unknown, options?: {
   rpc?: boolean; onProgress?: (verified: number, total: number) => void;
 }): Promise<{

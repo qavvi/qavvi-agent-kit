@@ -15,6 +15,11 @@ export declare function loadFinalityCheckpoint(
   path: string | URL,
   expectedDigest: string,
 ): Promise<unknown>;
+/** Read a stable regular file without parsing. Set a limit of at least one byte and at most 64 MiB. */
+export declare function readEvidenceBytes(
+  path: string | URL,
+  maxBytes: number,
+): Promise<Uint8Array>;
 /** Read untrusted UTF-8 JSON in a regular local file. Size limit defaults to 64 MiB and may only be lowered. */
 export declare function readFinalityJSON(
   path: string | URL,

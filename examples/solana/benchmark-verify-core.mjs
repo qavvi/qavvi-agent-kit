@@ -4,6 +4,11 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
 import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
 import {
+  decodeBenchmarkJson,
+  ownField,
+} from "../../src/capsules/readiness-archive.js";
+import { checkEdgenetCompute } from "../../src/capsules/readiness-inspect.js";
+import {
   edgenetFee,
   edgenetGenesis,
   inspectEdgenetTransfer,
@@ -23,6 +28,7 @@ function verifyWire({
   recipient,
   lamports,
   transactionId,
+  computeUnitsConsumed,
 }) {
   const native = scheme === "mlDsa44";
   const size = native ? 3898 : 215;
@@ -48,6 +54,7 @@ function verifyWire({
         signed.transactionId === transactionId,
       "Native transfer mismatch.",
     );
+    checkEdgenetCompute(wire, computeUnitsConsumed);
     return;
   }
   const signature = wire.subarray(1, 65);
@@ -118,7 +125,8 @@ function verifyRecord(record, expected) {
       meta.status?.Ok === null &&
       Object.keys(meta.status).length === 1 &&
       meta.fee === edgenetFee &&
-      (meta.computeUnitsConsumed ?? null) === computeUnitsConsumed &&
+      (ownField(meta, "computeUnitsConsumed") ?? null) ===
+        computeUnitsConsumed &&
       (computeUnitsConsumed === null ||
         (Number.isSafeInteger(computeUnitsConsumed) &&
           computeUnitsConsumed > 0)) &&
@@ -196,7 +204,8 @@ function inspectRun(run) {
     transactionId,
     record,
     slot: record?.slot,
-    computeUnitsConsumed: record?.meta?.computeUnitsConsumed ?? null,
+    computeUnitsConsumed:
+      ownField(record?.meta, "computeUnitsConsumed") ?? null,
     wireBase64: record?.transaction?.[0],
   };
   verifyWire(setup);
@@ -285,7 +294,11 @@ export async function verifyBenchmark(input, { rpc = false, onProgress } = {}) {
       (onProgress === undefined || typeof onProgress === "function"),
     "Invalid verification options.",
   );
-  const run = validateBenchmark(structuredClone(input));
+  const run = validateBenchmark(
+    input instanceof Uint8Array
+      ? decodeBenchmarkJson(input)
+      : structuredClone(input),
+  );
   const records = inspectRun(run);
   const summary = summarizeBenchmark(run);
   const verifiedTransfers = records.length - 1;

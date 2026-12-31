@@ -70,11 +70,17 @@ const viewType = Object.getOwnPropertyDescriptor(
   Symbol.toStringTag,
 ).get;
 
-function decodeUniqueJson(bytes, limit, { fields, arrays, maxStructure } = {}) {
+function decodeUniqueJson(
+  bytes,
+  limit,
+  { fields, arrays, maxStructure, ignoreBOM = false } = {},
+) {
   if (viewType.call(bytes) !== "Uint8Array") throw Error();
   const size = byteLength.call(bytes);
   if (!size || size > limit) throw Error();
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM }).decode(
+    bytes,
+  );
   let members = countMembers(text, maxStructure);
   const inexactArrays = new WeakSet();
   const record = JSON.parse(text, function (key, value, context) {
@@ -100,6 +106,41 @@ function decodeUniqueJson(bytes, limit, { fields, arrays, maxStructure } = {}) {
   // Duplicate keys collapse during JSON.parse, including escaped aliases.
   if (members !== 0) throw Error();
   return record;
+}
+
+// The runner records fractional timings alongside integer execution data.
+// Keep the file reader's BOM rejection and bound work before the reviver.
+export const benchmarkByteLimit = 8 * 1024 * 1024;
+const benchmarkIntegers = new Set([
+  ...integerFields,
+  "pairs",
+  "pair",
+  "order",
+  "lamports",
+  "transferLamports",
+  "faucetLamports",
+  "feeLamports",
+  "pollMs",
+  "timeoutMs",
+  "minSpacingMs",
+  "warmupIterations",
+  "wireBytes",
+  "base64Bytes",
+  "messageBytes",
+  "signatureBytes",
+  "feature-set",
+]);
+export function decodeBenchmarkJson(bytes) {
+  try {
+    return decodeUniqueJson(bytes, benchmarkByteLimit, {
+      fields: benchmarkIntegers,
+      arrays: integerArrays,
+      maxStructure: 262_144,
+      ignoreBOM: true,
+    });
+  } catch {
+    throw Error("Invalid benchmark JSON.");
+  }
 }
 
 // The archived transaction, signature status and signatures-only block use

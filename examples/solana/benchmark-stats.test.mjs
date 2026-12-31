@@ -163,16 +163,37 @@ test("failed and unattempted transfers are counted separately and never imputed"
   });
 });
 
+test("the native transfer profile bounds compute even when both fields agree", () => {
+  const run = sample();
+  const [legacy, native] = run.attempts;
+  legacy.computeUnitsConsumed =
+    legacy.record.meta.computeUnitsConsumed = 20_001;
+  native.computeUnitsConsumed =
+    native.record.meta.computeUnitsConsumed = 20_000;
+  assert.equal(
+    summarizeBenchmark(run).ed25519.computeUnitsConsumed.max,
+    20_001,
+  );
+  native.computeUnitsConsumed =
+    native.record.meta.computeUnitsConsumed = 20_001;
+  assert.throws(() => validateBenchmark(run), /compute/);
+  assert.throws(() => summarizeBenchmark(run), /compute/);
+});
+
 test("a missing compute count excludes only that measurement on both routes", () => {
   const run = sample(2);
   const row = run.attempts[0];
   row.computeUnitsConsumed = null;
   delete row.record.meta.computeUnitsConsumed;
+  Object.setPrototypeOf(row.record.meta, { computeUnitsConsumed: 150 });
   const summary = summarizeBenchmark(run);
   for (const stats of [summary.ed25519, summary.mlDsa44, summary.delta]) {
     assert.equal(stats.computeUnitsConsumed.n, 1);
     assert.equal(stats.confirmedMs.n, 2);
   }
+  delete row.computeUnitsConsumed;
+  Object.setPrototypeOf(row, { computeUnitsConsumed: null });
+  assert.throws(() => validateBenchmark(run), /compute/);
 });
 
 test("a first poll at finalized observes all three thresholds at once", () => {

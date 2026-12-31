@@ -35,6 +35,23 @@ The SHA-256 digest of the first run is `4889f7e386aea40392b2e7b4d4b926c37533b62c
 - **Read from Edgenet.** With `--rpc`, confirm the pinned cluster genesis and fetch each finalized transfer and the setup again. The check fails if the [temporary cluster](https://edgenet.solana.com/info.json) resets, prunes records, returns inconsistent data or becomes unavailable. Archived signatures remain checkable. This step relies on the RPC for execution and finality. [Draft validator consensus verification](https://github.com/qavvi/qavvi-agent-kit/blob/main/docs/finality-settlement.md) is a separate experiment.
 - **Reported by the runner.** Transaction signatures do not cover wall clocks, elapsed timings, missing attempts or RPC metadata. Recomputing the tables checks arithmetic. A matching file digest identifies the same data. Neither authenticates the runner's clock. Repeat the experiment with your own machine and connection.
 
+### Check the original benchmark file
+
+In this checkout, the CLI and `verifyBenchmark` can check the original UTF-8 bytes before a JSON parser loses duplicate keys or rounds a fractional compute count. For example, a report that lists 20,001 CU in both the row and its execution metadata still fails. The native transfer signed a limit of 20,000 CU. The limit belongs to that transfer profile. Legacy Ed25519 transfers have no such signed field.
+
+```js
+import { verifyBenchmark } from "@qavvi/capsules/benchmark";
+import { readEvidenceBytes } from "@qavvi/capsules/finality/files";
+
+const bytes = await readEvidenceBytes("edgenet-001.json", 8 * 1024 * 1024);
+const report = await verifyBenchmark(bytes);
+console.log(report.verification, report.verifiedTransfers);
+```
+
+The published archive prints `offline-snapshot 64`. A browser can pass a `Uint8Array` from a local file. Check the file size first. The verifier accepts up to 8 MiB, 32 levels of nesting and 262,144 opening brackets, opening braces and commas outside strings in total. It needs a JSON parser that exposes the original numeric token through `context.source`. Fractional timings are allowed. A missing execution count remains unknown and drops out of the paired compute statistics.
+
+Parsed objects still work, but only the original bytes allow these parsing checks. `summarizeBenchmark` checks the fixed profile and computes statistics. Use `verifyBenchmark` to verify signed transactions. Neither authenticates the provider's compute measurement. Capsules 0.38.0 predates these changes.
+
 ## Collect another run
 
 The [runner](https://github.com/qavvi/qavvi-agent-kit/blob/main/examples/solana/benchmark-run.mjs) is only in the public repository. From a checkout with dependencies installed, choose a fresh file and 1 to 32 pairs. The following opt-in command creates disposable keys, requests faucet funds on the pinned test cluster and sends four test transfers plus a funding split. It takes no personal wallet, endpoint or recipient. No mainnet funds are involved.
@@ -45,6 +62,8 @@ npm run capsules:verify-benchmark -- my-run.json --rpc
 ```
 
 Keep partial files and investigate recorded IDs before another run. The runner checkpoints each signed message before submission. A failed observation does not establish that a transfer failed on chain. Ambiguous sends stop the run without a retry. Wait for blockhash expiry or a finalized record before sharing any potentially unsubmitted signed message. Use the dashboard's local file control to inspect a run without uploading it.
+
+The runner checks simulated usage before sending and checks reported execution separately after submission. An over-limit native simulation stops before that transfer is sent. A conflicting execution count stops the run with the original transaction ID in the journal. The runner never resends that transaction.
 
 ## Method
 

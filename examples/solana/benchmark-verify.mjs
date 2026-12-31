@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFinalityJSON } from "../../src/capsules/finality-files.js";
+import { readEvidenceBytes } from "../../src/capsules/finality-files.js";
+import { benchmarkByteLimit } from "../../src/capsules/readiness-archive.js";
 import { verifyBenchmark } from "./benchmark-verify-core.mjs";
 
 const usage = `Usage: benchmark-verify.mjs <file.json> [--rpc]
@@ -22,7 +23,7 @@ if (args.length === 1 && args[0] === "--help") {
 } else {
   let readingRpc = false;
   try {
-    const run = await readFinalityJSON(args[0], 8 * 1024 * 1024);
+    const run = await readEvidenceBytes(args[0], benchmarkByteLimit);
     const report = await verifyBenchmark(run, {
       rpc: args.length === 2,
       onProgress() {

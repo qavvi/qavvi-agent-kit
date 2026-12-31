@@ -4,6 +4,8 @@ const genesis = "wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk";
 const schemes = ["ed25519", "mlDsa44"];
 const stages = ["processed", "confirmed", "finalized"];
 const timeoutMs = 60_000;
+// Fixed in the v1 benchmark profile. Only verifyBenchmark checks the wire.
+const nativeTransferComputeLimit = 20_000;
 const elapsed = ["acceptMs", "processedMs", "confirmedMs", "finalizedMs"];
 const sizes = {
   ed25519: { wireBytes: 215, messageBytes: 150, signatureBytes: 64 },
@@ -118,6 +120,7 @@ function validateAttempt(a, ids) {
     previous = a[name];
   }
   validateObservations(a);
+  check(Object.hasOwn(a, "computeUnitsConsumed"), "compute units");
   if (!done) {
     check(
       a.record === null &&
@@ -137,9 +140,15 @@ function validateAttempt(a, ids) {
     "record",
   );
   check(count(a.feeLamports) && a.feeLamports === meta.fee, "fee");
+  const units = Object.hasOwn(meta, "computeUnitsConsumed")
+    ? meta.computeUnitsConsumed
+    : null;
   check(
-    (a.computeUnitsConsumed === null || count(a.computeUnitsConsumed)) &&
-      a.computeUnitsConsumed === (meta.computeUnitsConsumed ?? null),
+    a.computeUnitsConsumed === units &&
+      (units === null ||
+        (count(units) &&
+          units > 0 &&
+          (a.scheme !== "mlDsa44" || units <= nativeTransferComputeLimit))),
     "compute units",
   );
 }

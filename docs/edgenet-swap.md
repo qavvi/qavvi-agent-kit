@@ -15,6 +15,8 @@ The pilot controlled both disposable wallets on one machine and chose the exchan
 
 A separate legacy setup at slot **607903** used two disposable Ed25519 keys, the faucet-funded sponsor and the new mint. It funded both test wallets, created the mint and associated accounts, issued the test supply to the seller and revoked mint authority. That transaction cost another 10,000 lamports. Neither Ed25519 key signed the v2 exchange.
 
+The repository pilot checks the signed 200,000 CU limit before sending the native exchange and again when reading the execution record. An over-limit simulation stops the swap. The separate legacy setup may already have executed. If the record conflicts after submission, inspect the original ID before doing anything else. The pilot never retries the send.
+
 ## Verify the public record
 
 The [example JSON](../examples/solana/edgenet-ml-dsa-swap.json) contains the public setup and exchange records. Run these commands from an Agent Kit checkout with dependencies installed.

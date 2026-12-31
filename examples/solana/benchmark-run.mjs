@@ -15,10 +15,12 @@ import {
   inspectEdgenetMessage,
 } from "../../src/capsules/edgenet.js";
 import { createTransferMessage } from "../../src/capsules/transfer.js";
+import { ownField } from "../../src/capsules/readiness-archive.js";
 import { deriveMlDsa44Address } from "../../src/capsules/typed-signers.js";
 import {
   PilotError,
   check,
+  checkPilotCompute,
   pin,
   rpc,
   submitOnce,
@@ -188,6 +190,7 @@ async function prepare(row, key, minContextSlot, used) {
 
 function checkRecord(row, record, before, to, minSlot) {
   const { meta, slot, transaction, version } = record;
+  const units = ownField(meta, "computeUnitsConsumed") ?? null;
   check(
     slotAtLeast(slot, minSlot) &&
       version === (row.scheme === "mlDsa44" ? 2 : "legacy") &&
@@ -204,10 +207,11 @@ function checkRecord(row, record, before, to, minSlot) {
       meta.postBalances[0] === before - row.lamports - edgenetFee &&
       meta.postBalances[1] === to + row.lamports &&
       meta.preBalances[2] === meta.postBalances[2] &&
-      (meta.computeUnitsConsumed == null ||
-        slotAtLeast(meta.computeUnitsConsumed, 1)),
+      (units === null || slotAtLeast(units, 1)),
     "Unexpected finalized wire, execution, fee or balance",
   );
+  checkPilotCompute(row.wireBase64, units);
+  return units;
 }
 
 async function fund(report, key, save) {
@@ -336,9 +340,12 @@ async function sendMeasured(row, minContextSlot, state, save) {
     return;
   }
   check(
-    sim.value?.err === null && slotAtLeast(sim.value.unitsConsumed, 1),
+    sim.value?.err === null &&
+      Object.hasOwn(sim.value, "unitsConsumed") &&
+      slotAtLeast(sim.value.unitsConsumed, 1),
     "Malformed simulation",
   );
+  checkPilotCompute(row.wireBase64, sim.value.unitsConsumed);
   const params = [
     row.wireBase64,
     {
@@ -367,7 +374,13 @@ async function sendMeasured(row, minContextSlot, state, save) {
   );
   await pin();
   check(slot === record.slot, "Finalized slot mismatch");
-  checkRecord(row, record, state[row.scheme], state.to, slot);
+  const computeUnitsConsumed = checkRecord(
+    row,
+    record,
+    state[row.scheme],
+    state.to,
+    slot,
+  );
   state[row.scheme] -= lamports + edgenetFee;
   state.to += lamports;
   state.slot = slot;
@@ -376,7 +389,7 @@ async function sendMeasured(row, minContextSlot, state, save) {
     record,
     slot,
     feeLamports: record.meta.fee,
-    computeUnitsConsumed: record.meta.computeUnitsConsumed ?? null,
+    computeUnitsConsumed,
   });
 }
 

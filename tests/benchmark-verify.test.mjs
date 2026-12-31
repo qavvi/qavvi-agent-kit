@@ -152,6 +152,77 @@ test("both signed transfer formats verify offline without asserting finality", a
   assert.equal(globalThis.fetch.mock.callCount(), 0);
 });
 
+test("matching row and metadata cannot overstate a signed native compute limit", async () => {
+  const run = fixture();
+  const [legacy, native] = run.attempts;
+  legacy.computeUnitsConsumed =
+    legacy.record.meta.computeUnitsConsumed = 20_001;
+  native.computeUnitsConsumed =
+    native.record.meta.computeUnitsConsumed = 20_000;
+  const { summary } = await verifyBenchmark(run);
+  assert.equal(summary.mlDsa44.computeUnitsConsumed.max, 20_000);
+  assert.equal(summary.ed25519.computeUnitsConsumed.max, 20_001);
+
+  native.computeUnitsConsumed =
+    native.record.meta.computeUnitsConsumed = 20_001;
+  await assert.rejects(verifyBenchmark(run, { rpc: true }), /compute/i);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+
+  native.computeUnitsConsumed = null;
+  delete native.record.meta.computeUnitsConsumed;
+  assert.equal(Object.hasOwn(Object.prototype, "computeUnitsConsumed"), false);
+  Object.defineProperty(Object.prototype, "computeUnitsConsumed", {
+    value: 150,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    assert.equal(
+      (await verifyBenchmark(run)).summary.mlDsa44.computeUnitsConsumed.n,
+      0,
+    );
+    delete native.computeUnitsConsumed;
+    await assert.rejects(verifyBenchmark(run), /compute/i);
+  } finally {
+    delete Object.prototype.computeUnitsConsumed;
+  }
+});
+
+test("benchmark bytes preserve fractional timings but reject ambiguous compute evidence", async () => {
+  const run = fixture();
+  run.attempts[1].signMs = 0.125;
+  const json = JSON.stringify(run);
+  const bytes = Buffer.from(json);
+  assert.deepEqual(await verifyBenchmark(bytes), await verifyBenchmark(run));
+  const count = '"computeUnitsConsumed":150';
+  for (const input of [
+    Buffer.from(json.replaceAll(count, count + ".000000000000001")),
+    Buffer.from(
+      json.replaceAll(count, '"computeUnits\\u0043onsumed":20001,' + count),
+    ),
+    Buffer.from(json.replaceAll(count, '"computeUnitsConsumed":15e1')),
+    Buffer.from(
+      json.replace('"lamports":1000000', '"lamports":1000000.00000000001'),
+    ),
+    Buffer.from(
+      json.replace('"feeLamports":5000', '"feeLamports":5000.0000000000001'),
+    ),
+    Buffer.from(json.replace('"order":1', '"order":1.00000000000000001')),
+    Buffer.from(
+      json.replace('"wireBytes":215', '"wireBytes":215.000000000000001'),
+    ),
+    Buffer.concat([Buffer.of(0xef, 0xbb, 0xbf), bytes]),
+    Buffer.concat([bytes, Buffer.of(0xff)]),
+    Buffer.concat([bytes, Buffer.alloc(8 * 1024 * 1024, 32)]),
+  ]) {
+    await assert.rejects(
+      verifyBenchmark(input, { rpc: true }),
+      /Invalid benchmark JSON/,
+    );
+  }
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
 function damageWire(a, offset) {
   const bytes = Buffer.from(a.wireBase64, "base64");
   bytes[offset] ^= 1;
@@ -300,11 +371,24 @@ test("CLI verifies local JSON, rejects endpoint overrides and avoids echoing inp
       encoding: "utf8",
       timeout: 30_000,
     });
-  writeFileSync(file, JSON.stringify(fixture()));
+  const json = JSON.stringify(fixture());
+  writeFileSync(file, json);
   const valid = cli();
   assert.equal(valid.status, 0, valid.stderr);
   assert.equal(JSON.parse(valid.stdout).verifiedTransfers, 2);
   assert.equal(cli("--rpc", "https://example.invalid").status, 2);
+  for (const replacement of [
+    '"computeUnitsConsumed":20001,"computeUnitsConsumed":150',
+    '"computeUnitsConsumed":150.000000000000001',
+  ]) {
+    writeFileSync(
+      file,
+      json.replaceAll('"computeUnitsConsumed":150', replacement),
+    );
+    const bad = cli();
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stdout, "");
+  }
   writeFileSync(file, "never echo this sentinel");
   const invalid = cli();
   assert.equal(invalid.status, 1);

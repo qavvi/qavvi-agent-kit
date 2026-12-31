@@ -79,6 +79,8 @@ In this checkout, `inspectEdgenetSettlement` and `verifyEdgenetSettlement` check
 
 Only the repository example can request faucet funds. `npm run capsules:edgenet` prints help. Passing `-- --send-on-edgenet` explicitly creates disposable keys, requests 0.003 test SOL, checks [proof of control](migration.md), funds the ML-DSA-44 account, reviews a fresh native transfer and submits each simulated transaction once. It accepts no wallet, network or amount overrides. Keys are discarded and remaining faucet balances cannot be recovered.
 
+The repository pilot checks the signed 20,000 CU limit twice. If simulation reports more, the pilot stops before submitting the native transfer. A conflicting execution count after submission stops verification without retrying. The earlier legacy migration has its own transaction ID and may already have executed.
+
 If an RPC fails after submission, inspect the journal and look up the recorded ID before taking any other action. Keep the temporary journal private, especially `opening.private.json`. Copy any receipts you want to retain into protected storage. Only `public.json` is intended for sharing.
 
 ## Activation and mainnet
