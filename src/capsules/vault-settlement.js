@@ -4,6 +4,7 @@ import bs58 from "bs58";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { mainnetGenesis, mainnetSettlementRpc } from "./devnet-rpc.js";
 import { checkRaydiumBalances } from "./pq-settlement.js";
+import { checkV1SwapRecord } from "./settlement-record.js";
 import { createSwapMessage } from "./swap.js";
 import { fixtureId, inspectVaultApproval } from "./vault-preview.js";
 import { copyBytes } from "./vector-v1.js";
@@ -145,7 +146,7 @@ function inspect(value) {
     data: cpi.data,
     accounts: cpi.accounts.map((key) => key.address),
   };
-  return { terms, path, wire, cap };
+  return { terms, path, wire, cap, computeUnitLimit: units };
 }
 
 // Local signatures alone give no evidence of execution or finality.
@@ -153,42 +154,20 @@ export function inspectVaultTransaction(expected) {
   return Object.freeze(inspect(expected).terms);
 }
 
-function settle(record, { terms, path, wire, cap }, finalized) {
+function settle(record, { terms, path, wire, cap, computeUnitLimit }, finalized) {
   if (record === null) {
     const error = Error("No finalized vault transaction found.");
     error.code = "QAVVI_NOT_FINALIZED";
     throw error;
   }
-  const { slot, version, transaction, meta } = record;
-  check(
-    version === 1 &&
-      Number.isSafeInteger(slot) &&
-      slot >= terms.reviewSlot &&
-      slot <= terms.validUntilSlot &&
-      Array.isArray(transaction) &&
-      transaction.length === 2 &&
-      transaction[1] === "base64" &&
-      transaction[0] === btoa(String.fromCharCode(...wire)),
-    "Transaction differs from the signed vault swap or falls outside its approval window.",
-  );
-  check(
-    meta?.err === null &&
-      (!Object.hasOwn(meta, "status") ||
-        (meta.status?.Ok === null && Object.keys(meta.status).length === 1)) &&
-      Number.isSafeInteger(meta.fee) &&
-      meta.fee > 0 &&
-      BigInt(meta.fee) <= cap,
-    "Vault swap failed or exceeded the network fee cap.",
-  );
-  if (Object.hasOwn(meta, "loadedAddresses")) {
-    const loaded = meta.loadedAddresses;
-    check(
-      Array.isArray(loaded?.writable) &&
-        loaded.writable.length === 0 &&
-        Array.isArray(loaded.readonly) &&
-        loaded.readonly.length === 0,
-    );
-  }
+  const { slot, meta } = checkV1SwapRecord(record, {
+    signature: terms.signature,
+    wire,
+    firstSlot: terms.reviewSlot,
+    lastSlot: terms.validUntilSlot,
+    computeUnitLimit,
+    feeCap: cap,
+  });
   const amountOut = checkRaydiumBalances(
     meta,
     path,
@@ -199,7 +178,8 @@ function settle(record, { terms, path, wire, cap }, finalized) {
 }
 
 export function inspectVaultSettlement(record, expected) {
-  return settle(record, inspect(expected), false);
+  const snapshot = inspect(expected);
+  return settle(structuredClone(record), snapshot, false);
 }
 
 export async function verifyVaultSettlement(expected) {

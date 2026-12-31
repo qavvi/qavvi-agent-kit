@@ -1,8 +1,9 @@
 // Internal accounting for an already authenticated candidate. These routines
 // alone cannot authenticate signatures, hardware, the RPC or chain finality.
 import bs58 from "bs58";
-import { checkResult } from "./readiness-archive.js";
+import { checkResult, denseArray, executionRecord } from "./readiness-archive.js";
 import { TOKEN_PROGRAM_ID } from "./token.js";
+import { fields } from "./wire.js";
 
 const rpcError = "Could not verify the finalized Solana RPC record.";
 
@@ -259,6 +260,51 @@ function checkAmounts(meta, transfer, keys) {
     "Balance changes disagree with the transfer or fee.",
   );
   return details;
+}
+
+// Both fixed v1 swap profiles sign a compute limit and use only static keys.
+// Their callers verify the wire and approval separately, then reconcile the
+// profile-specific token movements and inner calls against this same result.
+export function checkV1SwapRecord(
+  input,
+  { signature, wire, firstSlot, lastSlot, computeUnitLimit, feeCap },
+) {
+  const { slot, version, transaction, meta } = executionRecord(
+    input, { transactionId: signature }, false,
+  );
+  requireValue(
+    version === 1 &&
+      Number.isSafeInteger(slot) &&
+      slot >= firstSlot &&
+      slot <= lastSlot &&
+      denseArray(transaction, 2) &&
+      transaction[1] === "base64" &&
+      transaction[0] === btoa(String.fromCharCode(...wire)),
+    "Swap record differs from the signed V1 transaction or falls outside its approval window.",
+  );
+  requireValue(
+    meta.err === null &&
+      (!Object.hasOwn(meta, "status") || fields(meta.status, ["Ok"]).Ok === null) &&
+      Number.isSafeInteger(meta.fee) &&
+      meta.fee > 0 &&
+      BigInt(meta.fee) <= feeCap,
+    "Unconfirmed swap execution or network fee above the cap.",
+  );
+  if (Object.hasOwn(meta, "computeUnitsConsumed")) {
+    const units = meta.computeUnitsConsumed;
+    requireValue(
+      units === null ||
+        (Number.isSafeInteger(units) && units >= 0 && !Object.is(units, -0) &&
+          units <= computeUnitLimit),
+      "Invalid swap compute usage or signed limit exceeded.",
+    );
+  }
+  if (Object.hasOwn(meta, "loadedAddresses")) {
+    const { writable, readonly } = fields(meta.loadedAddresses, ["writable", "readonly"]);
+    requireValue(denseArray(writable, 0) && denseArray(readonly, 0));
+  }
+  requireValue(meta.rewards == null || denseArray(meta.rewards, 0));
+  return { slot, meta };
 }
 
 export function checkFinalizedRecord(confirmed, candidate, transfer, feeCap) {

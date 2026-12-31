@@ -236,12 +236,14 @@ export function checkedTransactionIndex(record, allowDecimal) {
 
 // Project just the two levels used by execution checks before normalizing
 // numbers. Keep the original record intact for callers of the RPC reader.
-export function executionRecord(input, tx, decimalArchive = false) {
+export function executionRecord(input, tx, allowDecimalIndex) {
   checkResult(input, tx.transactionId);
   const record = { __proto__: null, ...input };
   const index = checkedTransactionIndex(
     record,
-    decimalArchive || record.version === 1,
+    // Kit v1 archives can contain decimal strings. A fixed numeric RPC
+    // profile can opt out without changing how stored archives replay.
+    allowDecimalIndex ?? record.version === 1,
   );
   if (index !== undefined) record.transactionIndex = index;
   const { meta } = record;

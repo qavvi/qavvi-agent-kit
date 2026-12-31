@@ -40,6 +40,14 @@ Use base58 strings for addresses, numbers for decimals and positive decimal stri
 - The devnet genesis hash must match. A finalized V1 record must contain the exact signed bytes, successful execution at or before expiry, and a fee within the approved cap.
 - The execution trace must contain exactly one Raydium call and its two classic SPL Token `TransferChecked` calls. Account indices resolve against the signed address table. Both trader and vault balances must agree on the exact debit and actual credit, including decimals and token owners. The credit must meet the signed minimum. Only the network fee and matching wrapped SOL movements can change lamport balances.
 
+## Check the reported execution
+
+In this checkout, both devnet swap readers check the compute limit from the signed V1 transaction. For example, the [public devnet swap](../examples/solana/devnet-ml-dsa-swap.json) sets a limit of 600,000 units. A record reporting 600,001 fails even when the token movements match. The example contains signed bytes and authorization evidence. It does not include an execution record or a measured compute count.
+
+The RPC must return one transaction result. If it includes `signature` or `transactionId`, each must match the fee payer's signature. A nested RPC envelope, additional lookup addresses or nonempty rewards fail verification. The optional `transactionIndex` and `meta.computeUnitsConsumed` must be nonnegative safe integers when reported. Zero is a reported value. Missing or null values remain unknown. These readers reject quoted numbers. The separate [readiness archive reader](readiness.md#what-a-replay-needs) also supports decimal strings in saved V1 records.
+
+These checks are newer than Capsules 0.38.0. They test consistency with the signed transaction and cannot authenticate the reported position or measure execution independently.
+
 ## Limits and recovery
 
 The public RPC sees your IP and the transaction ID. It supplies finality, inner instructions and balances. This check does not independently verify validator consensus, protect the fee payer's Ed25519 key or make public swap details private. Keep the returned record local if it would link a user to a wallet. Supply a custom `fetch` only for a trusted transport or an offline test.

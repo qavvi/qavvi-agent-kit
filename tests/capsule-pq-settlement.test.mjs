@@ -457,6 +457,63 @@ test("requires the exact finalized V1 bytes and successful unexpired execution",
   assert.equal((await pending).amountOut, "13000");
 });
 
+test("V1 settlement binds the RPC identity and position to a single result", async () => {
+  const { record, results, options, calls } = fixture();
+  const baseline = await verify(options);
+  const labels = { transactionId: options.signature, signature: options.signature };
+  for (const transactionIndex of [null, 0, 31]) {
+    results.getTransaction = { ...record, ...labels, transactionIndex };
+    assert.deepEqual(await verify(options), baseline);
+  }
+  const invalid = [
+    { transactionId: pool },
+    { signature: pool },
+    { transactionIndex: "0" },
+    { transactionIndex: -1 },
+    { transactionIndex: 1.5 },
+    { result: record },
+    { jsonrpc: "2.0" },
+    { error: null },
+    { meta: { ...record.meta, rewards: [{}] } },
+    { meta: { ...record.meta, loadedAddresses: { writable: [], readonly: [], extra: [] } } },
+  ];
+  for (const patch of invalid) {
+    results.getTransaction = { ...record, ...labels, ...patch };
+    await assert.rejects(verify(options));
+  }
+  assert.equal(calls.length, 2 * (4 + invalid.length));
+});
+
+test("V1 compute checks use the signed limit, including a nondefault limit", async () => {
+  const limit = 432100;
+  const { options, meta } = fixture({
+    mutate: ({ configValues }) => configValues.writeUInt32LE(limit, 0),
+  });
+  const baseline = await verify(options);
+  for (const units of [null, 0, 1, limit]) {
+    meta.computeUnitsConsumed = units;
+    assert.deepEqual(await verify(options), baseline);
+  }
+  for (const units of [limit + 1, String(limit), false, {}]) {
+    meta.computeUnitsConsumed = units;
+    await assert.rejects(verify(options), /compute/);
+  }
+});
+
+test("the combined Vector verifier also rejects conflicting execution evidence", async () => {
+  const { proof, options, record, calls } = fixture({ integrate: true });
+  const { signedTransaction, fetch } = options;
+  const check = () => verifyDevnetPqSwap({ proof, signedTransaction, fetch });
+  record.meta.computeUnitsConsumed = 600001;
+  await assert.rejects(check, /compute/);
+  record.meta.computeUnitsConsumed = 600000;
+  record.signature = "untrusted label";
+  await assert.rejects(check, /label/);
+  record.signature = options.signature;
+  assert.equal((await check()).amountOut, "13000");
+  assert.equal(calls.length, 6);
+});
+
 test("rejects incomplete, substituted and extra inner calls, even with matching net balances", async () => {
   const { record, options, meta } = fixture();
   for (const mutate of [

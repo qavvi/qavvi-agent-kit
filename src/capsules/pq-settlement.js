@@ -1,6 +1,8 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
 import { devnetRpc, genesis } from "./devnet-rpc.js";
+import { denseArray, ownField } from "./readiness-archive.js";
+import { checkV1SwapRecord } from "./settlement-record.js";
 import { createSwapMessage } from "./swap.js";
 import { TOKEN_PROGRAM_ID } from "./token.js";
 import { address, amount, fields, parseInstruction } from "./wire.js";
@@ -123,30 +125,29 @@ function readSigned(bytes, expected) {
       expected.inputVault === accounts[6] &&
       expected.outputVault === accounts[7],
   );
-  return { keys, validUntil, accounts, data, raydium: ix.program };
+  return {
+    keys, validUntil: Number(validUntil), computeUnitLimit: units,
+    accounts, data, raydium: ix.program,
+  };
 }
 
 function checkCalls(groups, path, expected, out, instructionIndex) {
   const { keys, raydium, data, accounts } = path;
-  const calls = groups?.[0]?.instructions;
+  check(denseArray(groups, 1), movements);
+  const calls = ownField(groups[0], "instructions");
   check(
-    Array.isArray(groups) &&
-      groups.length === 1 &&
-      groups[0]?.index === instructionIndex &&
-      Array.isArray(calls) &&
-      calls.length === 3,
+    Object.is(ownField(groups[0], "index"), instructionIndex) &&
+      denseArray(calls, 3),
     movements,
   );
   function call(ix, program, depth, addresses, payload) {
+    const indices = ownField(ix, "accounts");
     check(
-      ix?.programIdIndex === keys.indexOf(program) &&
-        ix.stackHeight === depth &&
-        Array.isArray(ix.accounts) &&
-        same(
-          ix.accounts,
-          addresses.map((key) => keys.indexOf(key)),
-        ) &&
-        ix.data === bs58.encode(payload),
+      ownField(ix, "programIdIndex") === keys.indexOf(program) &&
+        ownField(ix, "stackHeight") === depth &&
+        denseArray(indices, addresses.length) &&
+        addresses.every((key, i) => Object.is(indices[i], keys.indexOf(key))) &&
+        ownField(ix, "data") === bs58.encode(payload),
       movements,
     );
   }
@@ -208,21 +209,23 @@ export function checkRaydiumBalances(meta, path, expected, instructionIndex = 1)
     [outputVault, [accounts[1], outputMint, outputDecimals]],
   ]);
   function tokens(rows) {
-    check(Array.isArray(rows) && rows.length === assets.size, movements);
+    check(denseArray(rows, assets.size), movements);
     const values = new Map();
     for (const row of rows) {
-      const i = row?.accountIndex;
+      const i = ownField(row, "accountIndex");
       check(
-        Number.isInteger(i) && assets.has(keys[i]) && !values.has(i),
+        Number.isInteger(i) && i > 0 && i < keys.length &&
+          assets.has(keys[i]) && !values.has(i),
         movements,
       );
       const [owner, mint, decimals] = assets.get(keys[i]);
-      const raw = row.uiTokenAmount?.amount;
+      const quantity = ownField(row, "uiTokenAmount");
+      const raw = ownField(quantity, "amount");
       check(
-        row.programId === TOKEN_PROGRAM_ID &&
-          row.owner === owner &&
-          row.mint === mint &&
-          row.uiTokenAmount?.decimals === decimals &&
+        ownField(row, "programId") === TOKEN_PROGRAM_ID &&
+          ownField(row, "owner") === owner &&
+          ownField(row, "mint") === mint &&
+          Object.is(ownField(quantity, "decimals"), decimals) &&
           typeof raw === "string" &&
           /^(0|[1-9][0-9]{0,19})$/.test(raw) &&
           BigInt(raw) <= maxU64,
@@ -250,9 +253,9 @@ export function checkRaydiumBalances(meta, path, expected, instructionIndex = 1)
   // Only the fee payer and wrapped SOL token accounts may change lamports.
   for (const balances of [meta.preBalances, meta.postBalances]) {
     check(
-      Array.isArray(balances) &&
-        balances.length === keys.length &&
-        balances.every((value) => Number.isSafeInteger(value) && value >= 0),
+      denseArray(balances, keys.length) &&
+        balances.every((value) =>
+          Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0)),
       movements,
     );
   }
@@ -330,36 +333,14 @@ export async function verifyDevnetPqSwapSettlement({
     pending.code = "QAVVI_NOT_FINALIZED";
     throw pending;
   }
-  const { slot, version, transaction, meta } = record;
-  check(
-    Number.isSafeInteger(slot) &&
-      slot > 0 &&
-      BigInt(slot) <= path.validUntil &&
-      version === 1 &&
-      Array.isArray(transaction) &&
-      transaction.length === 2 &&
-      transaction[1] === "base64" &&
-      transaction[0] === btoa(String.fromCharCode(...signed)),
-    "Finalized swap differs from the signed V1 transaction or exceeded its expiry.",
-  );
-  check(
-    meta?.err === null &&
-      (!Object.hasOwn(meta, "status") ||
-        (meta.status?.Ok === null && Object.keys(meta.status).length === 1)) &&
-      Number.isSafeInteger(meta.fee) &&
-      meta.fee > 0 &&
-      BigInt(meta.fee) <= cap,
-    "Unconfirmed execution or network fee above the cap.",
-  );
-  if (Object.hasOwn(meta, "loadedAddresses")) {
-    const loaded = meta.loadedAddresses;
-    check(
-      Array.isArray(loaded?.writable) &&
-        loaded.writable.length === 0 &&
-        Array.isArray(loaded.readonly) &&
-        loaded.readonly.length === 0,
-    );
-  }
+  const { slot, meta } = checkV1SwapRecord(record, {
+    signature: expected.signature,
+    wire: signed,
+    firstSlot: 1,
+    lastSlot: path.validUntil,
+    computeUnitLimit: path.computeUnitLimit,
+    feeCap: cap,
+  });
   const amountOut = checkRaydiumBalances(meta, path, expected);
   return Object.freeze({
     kind: "raydium-swap",

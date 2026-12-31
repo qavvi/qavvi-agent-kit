@@ -29,6 +29,7 @@ const u64 = (n) => {
 // All balances and RPC responses below are synthetic.
 function fixture({
   programId = original.programId,
+  computeLimit = 600000,
   mutate,
   out = 28142n,
 } = {}) {
@@ -67,7 +68,7 @@ function fixture({
     expected.feePayer,
     bs58.encode(sha256(data)),
     [{ keys, data }],
-    600000,
+    computeLimit,
   );
   mutate?.(message);
   const feeSignature = ed25519.sign(message, testSeed);
@@ -273,6 +274,54 @@ test("records must match signed bytes, slot, fee, token movements and inner call
   );
 });
 
+test("offline vault records require numeric observations within the signed limits", () => {
+  const limit = 512345;
+  const { record, expected } = fixture({ computeLimit: limit });
+  const inspect = () => inspectVaultSettlement(record, expected);
+  const original = inspect();
+  record.signature = record.transactionId = expected.signature;
+  for (const value of [null, 0, limit]) {
+    record.transactionIndex = value;
+    record.meta.computeUnitsConsumed = value;
+    assert.deepEqual(inspect(), original);
+  }
+  for (const value of [undefined, "0", -0, -1, 1.5, 2 ** 53, true]) {
+    record.transactionIndex = value;
+    assert.throws(inspect, /index|integer/);
+    record.transactionIndex = 0;
+    record.meta.computeUnitsConsumed = value;
+    assert.throws(inspect, /compute/);
+    record.meta.computeUnitsConsumed = limit;
+  }
+  record.meta.computeUnitsConsumed++;
+  assert.throws(inspect, /compute/);
+});
+
+test("vault accounting rejects misplaced or inherited evidence and array gaps", () => {
+  const { record, expected } = fixture();
+  for (const change of [
+    r => { r.signature = candidate; },
+    r => { r.transactionId = candidate; },
+    r => { r.result = {}; },
+    r => { r.meta.rewards = [{}]; },
+    r => { r.meta.loadedAddresses.extra = []; },
+    r => { delete r.meta.preBalances[1]; },
+    r => { r.meta.preBalances[14] = r.meta.postBalances[14] = -0; },
+    r => { r.meta.innerInstructions[0].index = -0; },
+    r => { r.meta = Object.create(r.meta); },
+    r => { r.meta.preTokenBalances[0] = Object.create(r.meta.preTokenBalances[0]); },
+    r => {
+      const accounts = r.meta.innerInstructions[0].instructions[0].accounts;
+      Object.setPrototypeOf(accounts, accounts.slice());
+      delete accounts[0];
+    },
+  ]) {
+    const copy = structuredClone(record);
+    change(copy);
+    assert.throws(() => inspectVaultSettlement(copy, expected), String(change));
+  }
+});
+
 test("only a finalized mainnet read can return finalized true, with no broadcast or approval data sent", async (t) => {
   const { record, expected } = fixture({ programId: candidate });
   const results = { getGenesisHash: genesis, getTransaction: record };
@@ -327,4 +376,10 @@ test("only a finalized mainnet read can return finalized true, with no broadcast
     "getGenesisHash",
     "getTransaction",
   ]);
+  record.meta.computeUnitsConsumed = 600001;
+  await assert.rejects(verifyVaultSettlement(expected), /compute/);
+  record.meta.computeUnitsConsumed = 600000;
+  record.transactionId = "untrusted provider label";
+  await assert.rejects(verifyVaultSettlement(expected), /label/);
+  assert.equal(calls.length, 9);
 });
