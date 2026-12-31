@@ -63,7 +63,7 @@ Verification checks the Ed25519 signature locally, then looks up the exact trans
 
 ## Check a saved transfer offline
 
-This checkout adds `inspectSolMigrationSettlement` to the migration module. Capsules 0.38.0 predates this API.
+This checkout adds `inspectSolMigrationSettlement` and `inspectSolMigrationPair` to the migration module. Capsules 0.38.0 predates both APIs.
 
 Keep the original plan and wallet signature separately from the record. Save the `getTransaction` result with base64 transaction encoding as UTF-8 JSON, up to 32 KiB. Supply just the result bytes, without the surrounding JSON-RPC envelope. Preserve the original bytes because parsing and reserializing can hide duplicate keys or round numbers.
 
@@ -79,3 +79,22 @@ Both checks require the signed bytes, an execution slot at or after planning, th
 The offline check makes no network requests and always returns `finalized: false` on success. It verifies consistency with your plan. A saved record alone cannot prove which cluster executed the transfer, establish finality or repeat the destination ownership check.
 
 A test migration finalized at Edgenet slot 555480. Edgenet can reset. See the [Edgenet pilot](../examples/solana/edgenet-pilot.mjs) for the subsequent ML-DSA-44 transaction and [Solana's signing guide](https://solana.com/upgrades/post-quantum-transaction-signing) for the network design.
+
+## Link funding to a later payment
+
+To check whether the funded address signed and paid for a later [native Edgenet transfer](edgenet.md), supply two saved result files in the format above. Keep the original funding plan, Ed25519 signature, approved payment terms, payment ID and exact signed v2 wire independently of those files. Each file can be up to 32 KiB.
+
+```js
+import { inspectSolMigrationPair } from "qavvi-agent-kit/solana/migration";
+
+const pair = inspectSolMigrationPair(fundingBytes, paymentBytes, {
+  funding: { plan, signature },
+  native: { wire, transactionId, sender, recipient, lamports },
+});
+console.log(pair.funding.slot, pair.native.slot, pair.order);
+console.log(pair.balanceChangeLamports, pair.finalized);
+```
+
+The inspector checks both signatures and both execution records offline. The funded address must match the native sender and fee payer. A payment in a later slot returns `later-slot`. Within one slot, the payment must have a higher transaction index (`later-index`). Zero is valid. Equal or reversed positions fail. A missing or null index in the same slot throws `QAVVI_ORDER_UNKNOWN`. Keep the two receipts separate until you can establish their order.
+
+`balanceChangeLamports` is the payer's balance just before the payment minus its balance just after funding. A positive or negative difference can reflect intervening activity. Even a difference of `"0"` cannot identify which SOL was spent. The reported slots, indexes and balances come from the supplied records. The result always has `finalized: false` and cannot establish cluster identity or chain finality.

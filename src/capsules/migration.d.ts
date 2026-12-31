@@ -1,3 +1,5 @@
+import type { EdgenetSettlement, EdgenetSettlementInput } from "./edgenet-settlement.js";
+
 export type MigrationNetwork = "edgenet" | "mainnet-beta";
 interface ReadOptions {
   /** Use only a trusted fetch implementation. RPC hosts and methods are fixed. */
@@ -103,6 +105,30 @@ export function inspectSolMigrationSettlement(
   bytes: Uint8Array,
   expected: SolMigrationExpected,
 ): SolMigrationSettlement<false>;
+
+export interface SolMigrationPair {
+  readonly funding: SolMigrationSettlement<false>;
+  readonly native: EdgenetSettlement<false>;
+  readonly fundingIndex: number | null;
+  readonly nativeIndex: number | null;
+  /** Reported order across slots or within one slot. */
+  readonly order: "later-slot" | "later-index";
+  /** Native payer's opening balance minus the funded account's closing balance. */
+  readonly balanceChangeLamports: string;
+  readonly finalized: false;
+}
+
+/** Check two original getTransaction result files offline (UTF-8 JSON,
+ * 32 KiB each). Missing same-slot positions throw QAVVI_ORDER_UNKNOWN.
+ * Matching balances cannot establish fund provenance or chain finality. */
+export function inspectSolMigrationPair(
+  fundingBytes: Uint8Array,
+  nativeBytes: Uint8Array,
+  expected: {
+    readonly funding: SolMigrationExpected;
+    readonly native: EdgenetSettlementInput;
+  },
+): SolMigrationPair;
 
 /** Verify a finalized Edgenet transfer against a trusted plan. A missing
  * transaction at the pinned RPC throws QAVVI_NOT_FINALIZED. */

@@ -7,12 +7,16 @@ import {
   createMigrationChallenge,
   planSolMigration,
   inspectMigrationReadiness,
+  inspectSolMigrationPair,
   inspectSolMigrationSettlement,
   verifySolMigrationSettlement,
 } from "../src/capsules/migration.js";
+import { inspectEdgenetTransfer } from "../src/capsules/edgenet.js";
+import { inspectEdgenetSettlement } from "../src/capsules/edgenet-settlement.js";
 import { deriveMlDsa44Address } from "../src/capsules/typed-signers.js";
 import { reviewTransfer } from "../src/capsules/transfer.js";
 import sample from "../examples/solana/edgenet-ml-dsa-transfer.json" with { type: "json" };
+import otherPayment from "../benchmarks/readiness-transfer.json" with { type: "json" };
 
 const edge = "wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk";
 const main = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
@@ -248,6 +252,124 @@ function archivedFunding() {
   };
   return { plan, signature };
 }
+
+function archivedPair() {
+  const { sender, recipient, lamports, transactionId, record } = sample;
+  const wire = Buffer.from(record.transaction[0], "base64");
+  return {
+    funding: archivedFunding(),
+    native: { wire, sender, recipient, lamports, transactionId },
+  };
+}
+
+const jsonBytes = (record) => Buffer.from(JSON.stringify(record));
+
+test("migration pair links two independently checked receipts without asserting finality", (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => assert.fail());
+  const fundingBytes = jsonBytes(sample.migration);
+  const expected = archivedPair();
+  const pair = inspectSolMigrationPair(
+    fundingBytes,
+    jsonBytes(sample.record),
+    expected,
+  );
+  assert.deepEqual(pair, {
+    funding: inspectSolMigrationSettlement(fundingBytes, expected.funding),
+    native: inspectEdgenetSettlement(sample.record, expected.native),
+    fundingIndex: 0,
+    nativeIndex: 0,
+    order: "later-slot",
+    balanceChangeLamports: "0",
+    finalized: false,
+  });
+  assert.ok([pair, pair.funding, pair.native].every(Object.isFrozen));
+  assert.equal(pair.funding.destination, pair.native.feePayer);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("a valid later ML-DSA transfer from a different payer cannot complete the pair", () => {
+  const wire = Buffer.from(otherPayment.transaction[0], "base64");
+  const { sender, recipient, lamports, transactionId } =
+    inspectEdgenetTransfer(wire);
+  const native = { wire, sender, recipient, lamports, transactionId };
+  const funding = archivedFunding();
+  const checked = inspectEdgenetSettlement(otherPayment, native);
+  assert.ok(checked.slot > sample.migration.slot);
+  assert.notEqual(checked.feePayer, funding.plan.destination);
+  assert.throws(
+    () => inspectSolMigrationPair(
+      jsonBytes(sample.migration),
+      jsonBytes(otherPayment),
+      { funding, native },
+    ),
+    /funded address/,
+  );
+});
+
+test("migration order needs a later slot or a strictly increasing same-slot index", () => {
+  const { migration, record } = sample;
+  const expected = archivedPair();
+  const inspect = (first, second) =>
+    inspectSolMigrationPair(
+      jsonBytes({ ...migration, ...first }),
+      jsonBytes({ ...record, ...second }),
+      expected,
+    );
+  const same = { slot: migration.slot, transactionIndex: 1 };
+  assert.equal(inspect({}, same).order, "later-index");
+  assert.equal(inspect({ transactionIndex: 8 }, {}).order, "later-slot");
+  const missing = inspect({ transactionIndex: undefined }, { transactionIndex: null });
+  assert.equal(missing.fundingIndex, null);
+  assert.equal(missing.nativeIndex, null);
+  for (const transactionIndex of [null, undefined]) {
+    const unknown = { code: "QAVVI_ORDER_UNKNOWN" };
+    assert.throws(() => inspect({ transactionIndex }, same), unknown);
+    assert.throws(() => inspect({}, { ...same, transactionIndex }), unknown);
+  }
+  assert.throws(() => inspect({ transactionIndex: 1 }, same), /order/);
+  assert.throws(() => inspect({ transactionIndex: 2 }, same), /order/);
+  assert.throws(() => inspect({}, { slot: migration.slot - 1 }), /order/);
+  assert.throws(() => inspect({}, { transactionIndex: "0" }));
+});
+
+test("balance differences compare the funded account across slots, separately from ordering", () => {
+  for (const delta of [-50, 50]) {
+    const funding = structuredClone(sample.migration);
+    const payment = structuredClone(sample.record);
+    // Pre-existing SOL and intervening activity can both change this balance.
+    for (const key of ["preBalances", "postBalances"]) {
+      funding.meta[key][1] += 100;
+      payment.meta[key][0] += 100 + delta;
+    }
+    const pair = inspectSolMigrationPair(
+      jsonBytes(funding),
+      jsonBytes(payment),
+      archivedPair(),
+    );
+    assert.equal(pair.balanceChangeLamports, String(delta));
+    assert.equal(pair.order, "later-slot");
+  }
+});
+
+test("migration pair rejects ambiguous bytes on either side and altered approval terms", () => {
+  const funding = jsonBytes(sample.migration);
+  const payment = jsonBytes(sample.record);
+  const expected = archivedPair();
+  const duplicate = (bytes) =>
+    Buffer.from(bytes.toString().replace('"err":null', '"err":1,"err":null'));
+  for (const [a, b] of [
+    [duplicate(funding), payment],
+    [funding, duplicate(payment)],
+    [payment, funding],
+    [funding, sample.record],
+    [funding, Buffer.from("null")],
+  ]) assert.throws(() => inspectSolMigrationPair(a, b, expected));
+  expected.native.wire[3000] ^= 1;
+  assert.throws(() => inspectSolMigrationPair(funding, payment, expected));
+  const changed = archivedPair();
+  changed.funding.plan.lamports = "1";
+  assert.throws(() => inspectSolMigrationPair(funding, payment, changed));
+});
 
 function replay(fields) {
   return verifySolMigrationSettlement({

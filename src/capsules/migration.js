@@ -4,7 +4,8 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { mainnetGenesis } from "./devnet-rpc.js";
-import { decodeRpcJson } from "./readiness-archive.js";
+import { inspectEdgenetSettlement } from "./edgenet-settlement.js";
+import { checkedTransactionIndex, decodeRpcJson } from "./readiness-archive.js";
 import { checkFinalizedRecord } from "./settlement-record.js";
 import { deriveMlDsa44Address } from "./typed-signers.js";
 import { createTransferMessage, reviewTransfer } from "./transfer.js";
@@ -464,10 +465,55 @@ function settle(record, signed, isFinalized) {
 
 // Require the saved result bytes so duplicate keys and numeric precision
 // are checked before an ordinary JSON parse could discard the evidence.
-export function inspectSolMigrationSettlement(bytes, expected) {
+function inspectFunding(bytes, expected) {
   const { plan, signature } = fields(expected, ["plan", "signature"]);
   const signed = signedPlan(plan, signature);
-  return settle(decodeRpcJson("getTransaction", bytes), signed, false);
+  const record = decodeRpcJson("getTransaction", bytes);
+  return { record, receipt: settle(record, signed, false) };
+}
+
+export function inspectSolMigrationSettlement(bytes, expected) {
+  return inspectFunding(bytes, expected).receipt;
+}
+
+// Link two different signed transactions. Ordering and balances come from
+// their supplied records, not from the signatures.
+export function inspectSolMigrationPair(fundingBytes, nativeBytes, expected) {
+  const pins = fields(expected, ["funding", "native"]);
+  const { record, receipt: funding } = inspectFunding(fundingBytes, pins.funding);
+  const payment = decodeRpcJson("getTransaction", nativeBytes);
+  check(payment !== null, "Missing native payment record.");
+  const native = inspectEdgenetSettlement(payment, pins.native);
+  check(
+    funding.destination === native.sender && native.sender === native.feePayer,
+    "The native payer does not match the funded address.",
+  );
+
+  const fundingIndex = checkedTransactionIndex(record, false) ?? null;
+  const nativeIndex = checkedTransactionIndex(payment, false) ?? null;
+  const sameSlot = funding.slot === native.slot;
+  if (sameSlot && (fundingIndex === null || nativeIndex === null))
+    throw Object.assign(Error("Same-slot order requires both transaction indexes."), {
+      code: "QAVVI_ORDER_UNKNOWN",
+    });
+  check(
+    sameSlot ? nativeIndex > fundingIndex : native.slot > funding.slot,
+    "Invalid migration order. The payment must follow funding.",
+  );
+
+  // Both profiles verify fixed System transfer layouts. The destination
+  // at index 1 becomes the payer at index 0. Other activity may intervene.
+  const change =
+    BigInt(payment.meta.preBalances[0]) - BigInt(record.meta.postBalances[1]);
+  return Object.freeze({
+    funding,
+    native,
+    fundingIndex,
+    nativeIndex,
+    order: sameSlot ? "later-index" : "later-slot",
+    balanceChangeLamports: String(change),
+    finalized: false,
+  });
 }
 
 export async function verifySolMigrationSettlement(input) {

@@ -79,7 +79,7 @@ In this checkout, `inspectEdgenetSettlement` and `verifyEdgenetSettlement` check
 
 This checkout also checks the [reported transaction position](readiness.md#read-a-saved-result-without-losing-precision) for direct transfers and swaps. For example, `transactionIndex: 0` is valid and `transactionIndex: "0"` fails. Omit the field or use `null` when it is unknown. Any `signature` or `transactionId` label must match the signed transaction's ID. A consistent snapshot alone cannot prove inclusion.
 
-The legacy [funding transfer](migration.md#check-a-saved-transfer-offline) and the native payment have separate signatures and receipts. Both are single System transfers with static accounts. Both readers reject program return data and unexpected address groups. When the RPC reports loaded addresses, the object must contain exactly two empty arrays, `writable` and `readonly`.
+The legacy funding transfer and the native payment have separate signatures and receipts. [Check both receipts together](migration.md#link-funding-to-a-later-payment) to verify the payer and reported order offline. Both are single System transfers with static accounts. Both readers reject program return data and unexpected address groups. When the RPC reports loaded addresses, the object must contain exactly two empty arrays, `writable` and `readonly`.
 
 ## Run the pilot intentionally
 
