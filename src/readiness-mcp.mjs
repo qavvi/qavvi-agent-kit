@@ -5,7 +5,7 @@ import { readPacket } from "../cli/vote-input.mjs";
 import {
   assessReadiness, parseReadinessRecord, verifyReadinessExecution, verifyReadinessTransferBudget,
 } from "./capsules/readiness.js";
-import { signedWireFromJson, transferPin } from "./capsules/readiness-execution.js";
+import { matchTransferObservations, signedWireFromJson, transferPin } from "./capsules/readiness-execution.js";
 import { address, amount, fields } from "./capsules/wire.js";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -113,35 +113,11 @@ function readPinned(file, sha256, limit, prior) {
   return { bytes, stat };
 }
 
-function transferPosition(record, replay) {
-  const index = Object.hasOwn(record, "transactionIndex") ? record.transactionIndex : null;
-  const { meta } = record;
-  // Match the Action's numeric JSON format even when a single-file reader
-  // could normalize decimal strings. Missing metadata cannot stand in for zero.
-  const units = Object.hasOwn(meta, "computeUnitsConsumed") ? meta.computeUnitsConsumed : null;
-  if (replay.execution !== "success" || replay.verification !== "system-transfers" ||
-      !replay.balanceReplayVerified || replay.transfers.length !== 1 ||
-      (index !== null && !validCount(index)) || record.slot !== replay.slot ||
-      meta.fee !== replay.feeLamports || units !== replay.computeUnitsConsumed ||
-      !meta.preBalances.every(validCount) || !meta.postBalances.every(validCount)) throw Error();
-  return index;
-}
-
 function checkReference(reference, stat, wire, record, replay) {
-  const index = transferPosition(record, replay);
   const { bytes } = readPinned(reference.solReferenceFile, reference.solReferenceSha256, 65536, stat);
-  const other = parseReadinessRecord(bytes);
-  // A v2 transaction ID can identify the same message with different signatures.
-  if (!Buffer.from(wire).equals(other.wire)) throw Error();
-  const observed = verifyReadinessExecution(other.wire, other.record);
-  if (transferPosition(other.record, observed) !== index || replay.slot !== observed.slot ||
-      replay.feeLamports !== observed.feeLamports || replay.computeUnitsConsumed !== observed.computeUnitsConsumed ||
-      replay.accountDeltas.length !== observed.accountDeltas.length ||
-      !replay.accountDeltas.every((account, i) => {
-        const otherAccount = observed.accountDeltas[i];
-        return account.address === otherAccount.address && account.preLamports === otherAccount.preLamports &&
-          account.postLamports === otherAccount.postLamports;
-      })) throw Error();
+  const other = parseReadinessRecord(bytes).record;
+  const observed = verifyReadinessExecution(wire, other);
+  matchTransferObservations(record, replay, other, observed);
 }
 
 // Capture the operator's pins once. An unset, inherited or computed property

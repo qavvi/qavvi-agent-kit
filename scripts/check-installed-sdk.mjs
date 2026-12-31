@@ -77,6 +77,23 @@ const expectedSolTransfer = {
   recipient: "BWMTmWHVGxxau8eZvLwAHQBEUYR3t2Dt3BxX6EeEtWUQ",
   lamports: "47729801",
 };
+// The two archived mainnet observations above agree on the transfer
+// despite their different status context slots. Only compare their RPC results.
+const { signedBytesFromRecord, verifyReadinessTransferPair } =
+  await import("@qavvi/capsules/readiness");
+const observed = JSON.parse(input.record).transaction;
+const second = JSON.parse(readFileSync(reference)).transaction;
+const checkPair = () => verifyReadinessTransferPair(
+  signedBytesFromRecord(observed), observed, second,
+  { expectedFeePayer: expectedSolTransfer.sender, expectedSolTransfer, maxFeeLamports: "5000" },
+);
+assert.partialDeepStrictEqual(checkPair(), {
+  transactionId: expectedSignature, slot: 485853042, transactionIndex: 7,
+  computeUnitsConsumed: null, solReferenceMatched: true, balanceReplayVerified: true,
+  rpcFinalized: false, independentSourcesVerified: false,
+});
+second.transactionIndex++;
+assert.throws(checkPair, /disagree/);
 const compareInvoice = (firstSlot, lastSlot) => comparePublicPaymentRecords({
   ...input, reference: readFileSync(reference), expectedSolTransfer,
   paymentSlotWindow: { firstSlot, lastSlot },
@@ -161,6 +178,17 @@ try {
     const recordBytes: Uint8Array = exported.recordBytes;
     const wireBytes: Uint8Array = exported.wire;
     const snapshot: "offline-snapshot" = exported.verification;
+    import { verifyReadinessTransferPair } from "@qavvi/capsules/readiness";
+    import type { ReadinessTransferBudget, ReadinessTransferPairReport } from "@qavvi/capsules/readiness";
+    declare const budget: ReadinessTransferBudget;
+    declare const left: unknown, right: unknown;
+    const matched: ReadinessTransferPairReport = verifyReadinessTransferPair(wireBytes, left, right, budget);
+    const position: number | null = matched.transactionIndex;
+    const agreement: true = matched.solReferenceMatched;
+    const finalized: false = matched.rpcFinalized;
+    const independent: false = matched.independentSourcesVerified;
+    // @ts-expect-error Matching observations alone cannot supply an approved order.
+    verifyReadinessTransferPair(wireBytes, left, right);
     // @ts-expect-error Transfer selection requires an independent file digest.
     extractBenchmarkTransfer(archive, { expectedTransactionId });
     // @ts-expect-error Export always requires the original archive bytes.

@@ -9,6 +9,7 @@ export {
   fetchReadinessExecution,
   verifyReadinessExecution,
   verifyReadinessTransferBudget,
+  verifyReadinessTransferPair,
   lookupEdgenetExecution,
   parseReadinessRecord,
   signedBytesFromRecord,

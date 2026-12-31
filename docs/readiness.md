@@ -261,6 +261,27 @@ Import the verifier from `@qavvi/capsules/readiness` in the 0.38.0 build. For an
 
 The existing replay rules require 5,000 lamports per signature plus any supported signed priority fee. The ceiling can only narrow that check. A saved record cannot prove execution, finality or settlement. The Edgenet read relies on its RPC provider.
 
+## Compare two observations of one SOL transfer
+
+Two records can show the same debit while disagreeing about the payer's starting balance. In this checkout, `verifyReadinessTransferPair` replays both records against your original signed bytes and the same approved order and fee ceiling. Build and install the local Capsules package to use this function. The published 0.38.0 package predates it.
+
+Supply two base64 `getTransaction` results as separate UTF-8 files. Pin each file independently before parsing it. Use the approved transfer budget from the preceding example.
+
+```js
+import { parseReadinessRecord, verifyReadinessTransferPair } from "@qavvi/capsules/readiness";
+
+const first = parseReadinessRecord(firstBytes);
+const second = parseReadinessRecord(secondBytes);
+const match = verifyReadinessTransferPair(
+  signedWire, first.record, second.record, transferBudget,
+);
+console.log(match.solReferenceMatched, match.slot, match.transactionIndex);
+```
+
+Both records must describe one successful direct SOL transfer with the same signature bytes, slot, transaction position, fee, reported compute and every account's starting and ending lamport balances. Use numeric fields for this comparison, even for v1 archives. An omitted or null position or compute count matches another unknown value. Zero is a known value. Differences in provider logs do not affect the result.
+
+The function throws on disagreement and makes no network calls. Matching copies of one file also pass. The result leaves `independentSourcesVerified` and `rpcFinalized` false. For a block and signature status check on archived mainnet payments, use the [public payment verifier](mainnet-payments.md#check-a-completed-public-transfer).
+
 ## Pin the exact transaction and record files
 
 Editing the recorded slot or balances leaves the transaction ID and fee payer unchanged. To catch those edits, keep SHA-256 digests from independently reviewed files outside the submitted change. Run this example offline from the 0.38.0 source root.

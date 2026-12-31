@@ -29,7 +29,9 @@ npm run capsules:verify-edgenet -- --settlement
 
 The first verification works offline. It reconstructs the funding instruction, checks its Ed25519 signature, derives the canonical native fee payer from the ML-DSA-44 public key, verifies the signature with the sender address as context, recomputes the transaction ID and reconciles the recorded balances. The result says `finalized: false` because this mode checks a snapshot. A signature alone cannot establish inclusion or finality.
 
-The second verification checks the genesis hash and requests both records with finalized commitment from [Edgenet](https://edgenet.solana.com/). It compares the signed bytes, slots, fees and balance changes. It fails if the RPC is unavailable, has reset or no longer serves the records. A successful online check trusts the selected RPC's report of finality. No wallet, key or transaction submission is involved.
+The second verification checks the genesis hash and requests both records with finalized commitment from [Edgenet](https://edgenet.solana.com/). It fails if the RPC is unavailable, has reset or no longer serves the records. A successful online check trusts the selected RPC's report of finality. No wallet, key or transaction submission is involved.
+
+This checkout compares [each observation with its own archive](readiness.md#compare-two-observations-of-one-sol-transfer), starting with the native transfer. Both transactions were first in their respective slots (index 0) and each reported 150 CU. A different or missing position or compute count stops the check. The signed bytes, slot, fee and all starting and ending lamport balances must also agree. For example, increasing the payer's starting and ending balances by one lamport preserves the debit but fails the comparison. The command exits 1 without a report on disagreement. Capsules 0.38.0 predates this stricter comparison.
 
 For an independent lookup against the original cluster, use `getGenesisHash` first and compare with `wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk`. This Edgenet build accepts a hex transaction ID.
 

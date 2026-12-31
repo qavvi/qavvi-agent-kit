@@ -7,10 +7,13 @@ import bs58 from "bs58";
 import { createTransferMessage } from "../../src/capsules/transfer.js";
 import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
 import { edgenetGenesis } from "../../src/capsules/edgenet.js";
+import { inspectEdgenetSettlement } from "../../src/capsules/edgenet-settlement.js";
+import { decodeRecordJson } from "../../src/capsules/readiness-archive.js";
 import {
-  inspectEdgenetSettlement,
-  verifyEdgenetSettlement,
-} from "../../src/capsules/edgenet-settlement.js";
+  signedBytesFromRecord,
+  verifyReadinessTransferBudget,
+  verifyReadinessTransferPair,
+} from "../../src/capsules/readiness-execution.js";
 
 // Independent pins for this particular transfer. A different valid transfer
 // should never pass as the one recorded here.
@@ -22,6 +25,16 @@ const migrationId =
 const transactionId =
   "5f106b7314e9fca327378d3152627dc1067c07ea6b8dea9d8da6f4146e7d20b1";
 const lamports = "1000000";
+const fundingPolicy = {
+  expectedFeePayer: source,
+  expectedSolTransfer: { sender: source, recipient: sender, lamports: "2000000" },
+  maxFeeLamports: "5000",
+};
+const nativePolicy = {
+  expectedFeePayer: sender,
+  expectedSolTransfer: { sender, recipient, lamports },
+  maxFeeLamports: "5000",
+};
 
 function checkFunding(record) {
   assert.equal(record?.slot, 555480);
@@ -52,6 +65,8 @@ function checkFunding(record) {
   assert.equal(record.meta.fee, 5000);
   assert.deepEqual(record.meta.preBalances, [3000000, 0, 1]);
   assert.deepEqual(record.meta.postBalances, [995000, 2000000, 1]);
+  verifyReadinessTransferBudget(wire, record, fundingPolicy);
+  return wire;
 }
 
 function checkNative(result) {
@@ -62,6 +77,23 @@ function checkNative(result) {
   assert.equal(result.payerDebitLamports, 1005000);
   assert.equal(result.recipientCreditLamports, 1000000);
 }
+
+async function readFinalized(id) {
+  const record = await edgenetReadRpc(fetch, "getTransaction", [
+    id,
+    {
+      encoding: "base64",
+      maxSupportedTransactionVersion: 2,
+      commitment: "finalized",
+    },
+  ]);
+  if (record === null)
+    throw Object.assign(Error("Finalized transaction unavailable."), {
+      code: "QAVVI_NOT_FINALIZED",
+    });
+  return record;
+}
+
 // Optional operator check for slot 555506. Never print private input or
 // exception details. Historical evidence cannot authorize another payment.
 async function verifyOpening(wire) {
@@ -95,11 +127,8 @@ async function verifyOpening(wire) {
 }
 
 async function verify(live, checkReview) {
-  const proof = JSON.parse(
-    readFileSync(
-      new URL("./edgenet-ml-dsa-transfer.json", import.meta.url),
-      "utf8",
-    ),
+  const proof = decodeRecordJson(
+    readFileSync(new URL("./edgenet-ml-dsa-transfer.json", import.meta.url)),
   );
   for (const [name, expected] of Object.entries({
     network: "edgenet",
@@ -112,26 +141,28 @@ async function verify(live, checkReview) {
     lamports,
   }))
     assert.equal(proof[name], expected);
-  checkFunding(proof.migration);
-  const wire = Buffer.from(proof.record.transaction[0], "base64");
+  // Both archived transactions were first in their own slot and used 150 CU.
+  for (const record of [proof.migration, proof.record]) {
+    assert.equal(record.transactionIndex, 0);
+    assert.equal(record.meta.computeUnitsConsumed, 150);
+  }
+  const fundingWire = checkFunding(proof.migration);
+  const wire = signedBytesFromRecord(proof.record);
   const expected = { transactionId, wire, sender, recipient, lamports };
   const snapshot = inspectEdgenetSettlement(proof.record, expected);
   checkNative(snapshot);
   assert.deepEqual(proof.record.meta.preBalances, [2000000, 0, 1]);
   assert.deepEqual(proof.record.meta.postBalances, [995000, 1000000, 1]);
   if (live) {
-    const settlement = await verifyEdgenetSettlement(expected);
-    assert.deepEqual(settlement, { ...snapshot, finalized: true });
-    const funding = await edgenetReadRpc(fetch, "getTransaction", [
-      migrationId,
-      {
-        encoding: "base64",
-        maxSupportedTransactionVersion: 2,
-        commitment: "finalized",
-      },
-    ]);
-    checkFunding(funding);
-    assert.deepEqual(funding.transaction, proof.migration.transaction);
+    const genesis = await edgenetReadRpc(fetch, "getGenesisHash", []);
+    if (genesis !== edgenetGenesis) throw Error("Unexpected Edgenet genesis.");
+    // Compare the actual observations. The debit and credit alone can
+    // agree even when both starting and ending balances have changed.
+    const native = await readFinalized(transactionId);
+    verifyReadinessTransferPair(wire, proof.record, native, nativePolicy);
+    const funding = await readFinalized(migrationId);
+    verifyReadinessTransferPair(fundingWire, proof.migration, funding, fundingPolicy);
+    assert.deepEqual(funding.meta.status, { Ok: null });
   }
   const evidence = checkReview ? await verifyOpening(wire) : undefined;
   console.log(
@@ -176,11 +207,11 @@ if (
   } catch (error) {
     console.error(
       "Edgenet verification failed.",
-      error.code === "QAVVI_NOT_FINALIZED"
+      error?.code === "QAVVI_NOT_FINALIZED"
         ? "Finalized transaction unavailable."
         : args.includes("--private-review")
           ? "Check the private opening and attestation availability."
-          : error.message.slice(0, 160),
+          : "Check the Edgenet genesis and both transaction records.",
     );
     process.exitCode = 1;
   }

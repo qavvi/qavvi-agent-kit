@@ -11,6 +11,7 @@ import {
   signedBytesFromRecord,
   verifyReadinessExecution,
   verifyReadinessTransferBudget,
+  verifyReadinessTransferPair,
 } from "qavvi-agent-kit/solana/readiness";
 
 const load = (name) =>
@@ -41,6 +42,86 @@ const budget = {
   expectedSolTransfer: terms,
   maxFeeLamports: "5000",
 };
+
+test("two SOL observations must replay the same pinned order and absolute balances", () => {
+  for (const example of [classic, native]) {
+    const { record, sender } = example;
+    const input = signedBytesFromRecord(record);
+    const policy = { ...budget, expectedFeePayer: sender, expectedSolTransfer: { ...terms, sender } };
+    const pair = (reference, pins = policy) =>
+      verifyReadinessTransferPair(input, record, reference, pins);
+    const reference = structuredClone(record);
+    reference.meta.logMessages = ["provider text"];
+    const report = pair(reference);
+    assert.deepEqual(report, {
+      ...verifyReadinessTransferBudget(input, record, policy),
+      transactionIndex: record.transactionIndex,
+      solReferenceMatched: true,
+      independentSourcesVerified: false,
+    });
+    assert.equal(report.rpcFinalized, false);
+    assert.ok(Object.isFrozen(report));
+    assert.throws(() => pair(reference, { ...policy, maxFeeLamports: "4999" }));
+    assert.throws(() => pair(reference, { ...policy, expectedFeePayer: run.recipient }));
+    assert.throws(() => pair(reference, { ...policy, expectedSolTransfer: { ...terms, lamports: "1" } }));
+    assert.throws(() => pair(undefined));
+    for (const change of [
+      r => { r.slot++; },
+      r => { r.transactionIndex++; },
+      r => { r.transactionIndex = null; },
+      r => { delete r.meta.computeUnitsConsumed; },
+      r => { r.meta.computeUnitsConsumed++; },
+      r => { r.meta.preBalances[0]++; r.meta.postBalances[0]++; },
+      r => { r.meta.preBalances[1]++; r.meta.postBalances[1]++; },
+    ]) {
+      const other = structuredClone(record);
+      change(other);
+      assert.equal(verifyReadinessTransferBudget(input, other, policy).balanceReplayVerified, true);
+      assert.throws(() => pair(other), /disagree/);
+      assert.throws(() => verifyReadinessTransferPair(input, other, reference, policy), /disagree/);
+    }
+  }
+});
+
+test("two unknown positions or compute counts agree but zero is a reported value", () => {
+  const first = structuredClone(classic.record);
+  delete first.transactionIndex;
+  delete first.meta.computeUnitsConsumed;
+  const next = structuredClone(first);
+  next.transactionIndex = null;
+  next.meta.computeUnitsConsumed = null;
+  const pair = () => verifyReadinessTransferPair(wire, first, next, budget);
+  assert.equal(pair().transactionIndex, null);
+  assert.equal(pair().computeUnitsConsumed, null);
+  next.transactionIndex = 0;
+  assert.throws(pair, /disagree/);
+  first.transactionIndex = 0;
+  next.meta.computeUnitsConsumed = 0;
+  assert.throws(pair, /disagree/);
+  first.meta.computeUnitsConsumed = 0;
+  assert.equal(pair().transactionIndex, 0);
+  assert.equal(pair().computeUnitsConsumed, 0);
+});
+
+test("a pair requires exact signature bytes and successful replay even for a sponsored message", () => {
+  const [first, second] = mixed;
+  const input = Buffer.from(first.wireBase64, "base64");
+  const policy = { expectedFeePayer: first.payer, expectedSolTransfer: sponsored, maxFeeLamports: "10000" };
+  const snapshot = row => ({
+    slot: 1, version: 2, transaction: [row.wireBase64, "base64"],
+    meta: { fee: 10000, err: null, preBalances: [20000, 5, 0, 1], postBalances: [10000, 4, 1, 1] },
+  });
+  const compare = (a, b) => verifyReadinessTransferPair(input, a, b, policy);
+  const original = snapshot(first);
+  assert.equal(compare(original, snapshot(first)).transferBudget.sponsored, true);
+  assert.throws(() => compare(original, snapshot(second)), /signed bytes/);
+  const failed = snapshot(first);
+  failed.meta.err = "AccountNotFound";
+  failed.meta.postBalances = [10000, 5, 0, 1];
+  assert.throws(() => compare(original, failed));
+  assert.throws(() => compare(failed, snapshot(first)));
+  assert.throws(() => compare(failed, structuredClone(failed)));
+});
 
 test("a replayed direct transfer must match the fee ceiling as well as the order", () => {
   const check = (pins) => verifyReadinessTransferBudget(wire, classic.record, pins);

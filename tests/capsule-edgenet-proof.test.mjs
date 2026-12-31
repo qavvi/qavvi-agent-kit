@@ -82,6 +82,68 @@ test("public example verifies both stages offline without asserting hardware or 
   assert.equal(report.privateReviewChecked, false);
 });
 
+// Substitute only the transport. Both records still pass through the RPC
+// decoder, transaction verifier and the packaged command's error handling.
+function compareProof(leg, change) {
+  const mock = `
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    const proof = JSON.parse(readFileSync(${JSON.stringify(path("edgenet-ml-dsa-transfer.json"))}));
+    const input = proof[${JSON.stringify(leg)}];
+    (${change})(input);
+    const ids = [proof.transactionId, proof.migrationId];
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, "https://edgenet.solana.com");
+      const { method, params, id, jsonrpc } = JSON.parse(init.body);
+      calls.push(method);
+      if (calls.length === 1) {
+        assert.equal(method, "getGenesisHash");
+        return Response.json({ jsonrpc, id, result: proof.genesisHash });
+      }
+      assert.equal(method, "getTransaction");
+      assert.deepEqual(params, [ids.shift(), {
+        encoding: "base64", maxSupportedTransactionVersion: 2, commitment: "finalized",
+      }]);
+      return Response.json({ jsonrpc, id, result: calls.length === 2 ? proof.record : proof.migration });
+    };
+    process.on("exit", () => assert.equal(calls.length, ${leg === "record" ? 2 : 3}));
+  `;
+  return spawnSync(process.execPath, [
+    "--import", "data:text/javascript," + encodeURIComponent(mock),
+    path("verify-edgenet.mjs"), "--settlement",
+  ], { encoding: "utf8", timeout: 30000 });
+}
+
+test("the Edgenet proof compares both legs and stops on the first disagreement", () => {
+  const ok = compareProof("migration", r => { r.meta.logMessages = ["provider text"]; });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).native.finalized, true);
+  assert.ok(!ok.stdout.includes("provider text"));
+  for (const leg of ["record", "migration"]) {
+    for (const change of [
+      r => { r.transactionIndex = 1; },
+      r => { delete r.transactionIndex; },
+      r => { r.meta.computeUnitsConsumed++; },
+      r => { r.meta.computeUnitsConsumed = null; },
+      r => { r.meta.preBalances[0]++; r.meta.postBalances[0]++; },
+      r => { r.transactionId = "unexpected"; },
+    ]) {
+      const bad = compareProof(leg, change);
+      assert.equal(bad.status, 1, leg + " " + change);
+      assert.equal(bad.stdout, "");
+      assert.match(bad.stderr, /^Edgenet verification failed\. [^\n]+\n$/);
+    }
+  }
+});
+
+test("a funding assertion cannot expose provider text in CLI errors", () => {
+  const bad = compareProof("migration", r => { r.version = "private-provider-sentinel"; });
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout, "");
+  assert.ok(!bad.stderr.includes("private-provider-sentinel"));
+});
+
 test("public verifier refuses writes and the disposable pilot requires explicit opt-in", () => {
   assert.equal(offline("verify-edgenet.mjs", ["--send-on-edgenet"]).status, 2);
   assert.equal(

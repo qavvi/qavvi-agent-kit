@@ -495,6 +495,58 @@ export function verifyReadinessTransferBudget(wire, record, policy) {
   return checkBudget(inspectSnapshot(signed, record), ceiling);
 }
 
+function transferPosition(record, report) {
+  // Keep the paired format numeric, as in the Readiness Action. A single
+  // archive replay can also normalize decimal strings in a v1 snapshot.
+  const index = Object.hasOwn(record, "transactionIndex") ? record.transactionIndex : null;
+  const { meta } = record;
+  const units = Object.hasOwn(meta, "computeUnitsConsumed") ? meta.computeUnitsConsumed : null;
+  check(
+    report.execution === "success" && report.verification === "system-transfers" &&
+      report.balanceReplayVerified && report.transfers.length === 1 &&
+      (index === null || count(index)) && record.slot === report.slot &&
+      meta.fee === report.feeLamports && units === report.computeUnitsConsumed &&
+      meta.preBalances.every(count) && meta.postBalances.every(count),
+    "Expected numeric observations of one successful SOL transfer.",
+  );
+  return index;
+}
+
+// Internal to the SDK and agent reader. Both replays must use the same
+// independently pinned signed bytes. A v2 ID alone only identifies a message.
+export function matchTransferObservations(record, replay, reference, observed) {
+  const index = transferPosition(record, replay);
+  check(
+    transferPosition(reference, observed) === index &&
+      replay.slot === observed.slot && replay.feeLamports === observed.feeLamports &&
+      replay.computeUnitsConsumed === observed.computeUnitsConsumed &&
+      replay.accountDeltas.length === observed.accountDeltas.length &&
+      replay.accountDeltas.every((account, i) => {
+        const other = observed.accountDeltas[i];
+        return account.address === other.address && account.preLamports === other.preLamports &&
+          account.postLamports === other.postLamports;
+      }),
+    "SOL transfer observations disagree.",
+  );
+  return index;
+}
+
+export function verifyReadinessTransferPair(wire, record, reference, policy) {
+  const signed = prepare(wire);
+  const ceiling = feeCeiling(signed.tx, policy);
+  const first = structuredClone(record);
+  const replay = checkBudget(inspect(signed, first, "snapshot"), ceiling);
+  const second = structuredClone(reference);
+  const observed = inspect(signed, second, "snapshot");
+  const transactionIndex = matchTransferObservations(first, replay, second, observed);
+  return Object.freeze({
+    ...replay,
+    transactionIndex,
+    solReferenceMatched: true,
+    independentSourcesVerified: false,
+  });
+}
+
 function active(signal) {
   if (signal?.aborted)
     throw new DOMException("Edgenet lookup canceled.", "AbortError");
