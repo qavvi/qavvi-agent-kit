@@ -7,6 +7,7 @@ import {
   createMigrationChallenge,
   planSolMigration,
   inspectMigrationReadiness,
+  inspectSolMigrationSettlement,
   verifySolMigrationSettlement,
 } from "../src/capsules/migration.js";
 import { deriveMlDsa44Address } from "../src/capsules/typed-signers.js";
@@ -226,9 +227,9 @@ test("untrusted RPC responses and insufficient balances fail closed", async () =
   );
 });
 
-test("migration rejects ambiguous getTransaction JSON before checking finality", async () => {
-  // Replay the archived funding transfer. Its recipient signs the next
-  // transfer, which carries the public key after the v2 message, tag and bump.
+function archivedFunding() {
+  // Reconstruct test terms only. Real callers keep their plan separately.
+  // The recipient's public key follows the next v2 message, tag and bump.
   const { migration, migrationId: signature } = sample;
   const message = Buffer.from(migration.transaction[0], "base64").subarray(65);
   const wire = Buffer.from(sample.record.transaction[0], "base64");
@@ -245,29 +246,111 @@ test("migration rejects ambiguous getTransaction JSON before checking finality",
     maxFeeLamports: "5000",
     slot: migration.slot,
   };
-  const verify = (fields) =>
-    verifySolMigrationSettlement({
-      plan,
-      signature,
-      fetch: async (_, init) => {
-        const { method, id } = JSON.parse(init.body);
-        if (method === "getGenesisHash")
-          return Response.json({ jsonrpc: "2.0", id, result: edge });
-        assert.equal(method, "getTransaction");
-        return new Response(`{"jsonrpc":"2.0","id":"${id}",${fields}}`);
-      },
-    });
+  return { plan, signature };
+}
+
+function replay(fields) {
+  return verifySolMigrationSettlement({
+    ...archivedFunding(),
+    fetch: async (_, init) => {
+      const { method, id } = JSON.parse(init.body);
+      if (method === "getGenesisHash")
+        return Response.json({ jsonrpc: "2.0", id, result: edge });
+      assert.equal(method, "getTransaction");
+      return new Response(`{"jsonrpc":"2.0","id":"${id}",${fields}}`);
+    },
+  });
+}
+
+test("migration rejects ambiguous getTransaction JSON before checking finality", async () => {
+  const { migration } = sample;
   const good = `"result":${JSON.stringify(migration)}`;
-  assert.equal((await verify(good)).finalized, true);
+  assert.equal((await replay(good)).finalized, true);
   for (const fields of [
     `"result":null,${good}`,
     good.replace('"fee":5000', '"fee":5000.0000000000001'),
   ]) {
     assert.notEqual(fields, good);
     assert.deepEqual(JSON.parse(`{${fields}}`).result, migration);
-    await assert.rejects(verify(fields), {
+    await assert.rejects(replay(fields), {
       message: "Could not verify the Solana migration response.",
     });
+  }
+});
+
+test("migration rejects contradictory evidence even with the original signed transfer", async () => {
+  const { migration, migrationId } = sample;
+  const { meta } = migration;
+  const good = { ...migration, transactionIndex: 0, signature: migrationId };
+  const verify = (record) => replay(`"result":${JSON.stringify(record)}`);
+  const inspect = (record) =>
+    inspectSolMigrationSettlement(
+      Buffer.from(JSON.stringify(record)),
+      archivedFunding(),
+    );
+  const receipt = await verify(good);
+  assert.equal(receipt.finalized, true);
+  assert.deepEqual(inspect(good), { ...receipt, finalized: false });
+  for (const patch of [
+    { signature: sample.source },
+    { transactionId: sample.source },
+    { result: null },
+    { transactionIndex: "0" },
+    { slot: migration.slot - 1 },
+    ...[
+      { error: null },
+      { status: { Err: "AccountInUse" } },
+      { status: { Ok: null, Err: null } },
+      { computeUnitsConsumed: "150" },
+      { rewards: [{}] },
+      { loadedAddresses: { readonly: [sample.source], writable: [] } },
+      { innerInstructions: [{}] },
+      { preTokenBalances: [{}] },
+      { postTokenBalances: [{}] },
+      { returnData: {} },
+      // Balances reconcile and fee is below the cap, but the quote differs.
+      { fee: 4999, postBalances: [995001, 2000000, 1] },
+    ].map((change) => ({ meta: { ...meta, ...change } })),
+  ]) {
+    const record = { ...good, ...patch };
+    await assert.rejects(verify(record), JSON.stringify(patch));
+    assert.throws(() => inspect(record), JSON.stringify(patch));
+  }
+});
+
+test("offline migration uses bounded result bytes and independently retained terms", () => {
+  const json = JSON.stringify(sample.migration);
+  const bytes = new TextEncoder().encode(json);
+  const expected = archivedFunding();
+  const checked = inspectSolMigrationSettlement(bytes, expected);
+  assert.ok(Object.isFrozen(checked));
+  assert.equal(checked.finalized, false);
+  assert.equal(checked.slot, sample.migration.slot);
+  assert.equal(checked.signature, sample.migrationId);
+  const padded = Buffer.from(json.padEnd(32 * 1024));
+  assert.deepEqual(inspectSolMigrationSettlement(padded, expected), checked);
+  for (const invalid of [
+    sample.migration,
+    Buffer.from("null"),
+    Buffer.from(`{"result":${json}}`),
+    Buffer.from(json.replace('"fee":5000', '"fee":4999,"fee":5000')),
+    Buffer.from(json.replace('"fee":5000', '"fee":5000.0000000000001')),
+    Buffer.concat([padded, Buffer.of(32)]),
+  ]) {
+    assert.throws(() => inspectSolMigrationSettlement(invalid, expected));
+  }
+  const { plan } = expected;
+  for (const patch of [
+    { signature: sample.source },
+    { plan: { ...plan, genesisHash: main } },
+    { plan: { ...plan, lamports: "1" } },
+    { plan: { ...plan, maxFeeLamports: "4999" } },
+    { plan: { ...plan, publicKey: new Uint8Array(1312) } },
+    { fetch: globalThis.fetch },
+  ]) {
+    assert.throws(() =>
+      inspectSolMigrationSettlement(bytes, { ...expected, ...patch }),
+    );
   }
 });
 

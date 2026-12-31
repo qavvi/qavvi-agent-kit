@@ -48,6 +48,7 @@ function inspect(record, { result, wire }, finalized) {
   );
   check(
     meta?.err === null &&
+      meta.returnData == null &&
       meta.fee === edgenetFee &&
       balances(meta.preBalances) &&
       balances(meta.postBalances),
@@ -56,12 +57,13 @@ function inspect(record, { result, wire }, finalized) {
     checkEdgenetCompute(wire, meta.computeUnitsConsumed);
   if (Object.hasOwn(meta, "status"))
     check(ownField(meta.status, "Ok") === null && Object.keys(meta.status).length === 1);
-  if (meta.loadedAddresses != null)
-    for (const group of [
-      ownField(meta.loadedAddresses, "writable"),
-      ownField(meta.loadedAddresses, "readonly"),
-    ])
-      check(Array.isArray(group) && group.length === 0);
+  if (meta.loadedAddresses != null) {
+    const { writable, readonly } = fields(meta.loadedAddresses, [
+      "writable",
+      "readonly",
+    ]);
+    check(denseArray(writable, 0) && denseArray(readonly, 0));
+  }
   for (const group of [
     meta.innerInstructions,
     meta.preTokenBalances,

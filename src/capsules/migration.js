@@ -5,6 +5,7 @@ import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { mainnetGenesis } from "./devnet-rpc.js";
 import { decodeRpcJson } from "./readiness-archive.js";
+import { checkFinalizedRecord } from "./settlement-record.js";
 import { deriveMlDsa44Address } from "./typed-signers.js";
 import { createTransferMessage, reviewTransfer } from "./transfer.js";
 import { address, amount, fields } from "./wire.js";
@@ -430,17 +431,48 @@ function signedPlan(plan, signature) {
     destination,
     lamports,
     fee,
+    signature,
     minSlot: positive(plan.slot),
-    wire: encode(concatBytes(Uint8Array.of(1), sig, message)),
+    wire: concatBytes(Uint8Array.of(1), sig, message),
   };
+}
+
+function settle(record, signed, isFinalized) {
+  const { source, destination, lamports, fee, minSlot, wire, signature } = signed;
+  const { slot, fee: charged } = checkFinalizedRecord(record, wire, {
+    format: "legacy",
+    sender: source,
+    recipient: destination,
+    lamports,
+  });
+  // Migration pins the exact quote in addition to the wallet's fee cap.
+  check(
+    slot >= minSlot && BigInt(charged) === fee,
+    "Transaction slot or fee disagrees with the migration plan.",
+  );
+  return Object.freeze({
+    network: "edgenet",
+    slot,
+    signature,
+    source,
+    destination,
+    lamports,
+    feeLamports: String(fee),
+    finalized: isFinalized,
+  });
+}
+
+// Require the saved result bytes so duplicate keys and numeric precision
+// are checked before an ordinary JSON parse could discard the evidence.
+export function inspectSolMigrationSettlement(bytes, expected) {
+  const { plan, signature } = fields(expected, ["plan", "signature"]);
+  const signed = signedPlan(plan, signature);
+  return settle(decodeRpcJson("getTransaction", bytes), signed, false);
 }
 
 export async function verifySolMigrationSettlement(input) {
   const { plan, signature, fetch } = options(input, ["plan", "signature"]);
-  const { source, destination, lamports, fee, minSlot, wire } = signedPlan(
-    plan,
-    signature,
-  );
+  const signed = signedPlan(plan, signature);
   const read = reader("edgenet", fetch);
   check(
     (await read("getGenesisHash")) === edgenet,
@@ -454,39 +486,5 @@ export async function verifySolMigrationSettlement(input) {
     throw Object.assign(Error("Migration has no finalized transaction."), {
       code: "QAVVI_NOT_FINALIZED",
     });
-  const { meta, slot, version, transaction } = record;
-  check(
-    positive(slot) >= minSlot &&
-      version === "legacy" &&
-      meta?.err === null &&
-      BigInt(positive(meta.fee)) === fee &&
-      Array.isArray(transaction) &&
-      transaction.length === 2 &&
-      transaction[0] === wire &&
-      transaction[1] === "base64",
-    "Finalized transaction does not match the migration.",
-  );
-  const { preBalances: pre, postBalances: post } = meta;
-  for (const balances of [pre, post])
-    check(
-      Array.isArray(balances) &&
-        balances.length === 3 &&
-        balances.every((n) => Number.isSafeInteger(n) && n >= 0),
-    );
-  check(
-    BigInt(pre[0]) - BigInt(post[0]) === BigInt(lamports) + fee &&
-      BigInt(post[1]) - BigInt(pre[1]) === BigInt(lamports) &&
-      post[2] === pre[2],
-    "Finalized balances disagree with the migration.",
-  );
-  return Object.freeze({
-    network: "edgenet",
-    slot,
-    signature,
-    source,
-    destination,
-    lamports,
-    feeLamports: String(fee),
-    finalized: true,
-  });
+  return settle(record, signed, true);
 }

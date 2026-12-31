@@ -59,6 +59,23 @@ const receipt = await verifySolMigrationSettlement({ plan, signature });
 console.log(receipt.slot, receipt.lamports, receipt.feeLamports);
 ```
 
-Verification checks the Ed25519 signature locally, then checks the pinned cluster's finalized transaction, exact wire bytes, execution result, fee and account balance changes. Finality relies on the selected RPC. A `QAVVI_NOT_FINALIZED` result means that the RPC returned no finalized transaction. Recheck the same signature before taking any action. Never automatically resubmit the transfer.
+Verification checks the Ed25519 signature locally, then looks up the exact transaction at finalized commitment on the pinned cluster. Finality relies on the RPC. If the lookup returns no transaction, the SDK throws `QAVVI_NOT_FINALIZED`. Recheck the same signature before taking any action. Never automatically resubmit the transfer.
+
+## Check a saved transfer offline
+
+This checkout adds `inspectSolMigrationSettlement` to the migration module. Capsules 0.38.0 predates this API.
+
+Keep the original plan and wallet signature separately from the record. Save the `getTransaction` result with base64 transaction encoding as UTF-8 JSON, up to 32 KiB. Supply just the result bytes, without the surrounding JSON-RPC envelope. Preserve the original bytes because parsing and reserializing can hide duplicate keys or round numbers.
+
+```js
+import { inspectSolMigrationSettlement } from "qavvi-agent-kit/solana/migration";
+
+const checked = inspectSolMigrationSettlement(resultBytes, { plan, signature });
+console.log(checked.slot, checked.feeLamports, checked.finalized);
+```
+
+Both checks require the signed bytes, an execution slot at or after planning, the exact quoted fee and matching SOL balance changes. They reject conflicting transaction IDs, inconsistent success reports and unexpected effects such as token movements or inner instructions.
+
+The offline check makes no network requests and always returns `finalized: false` on success. It verifies consistency with your plan. A saved record alone cannot prove which cluster executed the transfer, establish finality or repeat the destination ownership check.
 
 A test migration finalized at Edgenet slot 555480. Edgenet can reset. See the [Edgenet pilot](../examples/solana/edgenet-pilot.mjs) for the subsequent ML-DSA-44 transaction and [Solana's signing guide](https://solana.com/upgrades/post-quantum-transaction-signing) for the network design.

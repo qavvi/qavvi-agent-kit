@@ -311,6 +311,8 @@ test("settlement rejects changed wire, failed execution, wrong fee, unbalanced a
     { loadedAddresses: { writable: [], readonly: {} } },
     { loadedAddresses: { writable: [randomAddress()], readonly: [] } },
     { loadedAddresses: { readonly: [randomAddress()], writable: [] } },
+    { loadedAddresses: { writable: [], readonly: [], other: [expected.sender] } },
+    { returnData: { programId: expected.sender, data: ["AQ==", "base64"] } },
     { innerInstructions: [{}] },
     { postTokenBalances: [{}] },
     { preTokenBalances: [{}] },
@@ -399,6 +401,13 @@ test("only the pinned Edgenet genesis and the exact finalized v2 record establis
   await assert.rejects(verifyEdgenetSettlement(expected));
   response = { ...record, transactionIndex: 0, signature: expected.transactionId };
   assert.deepEqual(await verifyEdgenetSettlement(expected), final);
+  record.meta.returnData = null;
+  assert.deepEqual(await verifyEdgenetSettlement(expected), final);
+  record.meta.returnData = { programId: expected.sender, data: ["AQ==", "base64"] };
+  await assert.rejects(verifyEdgenetSettlement(expected));
+  record.meta.returnData = null;
+  record.meta.loadedAddresses.other = [expected.sender];
+  await assert.rejects(verifyEdgenetSettlement(expected));
 });
 
 test("the Edgenet reader refuses writes and rejects an unrelated RPC reply", async () => {

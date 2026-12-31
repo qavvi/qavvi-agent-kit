@@ -79,22 +79,33 @@ export function planSolMigration(
     },
 ): Promise<Readonly<SolMigrationPlan>>;
 
-/** Verify the old wallet's finalized legacy transfer against a trusted plan.
- * Keep the plan and signature independently of the RPC. */
+/** Retain both independently of the transaction record. */
+export interface SolMigrationExpected {
+  readonly plan: SolMigrationPlan;
+  readonly signature: string;
+}
+
+export type SolMigrationSettlement<Finalized extends boolean> = {
+  readonly network: "edgenet";
+  readonly slot: number;
+  readonly signature: string;
+  readonly source: string;
+  readonly destination: string;
+  readonly lamports: string;
+  readonly feeLamports: string;
+  /** True only for a fresh RPC read at finalized commitment. Requires RPC trust. */
+  readonly finalized: Finalized;
+};
+
+/** Offline check of one base64 getTransaction result encoded as UTF-8 JSON
+ * (up to 32 KiB, without the JSON-RPC envelope). Cannot establish finality. */
+export function inspectSolMigrationSettlement(
+  bytes: Uint8Array,
+  expected: SolMigrationExpected,
+): SolMigrationSettlement<false>;
+
+/** Verify a finalized Edgenet transfer against a trusted plan. A missing
+ * transaction at the pinned RPC throws QAVVI_NOT_FINALIZED. */
 export function verifySolMigrationSettlement(
-  input: ReadOptions & {
-    readonly plan: SolMigrationPlan;
-    readonly signature: string;
-  },
-): Promise<
-  Readonly<{
-    network: "edgenet";
-    slot: number;
-    signature: string;
-    source: string;
-    destination: string;
-    lamports: string;
-    feeLamports: string;
-    finalized: true;
-  }>
->;
+  input: ReadOptions & SolMigrationExpected,
+): Promise<SolMigrationSettlement<true>>;
