@@ -79,6 +79,11 @@ test("Edgenet 001 reproduces signed transfers, first observations and paired tim
   );
   const run = originalRun();
   const report = await verifyBenchmark(run);
+  const pinned = await verifyBenchmark(read(archive), {
+    expectedSha256: digest,
+  });
+  assert.equal(Object.hasOwn(report, "archiveSha256"), false);
+  assert.deepEqual(pinned, { ...report, archiveSha256: digest });
   assert.equal(fetch.mock.callCount(), 0);
   assert.equal(report.verification, "offline-snapshot");
   assert.equal(report.verifiedFundingTransfer, true);

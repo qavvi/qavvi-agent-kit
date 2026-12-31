@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import { createTransferMessage } from "../src/capsules/transfer.js";
 
 const path = (name) =>
   fileURLToPath(new URL("../examples/solana/" + name, import.meta.url));
+const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 beforeEach((t) => {
   t.mock.method(globalThis, "fetch", () =>
     assert.fail("Unexpected network access."),
@@ -223,6 +225,107 @@ test("benchmark bytes preserve fractional timings but reject ambiguous compute e
   assert.equal(globalThis.fetch.mock.callCount(), 0);
 });
 
+test("an external digest binds unsigned timings and formatting before any RPC", async () => {
+  const run = fixture();
+  const bytes = Buffer.from(JSON.stringify(run));
+  const expectedSha256 = digest(bytes);
+  const pooled = Buffer.concat([Buffer.of(1), bytes, Buffer.of(2)]).subarray(
+    1,
+    -1,
+  );
+  const pinned = await verifyBenchmark(pooled, { expectedSha256 });
+  assert.deepEqual(pinned, {
+    ...(await verifyBenchmark(run)),
+    archiveSha256: expectedSha256,
+  });
+  run.attempts[0].signMs += 0.5;
+  const edited = Buffer.from(JSON.stringify(run));
+  assert.equal((await verifyBenchmark(edited)).verifiedTransfers, 2);
+  let progress = 0;
+  for (const input of [
+    edited,
+    Buffer.concat([bytes, Buffer.of(32)]),
+    Buffer.of(255),
+  ]) {
+    await assert.rejects(
+      verifyBenchmark(input, {
+        expectedSha256,
+        rpc: true,
+        onProgress: () => progress++,
+      }),
+      /SHA-256 mismatch/,
+    );
+  }
+  assert.equal(progress, 0);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("pinning requires bounded original bytes and explicit, well-formed options", async () => {
+  const run = fixture();
+  const bytes = Buffer.from(JSON.stringify(run));
+  const expectedSha256 = digest(bytes);
+  for (const invalid of [
+    undefined,
+    null,
+    "",
+    "A".repeat(64),
+    "a".repeat(63),
+    expectedSha256 + "\n",
+    [expectedSha256],
+    0,
+  ]) {
+    await assert.rejects(
+      verifyBenchmark(bytes, { expectedSha256: invalid, rpc: true }),
+      /SHA-256/,
+    );
+  }
+  let accessed = false;
+  for (const options of [
+    { expectedSHA256: expectedSha256 },
+    Object.create({ expectedSha256 }),
+    {
+      get expectedSha256() {
+        accessed = true;
+        return expectedSha256;
+      },
+    },
+  ])
+    await assert.rejects(verifyBenchmark(bytes, options));
+  assert.equal(accessed, false);
+  const shared = new Uint8Array(new SharedArrayBuffer(bytes.length));
+  shared.set(bytes);
+  const oversized = new Uint8Array(8 * 1024 * 1024 + 1);
+  Object.defineProperty(oversized, "byteLength", { value: 1 });
+  for (const input of [run, shared, oversized, new Uint8Array()]) {
+    await assert.rejects(
+      verifyBenchmark(input, { expectedSha256, rpc: true }),
+      /bytes/,
+    );
+  }
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
+test("matching a digest still requires valid JSON and signed transfers", async () => {
+  const run = fixture();
+  const duplicate = Buffer.from(
+    JSON.stringify(run).replace('{"schema"', '{"schema":0,"schema"'),
+  );
+  await assert.rejects(
+    verifyBenchmark(duplicate, {
+      expectedSha256: digest(duplicate),
+      rpc: true,
+    }),
+    /Invalid benchmark JSON/,
+  );
+  damageWire(run.attempts[0], 33);
+  const input = Buffer.from(JSON.stringify(run));
+  await assert.rejects(
+    verifyBenchmark(input, { expectedSha256: digest(input), rpc: true }),
+    /Invalid Ed25519 signature/,
+  );
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+});
+
 function damageWire(a, offset) {
   const bytes = Buffer.from(a.wireBase64, "base64");
   bytes[offset] ^= 1;
@@ -342,6 +445,16 @@ test("RPC verification pins Edgenet and compares the funding split and each fina
   assert.equal(report.rpcFinalizedTransfers, 2);
   assert.equal(report.verification, "finalized-rpc");
   calls.length = 0;
+  const bytes = new TextEncoder().encode(JSON.stringify(run));
+  const expectedSha256 = digest(bytes);
+  const pinned = await verifyBenchmark(bytes, {
+    expectedSha256,
+    rpc: true,
+    onProgress: () => bytes.fill(0),
+  });
+  assert.deepEqual(pinned, { ...report, archiveSha256: expectedSha256 });
+  assert.equal(calls.length, 4);
+  calls.length = 0;
   server.genesisHash = "wrong";
   await assert.rejects(verifyBenchmark(run, { rpc: true }), /genesis/);
   assert.deepEqual(calls, ["getGenesisHash"]);
@@ -359,6 +472,54 @@ test("RPC verification pins Edgenet and compares the funding split and each fina
     alter(records[2].record);
     await assert.rejects(verifyBenchmark(run, { rpc: true }));
     assert.equal(calls.length, 4);
+  }
+});
+
+test("CLI checks a single independent pin before reading Edgenet", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "qavvi-pin-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "run.json");
+  const cli = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript,globalThis.fetch=()=>process.exit(90)",
+        path("benchmark-verify.mjs"),
+        file,
+        ...args,
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    );
+  const json = JSON.stringify(fixture());
+  const pin = digest(json);
+  writeFileSync(file, json);
+  const valid = cli("--sha256", pin);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(JSON.parse(valid.stdout).archiveSha256, pin);
+  writeFileSync(file, json + "\n");
+  for (const flags of [
+    ["--rpc", "--sha256", pin],
+    ["--sha256", pin, "--rpc"],
+  ]) {
+    const bad = cli(...flags);
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stdout, "");
+    assert.match(bad.stderr, /SHA-256 mismatch/);
+    assert.ok(!bad.stderr.includes(pin));
+  }
+  for (const flags of [
+    ["--sha256"],
+    ["--sha256", "sentinel"],
+    ["--sha256", pin, "--sha256", pin],
+    ["--rpc", "--rpc"],
+    ["--sha256", "--rpc"],
+    ["--sha256", pin, "sentinel"],
+  ]) {
+    const bad = cli(...flags);
+    assert.equal(bad.status, 2);
+    assert.equal(bad.stdout, "");
+    assert.doesNotMatch(bad.stderr, /sentinel/);
   }
 });
 

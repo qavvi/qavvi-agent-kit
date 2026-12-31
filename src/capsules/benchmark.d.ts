@@ -53,17 +53,32 @@ export type BenchmarkSummary = Record<BenchmarkScheme, BenchmarkMeasures & {
 /** Checks the measurement schema. Use verifyBenchmark for signed evidence. */
 export function validateBenchmark(run: unknown): BenchmarkRun;
 export function summarizeBenchmark(run: unknown): BenchmarkSummary;
-/**
- * Checks transfers in a benchmark object or up to 8 MiB of original UTF-8
- * JSON bytes (Uint8Array). Only bytes retain duplicate keys and number tokens.
- * RPC mode reads only the pinned cluster.
- */
-export function verifyBenchmark(run: unknown, options?: {
+type BenchmarkOptions = {
   rpc?: boolean; onProgress?: (verified: number, total: number) => void;
-}): Promise<{
+};
+export interface BenchmarkVerification {
   verification: "offline-snapshot" | "finalized-rpc";
   network: "edgenet"; genesisHash: string;
   verifiedTransfers: number; rpcFinalizedTransfers: number; failedAttempts: number;
   verifiedFundingTransfer: true; rpcFinalizedFundingTransfer: boolean;
   summary: BenchmarkSummary; limits: string[];
-}>;
+  /** Present only after matching an independently supplied file digest. */
+  archiveSha256?: string;
+}
+/**
+ * Check the original UTF-8 file (up to 8 MiB) against a lowercase SHA-256
+ * hex digest before parsing or RPC. Timings remain runner observations.
+ */
+export function verifyBenchmark(
+  run: Uint8Array,
+  options: BenchmarkOptions & { expectedSha256: string },
+): Promise<BenchmarkVerification & { archiveSha256: string }>;
+/**
+ * Checks transfers in a benchmark object or up to 8 MiB of original UTF-8
+ * JSON bytes (Uint8Array). Only bytes retain duplicate keys and number tokens.
+ * RPC mode reads only the pinned cluster.
+ */
+export function verifyBenchmark(
+  run: unknown,
+  options?: BenchmarkOptions & { expectedSha256?: never },
+): Promise<BenchmarkVerification>;

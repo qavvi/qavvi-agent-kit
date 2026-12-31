@@ -37,6 +37,16 @@ The SHA-256 digest of the first run is `4889f7e386aea40392b2e7b4d4b926c37533b62c
 
 ### Check the original benchmark file
 
+The verifier in this branch can require an exact copy of a reviewed archive. For example, someone could change a signing time without changing a single transaction signature. Keep the expected SHA-256 digest separately in a reviewed CI configuration. Computing it from the incoming file during the same job would accept the edit.
+
+Run this offline from the repository root with dependencies installed. The digest below comes from the reviewed first run. These options require this checkout or an SDK built from it. Capsules 0.38.0 predates them.
+
+```sh
+node examples/solana/benchmark-verify.mjs benchmarks/edgenet-001.json --sha256 4889f7e386aea40392b2e7b4d4b926c37533b62c063f2a465a35ba44c3539084
+```
+
+The installed `qavvi-verify-benchmark` command accepts the same arguments. Supply 64 lowercase hex characters. A mismatch stops verification before parsing or any optional `--rpc` reads. The CLI exits with code 2 for invalid arguments and 1 for failed verification. Even a single added newline changes the digest. A matching file still has to pass the transaction and record checks.
+
 In this checkout, the CLI and `verifyBenchmark` can check the original UTF-8 bytes before a JSON parser loses duplicate keys or rounds a fractional compute count. For example, a report that lists 20,001 CU in both the row and its execution metadata still fails. The native transfer signed a limit of 20,000 CU. The limit belongs to that transfer profile. Legacy Ed25519 transfers have no such signed field.
 
 ```js
@@ -44,13 +54,15 @@ import { verifyBenchmark } from "@qavvi/capsules/benchmark";
 import { readEvidenceBytes } from "@qavvi/capsules/finality/files";
 
 const bytes = await readEvidenceBytes("edgenet-001.json", 8 * 1024 * 1024);
-const report = await verifyBenchmark(bytes);
+const report = await verifyBenchmark(bytes, {
+  expectedSha256: "4889f7e386aea40392b2e7b4d4b926c37533b62c063f2a465a35ba44c3539084",
+});
 console.log(report.verification, report.verifiedTransfers);
 ```
 
 The published archive prints `offline-snapshot 64`. A browser can pass a `Uint8Array` from a local file. Check the file size first. The verifier accepts up to 8 MiB, 32 levels of nesting and 262,144 opening brackets, opening braces and commas outside strings in total. It needs a JSON parser that exposes the original numeric token through `context.source`. Fractional timings are allowed. A missing execution count remains unknown and drops out of the paired compute statistics.
 
-Parsed objects still work, but only the original bytes allow these parsing checks. `summarizeBenchmark` checks the fixed profile and computes statistics. Use `verifyBenchmark` to verify signed transactions. Neither authenticates the provider's compute measurement. Capsules 0.38.0 predates these changes.
+Only a successful check against a supplied digest includes `archiveSha256` in the report. It identifies the file, while the runner still controls its clock and the provider reports compute usage. Omit `expectedSha256` entirely for an unpinned check. Parsed objects still work without a pin. Use plain options with only `rpc`, `onProgress` and `expectedSha256` as needed. The verifier rejects unknown options to catch misspelled pins. `summarizeBenchmark` checks the fixed profile and computes statistics. Use `verifyBenchmark` to verify signed transactions.
 
 ## Collect another run
 
@@ -82,11 +94,11 @@ import { planSignerBudget, inspectSignerBudget, verifyBenchmark } from "@qavvi/c
 const plan = planSignerBudget({ messageBytes: 310, mlDsa44: 2 });
 if (!plan.fitsSizeLimit) throw Error("Transaction exceeds the SDK v2 byte limit");
 
-export async function checkBuild(signedV2Bytes, run) {
+export async function checkBuild(signedV2Bytes, archiveBytes, expectedSha256) {
   const { current, feePayerScheme } = inspectSignerBudget(signedV2Bytes);
   if (feePayerScheme !== "ML-DSA-44" || current.ed25519 || current.remainingBytes < 128)
     throw Error("Signer policy or app size margin failed");
-  const { summary } = await verifyBenchmark(run);
+  const { summary } = await verifyBenchmark(archiveBytes, { expectedSha256 });
   if (!summary.completePairs || summary.incompletePairs) throw Error("Incomplete run");
   return summary.delta.finalizedMs;
 }

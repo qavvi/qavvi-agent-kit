@@ -1,9 +1,13 @@
 // Read-only verification shared by the browser and CLI. A signature covers
 // the message. Slots, fees, balances and local timings have separate sources.
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import bs58 from "bs58";
 import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
+import { copyEvidence } from "../../src/capsules/public-envelope.js";
 import {
+  benchmarkByteLimit,
   decodeBenchmarkJson,
   ownField,
 } from "../../src/capsules/readiness-archive.js";
@@ -288,12 +292,49 @@ async function recheck(records, onProgress) {
   }
 }
 
-export async function verifyBenchmark(input, { rpc = false, onProgress } = {}) {
+export function isBenchmarkDigest(value) {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+export class BenchmarkDigestMismatch extends Error {
+  constructor() {
+    super("Benchmark archive SHA-256 mismatch.");
+  }
+}
+
+function pinnedBytes(input, expectedSha256) {
   check(
-    typeof rpc === "boolean" &&
+    isBenchmarkDigest(expectedSha256),
+    "Expected a lowercase SHA-256 digest.",
+  );
+  // Hash and parse the same bounded snapshot, including only the caller's
+  // view when the input is a slice of a pooled buffer.
+  let bytes;
+  try {
+    bytes = copyEvidence(input, benchmarkByteLimit);
+  } catch {
+    throw Error("Supply the original benchmark file bytes (up to 8 MiB).");
+  }
+  if (bytesToHex(sha256(bytes)) !== expectedSha256)
+    throw new BenchmarkDigestMismatch();
+  return bytes;
+}
+
+export async function verifyBenchmark(input, options = {}) {
+  // A misspelled or explicitly empty pin must not turn into an unpinned run.
+  const names = ["rpc", "onProgress", "expectedSha256"].filter((name) =>
+    Object.hasOwn(options, name),
+  );
+  const settings = fields(options, names);
+  const rpc = ownField(settings, "rpc");
+  const onProgress = ownField(settings, "onProgress");
+  const pinned = Object.hasOwn(settings, "expectedSha256");
+  check(
+    (rpc === undefined || typeof rpc === "boolean") &&
       (onProgress === undefined || typeof onProgress === "function"),
     "Invalid verification options.",
   );
+  if (pinned) input = pinnedBytes(input, settings.expectedSha256);
   const run = validateBenchmark(
     input instanceof Uint8Array
       ? decodeBenchmarkJson(input)
@@ -306,11 +347,12 @@ export async function verifyBenchmark(input, { rpc = false, onProgress } = {}) {
   // All expected record fields are local primitives before the first await.
   if (rpc) await recheck(records, onProgress);
   return {
+    ...(pinned ? { archiveSha256: settings.expectedSha256 } : {}),
     verification: rpc ? "finalized-rpc" : "offline-snapshot",
     network: "edgenet",
     genesisHash: edgenetGenesis,
     verifiedFundingTransfer: true,
-    rpcFinalizedFundingTransfer: rpc,
+    rpcFinalizedFundingTransfer: rpc === true,
     verifiedTransfers,
     rpcFinalizedTransfers: rpc ? verifiedTransfers : 0,
     failedAttempts,
