@@ -46,7 +46,9 @@ The reader returns `{ wire, record }`. Decoding alone verifies no signatures. Co
 
 The record itself must supply `version`, `slot`, the base64 `transaction` pair and `meta`. The metadata must include `fee`, `err`, `preBalances` and `postBalances`. A successful result needs an explicit `"err": null`. A missing `err` leaves the outcome unknown and stops replay, even if `status` says `Ok`. Every expected balance needs its own entry. If `computeUnitsConsumed` is absent, the readiness report shows `null`.
 
-In this checkout, replay checks a successful v1 or v2 record against any explicit signed compute limit. For example, the [Edgenet transfer](../benchmarks/readiness-transfer.json) signs a limit of 20,000 compute units and reports 150. Changing only the reported count to 20,001 makes replay fail, even if the balances match. A count equal to the limit passes this check. A missing count stays unknown. Wire-only inspection skips the execution record. Capsules 0.38.0 predates this check.
+In this checkout, replay rejects a second field named `meta.error`, even if its value is null. For example, a record with `"err": null` and `"error": "AccountInUse"` cannot pass as a successful payment. A consistent failure in `meta.err` still produces a failed execution report. Wire-only inspection skips execution metadata.
+
+Replay also checks a successful v1 or v2 record against any explicit signed compute limit. For example, the [Edgenet transfer](../benchmarks/readiness-transfer.json) signs a limit of 20,000 compute units and reports 150. Changing only the reported count to 20,001 makes replay fail, even if the balances match. A count equal to the limit passes this check. A missing count stays unknown. Capsules 0.38.0 predates these two checks.
 
 These checks also apply to [transfer fee ceilings](#check-a-sol-transfer-against-a-fee-ceiling). JavaScript properties inherited from a prototype cannot fill missing fields. Approving a file digest identifies the bytes you chose. It cannot supply missing evidence or authenticate a reported slot.
 

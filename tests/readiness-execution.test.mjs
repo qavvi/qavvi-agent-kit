@@ -536,6 +536,27 @@ test("loaded keys must match the v0 table counts and remain record claims", () =
   assert.throws(() => offline(record), /Lookup/);
 });
 
+test("execution rejects meta.error even with matching balances and signatures", () => {
+  for (const source of [payment.migration, archived, payment.record, swap.record]) {
+    const original = offline(source);
+    const record = structuredClone(source);
+    delete record.meta.status;
+    assert.deepEqual(offline(record), original);
+    for (const error of [null, { message: "private provider text" }]) {
+      record.meta.error = error;
+      const file = Buffer.from(JSON.stringify(record));
+      const decoded = parseReadinessRecord(file);
+      assert.deepEqual(Buffer.from(decoded.wire), bytes(source));
+      assert.throws(() => verifyReadinessExecution(decoded.wire, decoded.record), {
+        message: "Invalid transaction metadata.",
+      });
+    }
+    delete record.meta.error;
+    Object.defineProperty(record.meta, "error", { value: null });
+    assert.throws(() => offline(record));
+  }
+});
+
 test("a failed execution charges only a fee and never reports successful transfers", () => {
   const record = structuredClone(payment.record);
   const err = { InstructionError: [0, { Custom: 1 }] };

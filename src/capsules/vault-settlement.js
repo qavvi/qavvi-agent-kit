@@ -4,6 +4,7 @@ import bs58 from "bs58";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { mainnetGenesis, mainnetSettlementRpc } from "./devnet-rpc.js";
 import { checkRaydiumBalances } from "./pq-settlement.js";
+import { cloneExecutionRecord } from "./readiness-archive.js";
 import { checkV1SwapRecord } from "./settlement-record.js";
 import { createSwapMessage } from "./swap.js";
 import { fixtureId, inspectVaultApproval } from "./vault-preview.js";
@@ -179,7 +180,7 @@ function settle(record, { terms, path, wire, cap, computeUnitLimit }, finalized)
 
 export function inspectVaultSettlement(record, expected) {
   const snapshot = inspect(expected);
-  return settle(structuredClone(record), snapshot, false);
+  return settle(cloneExecutionRecord(record), snapshot, false);
 }
 
 export async function verifyVaultSettlement(expected) {

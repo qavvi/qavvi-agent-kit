@@ -440,6 +440,8 @@ test("requires the exact finalized V1 bytes and successful unexpired execution",
     { transaction: [record.transaction[0].slice(4), "base64"] },
     { transaction: [record.transaction[0], "base58"] },
     { meta: { ...record.meta, err: { InstructionError: [0, 1] } } },
+    { meta: { ...record.meta, error: { message: "failed" } } },
+    { meta: { ...record.meta, error: null } },
     { meta: { ...record.meta, status: { Err: {} } } },
     {
       meta: {

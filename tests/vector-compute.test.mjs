@@ -143,6 +143,7 @@ test("requires a successful, unexpired v1 Vector transaction with an intact paye
       },
     },
     { ...initial, meta: { ...initial.meta, err: "AccountInUse" } },
+    { ...initial, meta: { ...initial.meta, error: "AccountInUse" } },
     { ...initial, meta: { ...initial.meta, status: { Err: "AccountInUse" } } },
   ])
     assert.throws(() => inspect(record));

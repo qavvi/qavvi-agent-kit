@@ -183,6 +183,7 @@ test("only the exact signed v1 transaction and a successful observation within i
     assert.throws(() => inspect({ ...archive, ...patch }, expected));
   for (const patch of [
     { err: { InstructionError: [4, "InvalidArgument"] } },
+    { error: "AccountInUse" },
     { err: undefined },
     { fee: "4999" },
     { fee: "5001" },

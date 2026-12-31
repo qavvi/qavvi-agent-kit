@@ -332,7 +332,6 @@ export function checkFinalizedRecord(confirmed, candidate, transfer, feeCap) {
   );
   requireValue(
     meta.err === null &&
-      !Object.hasOwn(meta, "error") &&
       (!Object.hasOwn(meta, "status") || fields(meta.status, ["Ok"]).Ok === null),
     "Successful Solana execution could not be confirmed.",
   );

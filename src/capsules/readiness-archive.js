@@ -234,6 +234,21 @@ export function checkedTransactionIndex(record, allowDecimal) {
   return exact(value);
 }
 
+// Solana reports execution in meta.err. An additional error field is
+// ambiguous even when its value is null. Never echo provider diagnostics.
+function rejectExtraError(meta) {
+  if (meta != null && Object.hasOwn(meta, "error"))
+    throw Error("Invalid transaction metadata.");
+}
+
+export function cloneExecutionRecord(input) {
+  // structuredClone drops non-enumerable fields. Check a supplied data
+  // property before cloning, without calling a metadata getter twice.
+  if (input != null)
+    rejectExtraError(Object.getOwnPropertyDescriptor(input, "meta")?.value);
+  return structuredClone(input);
+}
+
 // Project just the two levels used by execution checks before normalizing
 // numbers. Keep the original record intact for callers of the RPC reader.
 export function executionRecord(input, tx, allowDecimalIndex) {
@@ -249,6 +264,7 @@ export function executionRecord(input, tx, allowDecimalIndex) {
   const { meta } = record;
   if (!meta || typeof meta !== "object" || Array.isArray(meta))
     throw Error("Invalid transaction archive.");
+  rejectExtraError(meta);
   record.meta = { __proto__: null, ...meta };
   return record;
 }

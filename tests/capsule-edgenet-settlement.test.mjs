@@ -287,6 +287,7 @@ test("settlement rejects changed wire, failed execution, wrong fee, unbalanced a
     );
   for (const patch of [
     { err: { InstructionError: [0, "InvalidArgument"] } },
+    { error: { message: "failed" } },
     { status: { Err: "failed" } },
     { status: { Ok: null, Err: "failed" } },
     { rewards: [{}] },

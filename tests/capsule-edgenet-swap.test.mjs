@@ -140,6 +140,7 @@ test("the snapshot must reconcile every SOL balance, SPL account, authority, dec
   const { meta } = record;
   for (const patch of [
     { err: "InstructionError" },
+    { error: null },
     { status: { Err: {} } },
     { fee: 5000 },
     { rewards: [{}] },
@@ -265,6 +266,7 @@ test("agreement on invalid swap evidence cannot authorize it", () => {
     row => { row.transaction[0] = "AA=="; },
     row => { row.transactionIndex = "0"; },
     row => { row.meta.computeUnitsConsumed = 200001; },
+    row => { Object.defineProperty(row.meta, "error", { value: "failed" }); },
     row => { row.meta.returnData = {}; },
     row => { row.meta.loadedAddresses.extra = []; },
     row => { row.meta.preBalances[5] = row.meta.postBalances[5] = -0; },

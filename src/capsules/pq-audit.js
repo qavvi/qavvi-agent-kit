@@ -3,7 +3,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { edgenetFee } from "./edgenet.js";
 import { fields } from "./wire.js";
-import { normalizeArchive } from "./readiness-archive.js";
+import { cloneExecutionRecord, normalizeArchive } from "./readiness-archive.js";
 import { inspectReadiness } from "./readiness-inspect.js";
 import {
   signedBytesFromRecord,
@@ -103,7 +103,7 @@ export function auditQuantumTransaction(input, options = {}) {
   const policy = Object.hasOwn(opts, "swapPolicy");
   check(!policy || prior, "Supply trusted prior state with a swap policy.");
 
-  const record = structuredClone(input);
+  const record = cloneExecutionRecord(input);
   const wire = signedBytesFromRecord(record);
   if (pinned) {
     const expected = opts.expectedWire;

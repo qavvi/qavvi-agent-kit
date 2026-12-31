@@ -188,6 +188,8 @@ test("Reject conflicting execution claims, malformed account data and invalid CU
   ])
     invalid({ computeUnitsConsumed });
   invalid({ err: "AccountNotFound" });
+  const hidden = Object.defineProperty({ ...native.meta }, "error", { value: null });
+  assert.throws(() => audit({ ...native, meta: hidden }));
   invalid({ status: { Err: "InstructionError" } });
   invalid({ fee: 5001 });
   invalid({ preBalances: undefined });

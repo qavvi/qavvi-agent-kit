@@ -118,6 +118,7 @@ for (const asset of ["SOL", "USDC"]) {
     for (const update of [
       { transactionId: other }, { signature: other },
       { jsonrpc: "2.0" }, { result: record }, { error: null },
+      { meta: Object.defineProperty({ ...record.meta }, "error", { value: "failed" }) },
     ]) {
       const result = await observe({ ...matching, ...update });
       assert.ok(Object.isFrozen(result));

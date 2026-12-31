@@ -10,6 +10,7 @@ import {
 import {
   checkedTransactionIndex,
   checkResult,
+  cloneExecutionRecord,
   decodeRecordJson,
   denseArray,
   executionRecord,
@@ -440,7 +441,7 @@ function inspect(signed, input, source) {
 }
 
 function inspectSnapshot(signed, record) {
-  return inspect(signed, structuredClone(record), "snapshot");
+  return inspect(signed, cloneExecutionRecord(record), "snapshot");
 }
 
 export function verifyReadinessExecution(wire, record) {
@@ -534,9 +535,9 @@ export function matchTransferObservations(record, replay, reference, observed) {
 export function verifyReadinessTransferPair(wire, record, reference, policy) {
   const signed = prepare(wire);
   const ceiling = feeCeiling(signed.tx, policy);
-  const first = structuredClone(record);
+  const first = cloneExecutionRecord(record);
   const replay = checkBudget(inspect(signed, first, "snapshot"), ceiling);
-  const second = structuredClone(reference);
+  const second = cloneExecutionRecord(reference);
   const observed = inspect(signed, second, "snapshot");
   const transactionIndex = matchTransferObservations(first, replay, second, observed);
   return Object.freeze({

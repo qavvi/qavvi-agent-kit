@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { compareSolanaMessage } from "./compare.js";
 import { mainnetGenesis } from "./devnet-rpc.js";
 import { paymentTerms } from "./payment-terms.js";
+import { cloneExecutionRecord } from "./readiness-archive.js";
 import { checkFinalizedRecord, signedCandidate } from "./settlement-record.js";
 import { usdcTerms } from "./usdc-terms.js";
 import { amount, fields } from "./wire.js";
@@ -128,7 +129,7 @@ export function createSettlementWitness(config) {
     }
     try {
       const facts = checkFinalizedRecord(
-        structuredClone(confirmed), checked.candidate, checked.transfer, checked.feeCap,
+        cloneExecutionRecord(confirmed), checked.candidate, checked.transfer, checked.feeCap,
       );
       if (!isDeepStrictEqual(facts, checked.facts)) return stop("disagreement");
       return Object.freeze({

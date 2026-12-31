@@ -46,6 +46,8 @@ In this checkout, both devnet swap readers check the compute limit from the sign
 
 The RPC must return one transaction result. If it includes `signature` or `transactionId`, each must match the fee payer's signature. A nested RPC envelope, additional lookup addresses or nonempty rewards fail verification. The optional `transactionIndex` and `meta.computeUnitsConsumed` must be nonnegative safe integers when reported. Zero is a reported value. Missing or null values remain unknown. These readers reject quoted numbers. The separate [readiness archive reader](readiness.md#what-a-replay-needs) also supports decimal strings in saved V1 records.
 
+Both readers require `meta.err` to be null. If present, `meta.status` must be `{"Ok": null}`. An extra `meta.error` field makes the record invalid even if its value is null.
+
 These checks are newer than Capsules 0.38.0. They test consistency with the signed transaction and cannot authenticate the reported position or measure execution independently.
 
 ## Limits and recovery

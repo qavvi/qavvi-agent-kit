@@ -303,6 +303,9 @@ test("vault accounting rejects misplaced or inherited evidence and array gaps", 
     r => { r.signature = candidate; },
     r => { r.transactionId = candidate; },
     r => { r.result = {}; },
+    r => { r.meta.error = null; },
+    r => { Object.defineProperty(r.meta, "error", { value: "failed" }); },
+    r => { delete r.meta.status; r.meta.error = "failed"; },
     r => { r.meta.rewards = [{}]; },
     r => { r.meta.loadedAddresses.extra = []; },
     r => { delete r.meta.preBalances[1]; },
@@ -379,7 +382,12 @@ test("only a finalized mainnet read can return finalized true, with no broadcast
   record.meta.computeUnitsConsumed = 600001;
   await assert.rejects(verifyVaultSettlement(expected), /compute/);
   record.meta.computeUnitsConsumed = 600000;
+  record.meta.error = { message: "untrusted provider message" };
+  await assert.rejects(verifyVaultSettlement(expected), {
+    message: "Invalid transaction metadata.",
+  });
+  delete record.meta.error;
   record.transactionId = "untrusted provider label";
   await assert.rejects(verifyVaultSettlement(expected), /label/);
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 11);
 });

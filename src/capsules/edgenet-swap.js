@@ -6,7 +6,12 @@ import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { address, amount, fields } from "./wire.js";
 import { edgenetGenesis, edgenetFee } from "./edgenet.js";
 import { checkEdgenetCompute } from "./readiness-inspect.js";
-import { denseArray, executionRecord, ownField } from "./readiness-archive.js";
+import {
+  cloneExecutionRecord,
+  denseArray,
+  executionRecord,
+  ownField,
+} from "./readiness-archive.js";
 import { edgenetReadRpc } from "./devnet-rpc.js";
 import {
   deriveMlDsa44Address,
@@ -373,8 +378,8 @@ export function inspectEdgenetSwapSettlement(record, expected) {
 export function verifyEdgenetSwapPair(record, reference, expected) {
   // Pin both signatures and the terms before reading either caller's record.
   const verified = validate(expected);
-  const first = observation(structuredClone(record), verified, false);
-  const second = observation(structuredClone(reference), verified, false);
+  const first = observation(cloneExecutionRecord(record), verified, false);
+  const second = observation(cloneExecutionRecord(reference), verified, false);
   check(
     first.report.slot === second.report.slot &&
       first.transactionIndex === second.transactionIndex &&
