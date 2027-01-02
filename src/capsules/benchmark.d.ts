@@ -54,7 +54,10 @@ export type BenchmarkSummary = Record<BenchmarkScheme, BenchmarkMeasures & {
 export function validateBenchmark(run: unknown): BenchmarkRun;
 export function summarizeBenchmark(run: unknown): BenchmarkSummary;
 type BenchmarkOptions = {
-  rpc?: boolean; onProgress?: (verified: number, total: number) => void;
+  /** Recheck finalized Edgenet records. Loaded byte counts must match when both are known. */
+  rpc?: boolean;
+  /** Counts accepted RPC records, including the funding split. */
+  onProgress?: (verified: number, total: number) => void;
 };
 export interface BenchmarkVerification {
   verification: "offline-snapshot" | "finalized-rpc";

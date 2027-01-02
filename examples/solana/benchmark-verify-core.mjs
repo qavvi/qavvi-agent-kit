@@ -8,9 +8,8 @@ import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
 import { copyEvidence } from "../../src/capsules/public-envelope.js";
 import {
   benchmarkByteLimit,
-  checkLoadedAccountsDataSize,
-  checkResult,
   decodeBenchmarkJson,
+  executionRecord,
   ownField,
 } from "../../src/capsules/readiness-archive.js";
 import {
@@ -110,13 +109,11 @@ const optionalCount = (value) =>
   value == null ||
   (Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0));
 
-function verifyRecord(record, expected) {
-  checkResult(record, expected.transactionId);
-  const index = ownField(record, "transactionIndex");
+function verifyRecord(input, expected) {
+  const record = executionRecord(input, expected, false);
   check(
-    optionalCount(index) &&
-      (expected.transactionIndex == null ||
-        expected.transactionIndex === index),
+    expected.transactionIndex == null ||
+      expected.transactionIndex === record.transactionIndex,
     "Invalid or conflicting transaction index.",
   );
   const {
@@ -159,10 +156,9 @@ function verifyRecord(record, expected) {
       ),
     "Execution status, fee, compute units or running balances differ.",
   );
-  // Check each observation against the verified wire, even without CU data.
+  // executionRecord validates the byte count. The native wire also limits it.
   if (scheme === "mlDsa44")
     checkEdgenetCompute(wire, computeUnitsConsumed, meta);
-  else checkLoadedAccountsDataSize(meta);
   check(
     empty(meta.loadedAddresses?.readonly) &&
       empty(meta.loadedAddresses?.writable) &&
@@ -174,6 +170,7 @@ function verifyRecord(record, expected) {
       meta.returnData == null,
     "Unexpected transaction effects.",
   );
+  return meta.loadedAccountsDataSize ?? null;
 }
 
 function snapshot(transfer, wire, payerBefore, recipientBefore) {
@@ -197,8 +194,8 @@ function snapshot(transfer, wire, payerBefore, recipientBefore) {
     recipientBefore,
     lamports,
   };
-  verifyRecord(transfer.record, expected);
-  return expected;
+  const loadedAccountsDataSize = verifyRecord(transfer.record, expected);
+  return { ...expected, loadedAccountsDataSize };
 }
 
 // Verify a fresh pair of payers with equal starting balances. The funding
@@ -309,7 +306,14 @@ async function recheck(records, onProgress) {
       },
     ]);
     check(current !== null, "Finalized Edgenet transaction unavailable.");
-    verifyRecord(current, expected);
+    const observedBytes = verifyRecord(current, expected);
+    // Either provider can omit the count. Zero is a reported measurement.
+    check(
+      expected.loadedAccountsDataSize === null ||
+        observedBytes === null ||
+        observedBytes === expected.loadedAccountsDataSize,
+      "Reported loaded account data sizes differ.",
+    );
     checked++;
     onProgress?.(checked, records.length);
   }

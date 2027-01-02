@@ -47,7 +47,9 @@ node examples/solana/benchmark-verify.mjs benchmarks/edgenet-001.json --sha256 4
 
 The installed `qavvi-verify-benchmark` command accepts the same arguments. Supply 64 lowercase hex characters. A mismatch stops verification before parsing or any optional `--rpc` reads. The CLI exits with code 2 for invalid arguments and 1 for failed verification. Even a single added newline changes the digest. A matching file still has to pass the transaction and record checks.
 
-When the archive reports a transaction index, including zero, an RPC reread must report the same position in the slot. Missing or null positions in the archive remain unknown. Conflicting transaction ID labels and nested RPC envelopes fail verification.
+When the archive reports a transaction index, including zero, an RPC reread must report the same position in the slot. Missing or null positions in the archive remain unknown. Conflicting transaction ID labels and nested RPC envelopes fail verification. The verifier reads execution status from `meta.err` and rejects an extra `meta.error` field even if it is null.
+
+With `--rpc`, this checkout compares `meta.loadedAccountsDataSize` for the funding split and each successful transfer. If both records report a byte count, they must agree, even below the signed limit. Zero counts as a measurement. A missing or null count on either side skips only this comparison. Each reported count still has to fit any signed byte limit, even when compute usage is missing. The SDK calls `onProgress` only after the record passes these checks.
 
 In this checkout, the CLI and `verifyBenchmark` can check the original UTF-8 bytes before a JSON parser loses duplicate keys or rounds a fractional compute count. For example, a report that lists 20,001 CU in both the row and its execution metadata still fails. The native transfer signed a limit of 20,000 CU. The limit belongs to that transfer profile. Legacy Ed25519 transfers have no such signed field.
 

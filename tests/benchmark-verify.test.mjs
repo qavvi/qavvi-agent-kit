@@ -199,6 +199,19 @@ test("matching row and metadata cannot overstate a signed native compute limit",
   }
 });
 
+function mockBenchmarkRpc(run) {
+  const server = structuredClone([run.funding, ...run.attempts]);
+  globalThis.fetch.mock.mockImplementation(async (_, init) => {
+    const { id, jsonrpc, method, params } = JSON.parse(init.body);
+    const result =
+      method === "getGenesisHash"
+        ? run.genesisHash
+        : server.find((row) => row.transactionId === params[0]).record;
+    return Response.json({ id, jsonrpc, result });
+  });
+  return server;
+}
+
 test("archive and RPC records respect the signed byte limit even without compute usage", async () => {
   const run = fixture();
   const [legacy, native] = run.attempts;
@@ -222,20 +235,71 @@ test("archive and RPC records respect the signed byte limit even without compute
   await assert.rejects(verifyBenchmark(run, { rpc: true }), /loaded/i);
   assert.equal(globalThis.fetch.mock.callCount(), 0);
   run.funding.record.meta.loadedAccountsDataSize = null;
-  const server = structuredClone([run.funding, legacy, native]);
+  const server = mockBenchmarkRpc(run);
   delete native.record.meta.loadedAccountsDataSize;
-  globalThis.fetch.mock.mockImplementation(async (_, init) => {
-    const { id, jsonrpc, method, params } = JSON.parse(init.body);
-    const result =
-      method === "getGenesisHash"
-        ? run.genesisHash
-        : server.find((row) => row.transactionId === params[0]).record;
-    return Response.json({ id, jsonrpc, result });
-  });
   const check = () => verifyBenchmark(run, { rpc: true });
   assert.equal((await check()).rpcFinalizedTransfers, 2);
   server[2].record.meta.loadedAccountsDataSize = 65_537;
   await assert.rejects(check(), /loaded/i);
+});
+
+for (const [index, name, conflictingBytes] of [
+  [0, "funding", 1],
+  [1, "Ed25519", 0],
+  [2, "ML-DSA-44", 214],
+]) {
+  test(`RPC stops before counting the ${name} record if loaded bytes differ`, async () => {
+    const run = fixture();
+    const [legacy, native] = run.attempts;
+    run.funding.record.meta.loadedAccountsDataSize = 0;
+    legacy.record.meta.loadedAccountsDataSize = 149;
+    native.record.meta.loadedAccountsDataSize = 213;
+    native.computeUnitsConsumed = null;
+    delete native.record.meta.computeUnitsConsumed;
+    const server = mockBenchmarkRpc(run);
+    const bytes = Buffer.from(JSON.stringify(run));
+    const expectedSha256 = digest(bytes);
+    const progress = [];
+    const check = () =>
+      verifyBenchmark(bytes, {
+        rpc: true,
+        expectedSha256,
+        onProgress: (verified) => progress.push(verified),
+      });
+    const meta = server[index].record.meta;
+    meta.loadedAccountsDataSize = conflictingBytes;
+    await assert.rejects(check(), /loaded account data sizes differ/i);
+    assert.deepEqual(progress, [1, 2, 3].slice(0, index));
+    assert.equal(globalThis.fetch.mock.callCount(), index + 2);
+
+    // A provider may leave the count unknown on a later read.
+    meta.loadedAccountsDataSize = null;
+    assert.equal((await check()).rpcFinalizedTransfers, 2);
+    delete meta.loadedAccountsDataSize;
+    assert.equal((await check()).rpcFinalizedTransfers, 2);
+  });
+}
+
+test("benchmark records reject a second error field even alongside a successful status", async () => {
+  const run = fixture();
+  const server = mockBenchmarkRpc(run);
+  const bytes = Buffer.from(JSON.stringify(run));
+  const expectedSha256 = digest(bytes);
+  for (const error of [null, "provider diagnostic"]) {
+    run.funding.record.meta.error = error;
+    const changed = Buffer.from(JSON.stringify(run));
+    const before = globalThis.fetch.mock.callCount();
+    await assert.rejects(
+      verifyBenchmark(changed, { expectedSha256: digest(changed), rpc: true }),
+      { message: "Invalid transaction metadata." },
+    );
+    assert.equal(globalThis.fetch.mock.callCount(), before);
+
+    server[2].record.meta.error = error;
+    await assert.rejects(verifyBenchmark(bytes, { expectedSha256, rpc: true }), {
+      message: "Invalid transaction metadata.",
+    });
+  }
 });
 
 test("benchmark bytes preserve fractional timings but reject ambiguous resource counts", async () => {
