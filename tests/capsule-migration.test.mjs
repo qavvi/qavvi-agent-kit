@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import bs58 from "bs58";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import {
   createMigrationChallenge,
+  createSolMigrationApproval,
   planSolMigration,
   inspectMigrationReadiness,
   inspectSolMigrationPair,
@@ -264,6 +266,115 @@ function archivedPair() {
 
 const jsonBytes = (record) => Buffer.from(JSON.stringify(record));
 
+const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const file = (record) => Buffer.from(JSON.stringify(record, null, 2) + "\n");
+const approvalInput = () => ({ ...archivedPair(), lastSlot: 555506 });
+
+test("migration export reproduces the independently pinned v1 file from either plan shape", (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => assert.fail());
+  const funding = file(sample.migration);
+  const payment = file(sample.record);
+  const expected = approvalInput();
+  const result = createSolMigrationApproval(funding, payment, expected);
+  assert.ok(Object.isFrozen(result));
+  assert.equal(result.sha256, "a340a3f59c4d2613383cbc2c2441c8726c924965296b753548e674cbc81802a3");
+  assert.equal(result.sha256, sha(result.json));
+  assert.ok(Buffer.byteLength(result.json) <= 16 * 1024);
+  assert.deepEqual(result.pair, inspectSolMigrationPair(funding, payment, archivedPair()));
+  assert.equal(result.pair.finalized, false);
+
+  // Additional plan fields describe the earlier planning session. Do not export them.
+  const full = {
+    reserveLamports: "890880", sourceAfterLamports: "890880",
+    destinationAfterLamports: "2000000", lastValidBlockHeight: 12345,
+    proofExpiresAt: 123456, format: "legacy", sourceScheme: "Ed25519",
+    destinationScheme: "ML-DSA-44", destinationProofVerified: true, broadcastSupported: false,
+    ...Object.fromEntries(Object.entries(expected.funding.plan).reverse()),
+  };
+  expected.funding.plan = Object.freeze(full);
+  expected.native = Object.fromEntries(Object.entries(expected.native).reverse());
+  assert.deepEqual(createSolMigrationApproval(funding, payment, expected), result);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("migration export hashes the exact verified subviews and never follows custom iterators", () => {
+  const funding = file(sample.migration);
+  const payment = file(sample.record);
+  const short = Buffer.concat([Buffer.of(0), payment, Buffer.of(0)]).subarray(1, -1);
+  const expected = approvalInput();
+  const initial = createSolMigrationApproval(funding, payment, expected);
+  const spaced = Buffer.concat([funding, Buffer.from(" ")]);
+  const fundingHash = sha(spaced);
+  for (const view of [short, spaced, expected.funding.plan.message, expected.funding.plan.publicKey, expected.native.wire]) {
+    Object.defineProperty(view, Symbol.iterator, { value: () => assert.fail() });
+    Object.defineProperty(view, "length", { value: 0 });
+  }
+  const result = createSolMigrationApproval(spaced, short, expected);
+  const parsed = JSON.parse(result.json);
+  assert.equal(parsed.funding.sha256, fundingHash);
+  assert.deepEqual(parsed.native, JSON.parse(initial.json).native);
+  assert.notEqual(result.sha256, initial.sha256);
+  assert.deepEqual(result.pair, initial.pair);
+  spaced[0] ^= 1;
+  expected.native.wire[0] ^= 1;
+  assert.notEqual(spaced[0], funding[0]);
+  assert.notEqual(expected.native.wire[0], Buffer.from(parsed.native.wire, "base64")[0]);
+  assert.throws(() => createSolMigrationApproval(spaced, short, expected));
+  assert.equal(sha(result.json), result.sha256);
+});
+
+test("migration export requires explicit independent terms and an inclusive slot limit", () => {
+  const first = file(sample.migration);
+  const second = file(sample.record);
+  for (const lastSlot of [undefined, null, 0, 555505, "555506", 555506.1, Infinity, 2 ** 53]) {
+    assert.throws(() => createSolMigrationApproval(first, second, { ...archivedPair(), lastSlot }));
+  }
+  for (const edit of [
+    ({ funding }) => { funding.plan.slot++; },
+    ({ funding }) => { funding.plan.network = "mainnet-beta"; },
+    ({ funding }) => { funding.plan.maxFeeLamports = "4999"; },
+    ({ funding }) => { funding.plan.message[0] ^= 1; },
+    ({ funding }) => { delete funding.plan.publicKey; },
+    ({ funding }) => { funding.plan.extra = true; },
+    ({ funding }) => { delete funding.signature; },
+    ({ native }) => { native.recipient = sample.source; },
+    ({ native }) => { native.wire[3000] ^= 1; },
+    ({ native }) => { delete native.lamports; },
+    ({ native }) => { native.sha256 = sha(second); },
+  ]) {
+    const input = approvalInput();
+    edit(input);
+    assert.throws(() => createSolMigrationApproval(first, second, input));
+  }
+  const input = approvalInput();
+  let called = false;
+  Object.defineProperty(input.funding.plan, "source", {
+    get() { called = true; return sample.source; },
+  });
+  assert.throws(() => createSolMigrationApproval(first, second, input));
+  assert.equal(called, false);
+});
+
+test("migration export rejects ambiguous or oversized evidence and preserves unknown order", () => {
+  const first = file(sample.migration);
+  const second = file(sample.record);
+  const exportPair = (a, b) => createSolMigrationApproval(a, b, approvalInput());
+  const oversized = Buffer.alloc(32 * 1024 + 1, 32);
+  first.copy(oversized);
+  assert.equal(exportPair(oversized.subarray(0, -1), second).pair.order, "later-slot");
+  Object.defineProperty(oversized, "byteLength", { value: 1 });
+  assert.throws(() => exportPair(oversized, second));
+  assert.throws(() => exportPair(first, new Uint8ClampedArray(second)));
+  assert.throws(() => exportPair(first, Buffer.from('{"slot":555506,' + second.toString().slice(1))));
+  const sameSlot = { ...sample.record, slot: sample.migration.slot };
+  assert.throws(() => exportPair(first, file(sameSlot)), /order/);
+  assert.throws(
+    () => exportPair(first, file({ ...sameSlot, transactionIndex: null })),
+    { code: "QAVVI_ORDER_UNKNOWN" },
+  );
+  assert.equal(exportPair(first, file({ ...sameSlot, transactionIndex: 1 })).pair.order, "later-index");
+});
+
 test("migration pair links two independently checked receipts without asserting finality", (t) => {
   const fetch = t.mock.method(globalThis, "fetch", () => assert.fail());
   const fundingBytes = jsonBytes(sample.migration);
@@ -296,6 +407,14 @@ test("a valid later ML-DSA transfer from a different payer cannot complete the p
   const checked = inspectEdgenetSettlement(otherPayment, native);
   assert.ok(checked.slot > sample.migration.slot);
   assert.notEqual(checked.feePayer, funding.plan.destination);
+  assert.throws(
+    () => createSolMigrationApproval(
+      jsonBytes(sample.migration),
+      jsonBytes(otherPayment),
+      { funding, native, lastSlot: checked.slot },
+    ),
+    /funded address/,
+  );
   assert.throws(
     () => inspectSolMigrationPair(
       jsonBytes(sample.migration),

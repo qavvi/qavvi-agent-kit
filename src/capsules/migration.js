@@ -2,10 +2,15 @@
 import bs58 from "bs58";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
-import { concatBytes } from "@noble/hashes/utils.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { mainnetGenesis } from "./devnet-rpc.js";
 import { inspectEdgenetSettlement } from "./edgenet-settlement.js";
-import { checkedTransactionIndex, decodeRpcJson } from "./readiness-archive.js";
+import {
+  checkedTransactionIndex,
+  copyArchiveBytes,
+  decodeRpcJson,
+} from "./readiness-archive.js";
 import { checkFinalizedRecord } from "./settlement-record.js";
 import { deriveMlDsa44Address } from "./typed-signers.js";
 import { createTransferMessage, reviewTransfer } from "./transfer.js";
@@ -513,6 +518,75 @@ export function inspectSolMigrationPair(fundingBytes, nativeBytes, expected) {
     order: sameSlot ? "later-index" : "later-slot",
     balanceChangeLamports: String(change),
     finalized: false,
+  });
+}
+
+// Preserve the v1 field order so the same reviewed inputs reproduce the same pin.
+const approvalFields = [
+  "network", "genesisHash", "source", "destination", "publicKey", "message",
+  "recentBlockhash", "lamports", "feeLamports", "maxFeeLamports", "slot",
+];
+const fullPlanFields = [
+  ...approvalFields, "reserveLamports", "sourceAfterLamports", "destinationAfterLamports",
+  "lastValidBlockHeight", "proofExpiresAt", "format", "sourceScheme",
+  "destinationScheme", "destinationProofVerified", "broadcastSupported",
+];
+const digest = (bytes) => bytesToHex(sha256(bytes));
+
+// Only the independently retained terms enter the approval. In particular,
+// a record cannot choose its own recipient, signed bytes or last slot.
+export function createSolMigrationApproval(fundingBytes, paymentBytes, expected) {
+  const { funding, native, lastSlot } = fields(expected, [
+    "funding", "native", "lastSlot",
+  ]);
+  positive(lastSlot);
+  const { plan, signature } = fields(funding, ["plan", "signature"]);
+  const saved = fields(
+    plan,
+    Object.hasOwn(plan, "format") ? fullPlanFields : approvalFields,
+  );
+  const terms = Object.fromEntries(
+    approvalFields.map((name) => [name, saved[name]]),
+  );
+  const payment = fields(native, [
+    "transactionId", "wire", "sender", "recipient", "lamports",
+  ]);
+
+  // Validate sizes before copying. Hash and serialize the same snapshots that
+  // were checked, even when callers use Buffer slices or mutable typed arrays.
+  const first = copyArchiveBytes(fundingBytes, 32 * 1024);
+  const second = copyArchiveBytes(paymentBytes, 32 * 1024);
+  terms.publicKey = copyArchiveBytes(terms.publicKey, 1312);
+  terms.message = copyArchiveBytes(terms.message, 150);
+  payment.wire = copyArchiveBytes(payment.wire, 3898);
+  const pair = inspectSolMigrationPair(first, second, {
+    funding: { plan: terms, signature },
+    native: payment,
+  });
+  check(
+    pair.native.slot <= lastSlot,
+    "Payment exceeds the approved migration window.",
+  );
+
+  const approval = {
+    format: "qavvi.edgenet-migration.v1",
+    funding: {
+      sha256: digest(first),
+      signature,
+      plan: {
+        ...terms,
+        publicKey: encode(terms.publicKey),
+        message: encode(terms.message),
+      },
+    },
+    native: { sha256: digest(second), ...payment, wire: encode(payment.wire) },
+    lastSlot,
+  };
+  const json = JSON.stringify(approval, null, 2) + "\n";
+  return Object.freeze({
+    json,
+    sha256: digest(new TextEncoder().encode(json)),
+    pair,
   });
 }
 

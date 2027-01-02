@@ -98,3 +98,26 @@ console.log(pair.balanceChangeLamports, pair.finalized);
 The inspector checks both signatures and both execution records offline. The funded address must match the native sender and fee payer. A payment in a later slot returns `later-slot`. Within one slot, the payment must have a higher transaction index (`later-index`). Zero is valid. Equal or reversed positions fail. A missing or null index in the same slot throws `QAVVI_ORDER_UNKNOWN`. Keep the two receipts separate until you can establish their order.
 
 `balanceChangeLamports` is the payer's balance just before the payment minus its balance just after funding. A positive or negative difference can reflect intervening activity. Even a difference of `"0"` cannot identify which SOL was spent. The reported slots, indexes and balances come from the supplied records. The result always has `finalized: false` and cannot establish cluster identity or chain finality.
+
+## Export a migration for review
+
+Use `createSolMigrationApproval` from this checkout to prepare one file for the Agent Kit MCP tool and the [Solana Readiness Action](https://github.com/qavvi/solana-readiness-action/tree/f96c2eed47c1234b27d6ecc69faa6d78d6430eb6/migration). The published 0.38.0 packages predate this helper.
+
+Choose `lastSlot` independently as the last reported payment slot you will accept. Keep the approved plan, funding signature, payment terms, signed wire and transaction ID outside the RPC reports. Use the original `planSolMigration` result or exactly the eleven fields of `SolMigrationApprovalPlan`. Pass the public key, message and wire as byte arrays. Never use the reports to reconstruct the expected terms for a real check.
+
+```js
+import { createSolMigrationApproval } from "qavvi-agent-kit/solana/migration";
+
+const candidate = createSolMigrationApproval(fundingBytes, paymentBytes, {
+  funding: { plan, signature },
+  native: { wire, transactionId, sender, recipient, lamports },
+  lastSlot,
+});
+console.log(candidate.pair.order, candidate.pair.finalized);
+```
+
+The helper checks both original files as a pair and requires the reported slots to fall between `plan.slot` and `lastSlot`, inclusive. It throws before returning a file if a check fails. It never writes a file, approves a payment or contacts an RPC.
+
+Review the two records and `candidate.json` on a trusted machine. If accepted, save that string unchanged as UTF-8 in a new `approval.json` file, including the final newline. Keep `candidate.sha256` separately in protected configuration. The digest covers the complete approval, including both original file hashes. Even a whitespace edit changes the affected hash. Never refresh the trusted digest from a candidate checkout.
+
+Give the same three files to both consumers. Use the protected digest for `QAVVI_MIGRATION_APPROVAL_SHA256` in MCP and `approval-sha256` in CI. A matching file can reproduce a review of archived Edgenet transactions. It does not establish that a person approved those terms, that the transfers settled or that the key is still controlled by the same wallet.

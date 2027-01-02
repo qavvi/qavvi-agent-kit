@@ -130,6 +130,34 @@ export function inspectSolMigrationPair(
   },
 ): SolMigrationPair;
 
+/** Original terms required for offline replay. Retain these independently of the RPC. */
+export type SolMigrationApprovalPlan = Pick<SolMigrationPlan,
+  | "network" | "genesisHash" | "source" | "destination" | "publicKey" | "message"
+  | "recentBlockhash" | "lamports" | "feeLamports" | "maxFeeLamports" | "slot"
+>;
+
+/** Verify both original records offline and propose a v1 file for operator review.
+ * This neither signs nor saves anything. Pin the returned digest independently. */
+export function createSolMigrationApproval(
+  fundingBytes: Uint8Array,
+  paymentBytes: Uint8Array,
+  expected: {
+    readonly funding: {
+      readonly plan: SolMigrationPlan | SolMigrationApprovalPlan;
+      readonly signature: string;
+    };
+    readonly native: EdgenetSettlementInput;
+    /** Last acceptable reported payment slot, inclusive. */
+    readonly lastSlot: number;
+  },
+): Readonly<{
+  /** Exact UTF-8 file text including its final newline. */
+  json: string;
+  /** Lowercase SHA-256 hex digest of that text. */
+  sha256: string;
+  pair: SolMigrationPair;
+}>;
+
 /** Verify a finalized Edgenet transfer against a trusted plan. A missing
  * transaction at the pinned RPC throws QAVVI_NOT_FINALIZED. */
 export function verifySolMigrationSettlement(

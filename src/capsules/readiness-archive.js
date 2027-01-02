@@ -70,16 +70,25 @@ const viewType = Object.getOwnPropertyDescriptor(
   Symbol.toStringTag,
 ).get;
 
+function boundedBytes(bytes, limit) {
+  if (viewType.call(bytes) !== "Uint8Array") throw Error();
+  const size = byteLength.call(bytes);
+  if (!size || size > limit) throw Error();
+  return bytes;
+}
+
+// Keep one private copy for callers that both verify and hash a view.
+export function copyArchiveBytes(bytes, limit) {
+  return new Uint8Array(boundedBytes(bytes, limit));
+}
+
 function decodeUniqueJson(
   bytes,
   limit,
   { fields, arrays, maxStructure, ignoreBOM = false } = {},
 ) {
-  if (viewType.call(bytes) !== "Uint8Array") throw Error();
-  const size = byteLength.call(bytes);
-  if (!size || size > limit) throw Error();
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM }).decode(
-    bytes,
+    boundedBytes(bytes, limit),
   );
   let members = countMembers(text, maxStructure);
   const inexactArrays = new WeakSet();

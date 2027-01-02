@@ -284,7 +284,7 @@ Leave all four settings unset to keep the tool hidden. Partial settings stop sta
 
 Retain the original [migration plan](migration.md), funding signature, signed payment bytes and approved payment terms separately. Save each original base64 `getTransaction` result as UTF-8 JSON without its RPC envelope (32 KiB each). Independently review both files before recording their SHA-256 digests. Keep the approval file's own digest outside the evidence directory in trusted operator configuration. Never let an agent or a receipt supply the approval.
 
-The approval is UTF-8 JSON up to 16 KiB. Use exactly these fields, with lowercase hex digests and canonical padded base64 for binary data.
+Use the [offline SDK exporter](migration.md#export-a-migration-for-review) to check both files and prepare the approval for review. Supply your own final slot limit. The exporter produces UTF-8 JSON up to 16 KiB with exactly these fields, lowercase hex digests and canonical padded base64 for binary data.
 
 | Field | Value |
 | --- | --- |
