@@ -21,6 +21,25 @@ const paths = [
   ["snapshot", snapshot, guard.verifyGuardedOrderSnapshot, guard.verifyGuardedOrderSnapshotBytes],
 ];
 
+test("an inherited transaction index cannot supply a missing position", () => {
+  const prior = Object.getOwnPropertyDescriptor(Object.prototype, "transactionIndex");
+  let reads = 0;
+  try {
+    Object.defineProperty(Object.prototype, "transactionIndex", {
+      configurable: true,
+      get() { reads++; return 0; },
+    });
+    for (const [, input, , verify] of paths) {
+      const report = verify({ ...input, resultBytes: raw, resultSha256 });
+      assert.ok(!Object.hasOwn(report, "transactionIndex"));
+    }
+    assert.equal(reads, 0);
+  } finally {
+    if (prior) Object.defineProperty(Object.prototype, "transactionIndex", prior);
+    else delete Object.prototype.transactionIndex;
+  }
+});
+
 test("an inherited block time cannot turn a missing observation into a match", () => {
   const { now } = JSON.parse(snapshot.snapshotJson);
   const input = { ...snapshot, resultBytes: raw, resultSha256 };
@@ -73,6 +92,23 @@ test("required block time must match the pinned snapshot in the exact approved b
 });
 
 for (const [name, input, verifyObject, verifyBytes] of paths) {
+  test(name + " keeps reported positions bound to the exact result bytes", () => {
+    // Synthetic edits to a VM report. The original capture has no position.
+    const bytes = (token) => Buffer.from(text.replace("{", '{"transactionIndex":' + token + ','));
+    const pinned = (resultBytes) => ({ ...input, resultBytes, resultSha256: hash(resultBytes) });
+    const original = verifyObject({ ...input, record });
+    const zero = pinned(bytes("0"));
+    assert.deepEqual(verifyBytes(zero), {
+      ...original, transactionIndex: 0, resultDigestChecked: true, resultSha256: zero.resultSha256,
+    });
+    assert.throws(() => verifyBytes({ ...zero, resultSha256 }));
+    assert.throws(() => verifyBytes({ ...zero, resultBytes: bytes("1") }));
+    for (const value of [
+      '0,"transactionIndex":0', '1,"transactionInde\\u0078":0',
+      "-0", "1e0", "0.00000000000000001", "1.00000000000000001", "9007199254740993",
+    ]) assert.throws(() => verifyBytes(pinned(bytes(value))));
+  });
+
   test(name + " verifies only the supplied view, with optional exact identity", (t) => {
     const network = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected network"));
     const original = verifyObject({ ...input, record });

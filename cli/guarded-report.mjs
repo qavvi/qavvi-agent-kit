@@ -38,12 +38,17 @@ function readPurchase(orderFile, resultFile, orderSha256, resultPin) {
   };
 }
 
+// Only the verifier's own observations may appear in a CLI or agent summary.
+function optional(verified, key) {
+  return Object.hasOwn(verified, key) ? { [key]: verified[key] } : {};
+}
+
 function summary(verified, orderSha256) {
   // Nothing from free-form fields in a report should enter an agent's context.
   return {
     orderSha256,
     resultSha256: verified.resultSha256,
-    ...(verified.resultDigestChecked && { resultDigestChecked: true }),
+    ...optional(verified, "resultDigestChecked"),
     version: verified.version,
     scope: verified.evidence,
     feeFreeRehearsal: verified.feeLamports === "0",
@@ -53,8 +58,9 @@ function summary(verified, orderSha256) {
     finalityVerified: verified.finalityVerified,
     custodyVerified: verified.custodyVerified,
     slot: verified.slot,
+    ...optional(verified, "transactionIndex"),
     feeLamports: verified.feeLamports,
-    ...(verified.exactFeeMatched === true ? { exactFeeMatched: true } : {}),
+    ...optional(verified, "exactFeeMatched"),
     buyerDebitLamports: verified.buyerDebitLamports,
     lamports: verified.lamports,
     amount: verified.amount,

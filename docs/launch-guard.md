@@ -98,6 +98,24 @@ On success, both commands print `resultSha256`. Only a successful pinned check a
 
 A matching digest cannot prove that the reporter told the truth, that the program ran or that the trade settled. For example, the balance check accepts slots within the approved window. The snapshot check also requires the exact slot of the capture.
 
+### Compare a reported transaction position
+
+In this checkout the SDK, CLI and both Launch Guard MCP tools preserve a known top-level `transactionIndex` alongside `slot`. This change is pending release. The index must be a nonnegative safe JSON integer. Zero is the first position. A missing or null index leaves the field out of the summary. The original result digest still distinguishes those two files.
+
+If your review requires a specific position, keep the expected slot and index separately. After [checking the pinned bytes](#check-a-report-in-a-browser), reject missing or different positions before comparing other observations.
+
+```js
+function matchesPosition(report, expectedSlot, expectedIndex) {
+  return Object.hasOwn(report, "resultDigestChecked") &&
+    report.resultDigestChecked === true &&
+    report.slot === expectedSlot &&
+    Object.hasOwn(report, "transactionIndex") &&
+    Object.is(report.transactionIndex, expectedIndex);
+}
+```
+
+The bank snapshot includes a slot. It supplies no independent transaction index. Matching a reporter's position cannot establish inclusion or finality. The local VM runs instructions in isolation and produces no transaction index.
+
 ### Require a matching block time
 
 If your workflow needs a second timestamp for the lock deadline, use `verify-snapshot` with `--require-block-time` after the result pin. Keep the variables from [the pinned example](#pin-the-exact-balance-report).

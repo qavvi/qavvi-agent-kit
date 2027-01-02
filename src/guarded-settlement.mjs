@@ -1,5 +1,6 @@
 // Offline comparison only. Both signatures cover the message, not its RPC
 // metadata. An unchanged vault amount cannot establish custody or a horizon.
+import { checkedTransactionIndex } from "./capsules/readiness-archive.js";
 import { inspectReadiness } from "./capsules/readiness-inspect.js";
 import { amount, fields } from "./capsules/wire.js";
 import { verifyGuardedSale, verifyGuardedSaleV2 } from "./guarded-sale.mjs";
@@ -53,8 +54,17 @@ function inspectRecord(record, tx, encoded, condition) {
   const result = object(
     record,
     ["slot", "version", "transaction", "meta"],
-    ["blockTime", "signature", "transactionId", "accountKeys"],
+    [
+      "blockTime",
+      "transactionIndex",
+      "signature",
+      "transactionId",
+      "accountKeys",
+    ],
   );
+  // The reported position is unsigned. Neither a snapshot nor a signature
+  // establishes a transaction's place within the slot.
+  const transactionIndex = checkedTransactionIndex(result, false);
   const slot = unsigned(result.slot);
   check(
     slot > 0n && slot >= condition.slot && slot <= condition.validUntilSlot,
@@ -125,7 +135,12 @@ function inspectRecord(record, tx, encoded, condition) {
   }
   // A missing time must stay unavailable even if a host defines a default.
   const blockTime = Object.hasOwn(result, "blockTime") ? result.blockTime : null;
-  return { slot: Number(slot), meta, blockTime: blockTime ?? null };
+  return {
+    slot: Number(slot),
+    transactionIndex,
+    meta,
+    blockTime: blockTime ?? null,
+  };
 }
 
 // Approval and replay must parse the same policy. A present but invalid quote
@@ -307,7 +322,7 @@ export function reconcileGuardedSale(input) {
     minLocked: condition.minLocked,
   };
   const encoded = btoa(String.fromCharCode(...bytes));
-  const { slot, meta, blockTime } = inspectRecord(
+  const { slot, transactionIndex, meta, blockTime } = inspectRecord(
     record,
     tx,
     encoded,
@@ -331,6 +346,7 @@ export function reconcileGuardedSale(input) {
     version: tx.version,
     transactionId: tx.transactionId,
     slot,
+    ...(transactionIndex === undefined ? {} : { transactionIndex }),
     ...sale,
     ...payment,
     vaultBalance,

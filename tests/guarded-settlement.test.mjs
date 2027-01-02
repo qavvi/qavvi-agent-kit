@@ -86,6 +86,34 @@ for (const typed of [false, true]) {
     );
   }
 
+  test((typed ? "v2" : "legacy") + " preserves only exact reported positions", () => {
+    const input = fixture({ typed });
+    const { record } = input;
+    const baseline = verify(input);
+    const inspect = (detail) => verify({ ...input, record: detail });
+    assert.ok(!Object.hasOwn(baseline, "transactionIndex"));
+    assert.deepEqual(inspect({ ...record, transactionIndex: null }), baseline);
+    for (const transactionIndex of [0, 17, Number.MAX_SAFE_INTEGER]) {
+      assert.deepEqual(inspect({ ...record, transactionIndex }), {
+        ...baseline, transactionIndex,
+      });
+    }
+    for (const transactionIndex of [
+      undefined, "0", true, -0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, NaN, [], {},
+    ]) assert.throws(() => inspect({ ...record, transactionIndex }));
+
+    let reads = 0;
+    assert.throws(() => inspect({
+      ...record, get transactionIndex() { reads++; return 0; },
+    }));
+    assert.equal(reads, 0);
+    assert.throws(() => inspect(Object.defineProperty({ ...record }, "transactionIndex", { value: 0 })));
+    assert.throws(() => inspect({
+      ...record, transactionIndex: 0, meta: { ...record.meta, transactionIndex: 1 },
+    }));
+    assert.throws(() => inspect({ ...record, transactionIndex: 0, slot: input.condition.validUntilSlot + 1 }));
+  });
+
   test(
     (typed ? "v2" : "legacy") +
       " rechecks independent signer approvals, policy, conditions and quote",

@@ -48,6 +48,8 @@ function readCapture(token, outcome) {
     fields(capture, ["result", "snapshot", "source", "synthetic"]);
     assert.equal(capture.synthetic, true);
     assert.equal(capture.source, "mollusk");
+    // This VM runs instructions in isolation and cannot report a block position.
+    assert.ok(!Object.hasOwn(capture.result, "transactionIndex"));
     assert.equal(capture.snapshot.programSha256, programSha256);
     assert.equal(capture.result.slot, capture.snapshot.slot);
     return capture;

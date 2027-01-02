@@ -24,6 +24,7 @@ export interface GuardedSaleSettlementInput {
    * complete pre/post SOL and token balances, and an empty innerInstructions array.
    * Slot, lamports, fee and compute/cost units accept safe integers or decimal strings.
    * Token amounts require decimal strings. Indices and decimals require numbers.
+   * An absent or null top-level transactionIndex means unknown.
    */
   readonly record: unknown;
 }
@@ -39,6 +40,8 @@ export interface GuardedSaleSettlement {
   /** Legacy buyer signature or the kit's v2 message identifier. */
   readonly transactionId: string;
   readonly slot: number;
+  /** Unsigned position reported within the slot. Omitted when unknown. Zero is valid. */
+  readonly transactionIndex?: number;
   readonly buyer: string;
   readonly seller: string;
   readonly source: string;

@@ -72,6 +72,30 @@ const pinnedInbox = (directory) => ({
 const balanceError = "Invalid Launch Guard balance inbox or pins.";
 const balanceFailure = "Could not verify the local guarded purchase.";
 
+test("both agent tools retain a pinned position of zero and refuse a changed position", async (t) => {
+  const dir = inbox(t);
+  const result = file(dir, "result");
+  const original = read(result);
+  const bytes = JSON.stringify({ ...original, transactionIndex: 0 });
+  writeFileSync(result, bytes);
+  writeFileSync(join(dir, "pins.json"), JSON.stringify([{ ...pins, resultSha256: hash(bytes) }]));
+  const config = pinnedInbox(dir);
+  const client = await connect(t, config, { guardInbox: config });
+  for (const tool of [balance, name]) {
+    const response = await call(client, { orderSha256 }, tool);
+    const summary = JSON.parse(response.content[0].text);
+    assert.equal(summary.transactionIndex, 0);
+    assert.equal(summary.resultDigestChecked, true);
+    assert.equal(summary.finalityVerified, false);
+    assert.equal(summary.executionVerified, false);
+    const override = await call(client, { orderSha256, transactionIndex: 1 }, tool);
+    assert.equal(override.isError, true);
+  }
+  writeFileSync(result, JSON.stringify({ ...original, transactionIndex: 1 }));
+  await rejected(client);
+  assert.equal((await call(client, { orderSha256 }, balance)).isError, true);
+});
+
 test("pinned balance checks match CLI output without claiming a lock or execution", async (t) => {
   const dir = inbox(t);
   const client = await connect(t, dir, { guardInbox: pinnedInbox(dir) });

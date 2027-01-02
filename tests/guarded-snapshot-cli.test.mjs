@@ -92,6 +92,36 @@ test("verify-snapshot reports an unavailable block time when the fixture omits i
   assert.deepEqual(summary, report);
 });
 
+test("summaries never inherit a position, digest check or fee match from the host", () => {
+  const keys = ["transactionIndex", "resultDigestChecked", "exactFeeMatched"];
+  const prior = keys.map((key) => Object.getOwnPropertyDescriptor(Object.prototype, key));
+  let reads = 0;
+  try {
+    for (const key of keys) {
+      Object.defineProperty(Object.prototype, key, {
+        configurable: true,
+        get() { reads++; return key === "transactionIndex" ? 0 : true; },
+      });
+    }
+    for (const [verify, files] of [
+      [verifyPurchaseFiles, args.slice(0, 3)],
+      [verifyPurchaseSnapshotFiles, args],
+    ]) {
+      const report = verify(...files);
+      for (const key of keys) assert.ok(!Object.hasOwn(report, key), key);
+      assert.deepEqual(verify(...files, balances.resultSha256), {
+        ...report, resultDigestChecked: true,
+      });
+    }
+    assert.equal(reads, 0);
+  } finally {
+    keys.forEach((key, i) => {
+      if (prior[i]) Object.defineProperty(Object.prototype, key, prior[i]);
+      else delete Object.prototype[key];
+    });
+  }
+});
+
 for (const [command, files, verify] of [
   ["verify", args.slice(0, 3), verifyPurchaseFiles],
   ["verify-snapshot", args, verifyPurchaseSnapshotFiles],

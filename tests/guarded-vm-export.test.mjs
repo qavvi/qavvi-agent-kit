@@ -77,6 +77,16 @@ test("reject repeated nested fields before exporting a normalized success", (t) 
   reject(/Invalid spl success capture/);
 });
 
+test("an instruction rehearsal cannot supply a block position", (t) => {
+  const { save, reject } = rehearsal(t);
+  for (const [name, capture] of [["failure", failure], ["success", success]]) {
+    const changed = structuredClone(capture);
+    changed.result.transactionIndex = 0;
+    save("spl-" + name, JSON.stringify(changed));
+    reject(new RegExp("Invalid spl " + name + " capture"));
+  }
+});
+
 test("reject a fractional rollback slot that rounds to 1000", (t) => {
   const { save, reject } = rehearsal(t);
   const raw = JSON.stringify(failure);
