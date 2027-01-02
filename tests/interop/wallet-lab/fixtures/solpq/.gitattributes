@@ -1,0 +1,2 @@
+# Replays check the original file digests before parsing.
+*.json text eol=lf

@@ -55,16 +55,12 @@ The sponsor tests make fresh synthetic transfers using web3.js with temporary si
 
 The [stable result](solpq-result.json) comes only from `inspectReadiness` in [@qavvi/capsules 0.37.0](https://www.npmjs.com/package/@qavvi/capsules/v/0.37.0). The preview dependencies do no work in this script. All seven transaction IDs and signature sets match, including four v2 records. Both 8 KiB size fixtures verify. The three 12 KiB fixtures exceed this reader's 8 KiB limit. The v2 controls include six accepted examples and 18 rejected inputs. This checks the reader and verifier. SolPQ determines its own index coverage and scores.
 
-From the lab directory, obtain the three [public SolPQ data files](https://github.com/0xNyk/solana-pq-readiness/tree/ec23a4369bff09bde0d5c08e694eb86d8dc1ef7f/compat). The script checks their SHA-256 digests before parsing them. To repeat the offline part with your own pinned checkout, pass its compat directory to the script instead.
+After installing the lab dependencies, run the same offline check as CI from this directory. The [three archived files](fixtures/solpq) are unchanged copies of the public `compat` data from 0xNyk's `solana-pq-readiness` revision `ec23a4369bff09bde0d5c08e694eb86d8dc1ef7f` under the [MIT license](fixtures/solpq/LICENSE). The script checks each file's SHA-256 digest before parsing it. To compare your own copy of that revision, replace `fixtures/solpq` with its `compat` directory.
 
 ```sh
-fixtures=$(mktemp -d)
-rev=ec23a4369bff09bde0d5c08e694eb86d8dc1ef7f
-for name in wires sizes invalid; do
-  curl -fsS "https://raw.githubusercontent.com/0xNyk/solana-pq-readiness/$rev/compat/$name.json" -o "$fixtures/$name.json"
-done
-node solpq.mjs "$fixtures" > "$fixtures/observed.json"
-diff -u solpq-result.json "$fixtures/observed.json"
+observed=$(mktemp)
+node solpq.mjs fixtures/solpq > "$observed"
+diff -u solpq-result.json "$observed"
 ```
 
 ## Integrate the lab into a wallet

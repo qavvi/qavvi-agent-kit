@@ -26,16 +26,10 @@ jobs:
           cmp matrix-result.json "$RUNNER_TEMP/matrix.json"
       - name: Replay signed payment channel sizes
         run: node --test tests/interop/payment-channels/*.test.mjs
-      - name: Check the released reader against pinned public SolPQ data
+      - name: Replay the pinned SolPQ files offline with the released reader
         working-directory: tests/interop/wallet-lab
         run: |
-          rev=ec23a4369bff09bde0d5c08e694eb86d8dc1ef7f
-          for name in wires sizes invalid; do
-            curl --fail --silent --show-error --retry 3 --max-time 30 \
-              "https://raw.githubusercontent.com/0xNyk/solana-pq-readiness/$rev/compat/$name.json" \
-              -o "$RUNNER_TEMP/$name.json"
-          done
-          node solpq.mjs "$RUNNER_TEMP" > "$RUNNER_TEMP/observed.json"
+          node solpq.mjs fixtures/solpq > "$RUNNER_TEMP/observed.json"
           diff -u solpq-result.json "$RUNNER_TEMP/observed.json"
   go:
     runs-on: ubuntu-latest
