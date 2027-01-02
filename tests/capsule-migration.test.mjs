@@ -359,6 +359,12 @@ test("migration export rejects ambiguous or oversized evidence and preserves unk
   const first = file(sample.migration);
   const second = file(sample.record);
   const exportPair = (a, b) => createSolMigrationApproval(a, b, approvalInput());
+  const changed = structuredClone(sample.record);
+  delete changed.meta.computeUnitsConsumed;
+  changed.meta.loadedAccountsDataSize = 65_537;
+  assert.throws(() => exportPair(first, file(changed)));
+  changed.meta.loadedAccountsDataSize--;
+  assert.equal(exportPair(first, file(changed)).pair.order, "later-slot");
   const oversized = Buffer.alloc(32 * 1024 + 1, 32);
   first.copy(oversized);
   assert.equal(exportPair(oversized.subarray(0, -1), second).pair.order, "later-slot");

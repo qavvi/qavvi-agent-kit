@@ -8,6 +8,7 @@ import { edgenetReadRpc } from "../../src/capsules/devnet-rpc.js";
 import { copyEvidence } from "../../src/capsules/public-envelope.js";
 import {
   benchmarkByteLimit,
+  checkLoadedAccountsDataSize,
   checkResult,
   decodeBenchmarkJson,
   ownField,
@@ -37,7 +38,6 @@ function verifyWire({
   recipient,
   lamports,
   transactionId,
-  computeUnitsConsumed,
 }) {
   const native = scheme === "mlDsa44";
   const size = native ? 3898 : 215;
@@ -63,8 +63,7 @@ function verifyWire({
         signed.transactionId === transactionId,
       "Native transfer mismatch.",
     );
-    checkEdgenetCompute(wire, computeUnitsConsumed);
-    return;
+    return wire;
   }
   const signature = wire.subarray(1, 65);
   const message = wire.subarray(65);
@@ -94,6 +93,7 @@ function verifyWire({
     ed25519.verify(signature, message, key, { zip215: false }),
     "Invalid Ed25519 signature.",
   );
+  return wire;
 }
 
 function balances(values, payer, recipient) {
@@ -121,6 +121,7 @@ function verifyRecord(record, expected) {
   );
   const {
     scheme,
+    wire,
     wireBase64,
     slot,
     computeUnitsConsumed,
@@ -158,6 +159,10 @@ function verifyRecord(record, expected) {
       ),
     "Execution status, fee, compute units or running balances differ.",
   );
+  // Check each observation against the verified wire, even without CU data.
+  if (scheme === "mlDsa44")
+    checkEdgenetCompute(wire, computeUnitsConsumed, meta);
+  else checkLoadedAccountsDataSize(meta);
   check(
     empty(meta.loadedAddresses?.readonly) &&
       empty(meta.loadedAddresses?.writable) &&
@@ -171,7 +176,7 @@ function verifyRecord(record, expected) {
   );
 }
 
-function snapshot(transfer, payerBefore, recipientBefore) {
+function snapshot(transfer, wire, payerBefore, recipientBefore) {
   const {
     scheme,
     wireBase64,
@@ -182,6 +187,7 @@ function snapshot(transfer, payerBefore, recipientBefore) {
   } = transfer;
   const expected = {
     scheme,
+    wire,
     wireBase64,
     transactionId,
     slot,
@@ -229,8 +235,7 @@ function inspectRun(run) {
       ownField(record?.meta, "computeUnitsConsumed") ?? null,
     wireBase64: record?.transaction?.[0],
   };
-  verifyWire(setup);
-  const records = [snapshot(setup, faucetLamports, 0)];
+  const records = [snapshot(setup, verifyWire(setup), faucetLamports, 0)];
   const balance = { ed25519: transferLamports, mlDsa44: transferLamports };
   let received = 0;
   for (const attempt of run.attempts) {
@@ -244,12 +249,13 @@ function inspectRun(run) {
       "signMs",
       "verifyMs",
     ];
+    let wire;
     if (attempt.wireBase64 !== null) {
       check(
         prepared.every((key) => attempt[key] !== null),
         "Incomplete signed transfer.",
       );
-      verifyWire(attempt);
+      wire = verifyWire(attempt);
       check(
         attempt.transactionId !== transactionId &&
           attempt.transactionId !== airdrop,
@@ -278,7 +284,7 @@ function inspectRun(run) {
       slot > records.at(-1).slot && feeLamports === edgenetFee,
       "Unexpected transfer order or fee.",
     );
-    records.push(snapshot(attempt, balance[scheme], received));
+    records.push(snapshot(attempt, wire, balance[scheme], received));
     balance[scheme] -= lamports + edgenetFee;
     received += lamports;
   }
@@ -365,7 +371,7 @@ export async function verifyBenchmark(input, options = {}) {
   const { run, records, summary } = inspectBenchmark(input);
   const verifiedTransfers = records.length - 1;
   const failedAttempts = run.attempts.length - verifiedTransfers;
-  // All expected record fields are local primitives before the first await.
+  // Keep expected fields and verified wire copies private across awaits.
   if (rpc) await recheck(records, onProgress);
   return {
     ...(pinned ? { archiveSha256: settings.expectedSha256 } : {}),

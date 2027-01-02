@@ -82,7 +82,8 @@ export interface ReadinessExecution {
  * An absent or null transactionIndex means unknown. Zero is valid.
  * Only v1 snapshots also accept canonical unsigned decimal strings for slot,
  * transactionIndex, fee, compute units and lamport balances. All must fit
- * nonnegative safe integers.
+ * nonnegative safe integers. A reported meta.loadedAccountsDataSize must
+ * be a numeric uint32. Success must fit any signed account data limit.
  * A snapshot cannot prove the network, slot, execution or finality. */
 export function verifyReadinessExecution(
   wire: Uint8Array,
@@ -108,8 +109,9 @@ export interface ReadinessTransferPairReport extends ReadinessBudgetReport {
 }
 
 /** Replay two numeric snapshots against the same signed bytes, order and fee
- * ceiling. Requires equal slots, positions, fees, compute and every pre/post
- * lamport balance. Missing and null positions or compute counts are unknown.
+ * ceiling. Requires equal slots, positions, fees, compute, loaded byte counts
+ * and every pre/post lamport balance. Missing and null counts or positions
+ * are unknown.
  * Use parseReadinessRecord on both files. Agreement cannot establish source
  * independence, block inclusion or finality. Makes no RPC requests. */
 export function verifyReadinessTransferPair(

@@ -28,7 +28,7 @@ node examples/solana/edgenet-swap.mjs --settlement
 
 The standalone SDK also provides `npx --no-install qavvi-verify-edgenet-swap` with the same optional flag. Neither command uses a wallet.
 
-In this checkout, offline settlement, RPC verification and `lookupEdgenetSwap` check the same signed limit of 200,000 CU for the entire exchange. The archived swap reports 255 CU. A report of 200,001 CU fails even if both transfers balance. A missing or null count stays unknown. This consistency check does not measure execution independently. Capsules 0.38.0 predates it.
+In this checkout, offline settlement, RPC verification and `lookupEdgenetSwap` check the same signed limit of 200,000 CU for the entire exchange. The archived swap reports 255 CU. A report of 200,001 CU fails even if both transfers balance. The same readers check `meta.loadedAccountsDataSize` against the signed limit of 1,048,576 bytes, even without a CU count. A missing or null count stays unknown. This consistency check does not measure execution independently. Capsules 0.38.0 predates it.
 
 The default check independently reconstructs both transactions from pinned terms and checks four signatures across the two transactions. It reconciles the setup balances and exchange deltas, including fees and raw token amounts. It reports `finalized: false` because a snapshot cannot establish finality. The faucet ID is informational. The verifier starts with the funded sponsor's pre-setup balance.
 
@@ -50,9 +50,9 @@ export function compareSwap(record, reference, { wire, transactionId, terms }) {
 }
 ```
 
-Both records must match the signed bytes, terms and fixed fee. The SDK checks the slot, transaction index, compute usage, all seven accounts' starting and ending lamports and both token accounts' raw balances. It matches the token rows by account index and checks owner, program, mint and decimals. Row order, display amounts and logs do not determine agreement. The swap reader rejects unexpected return data, extra lookup fields and negative zero balances.
+Both records must match the signed bytes, terms and fixed fee. The SDK checks the slot, transaction index, compute usage, loaded account byte count, all seven accounts' starting and ending lamports and both token accounts' raw balances. It matches the token rows by account index and checks owner, program, mint and decimals. Row order, display amounts and logs do not determine agreement. The swap reader rejects unexpected return data, extra lookup fields and negative zero balances.
 
-An absent or null index or compute count matches only another unknown value. Zero counts as reported. A mismatch throws. A successful report includes `swapReferenceMatched: true`, `transactionIndex` and `computeUnitsConsumed`. It keeps `finalized: false` and `independentSourcesVerified: false`. Two copies of one record can agree. This method checks the exchange alone. The example above also checks the separate setup.
+An absent or null index, compute count or byte count matches only another unknown value. Zero counts as reported. A mismatch throws. A successful report includes `swapReferenceMatched: true`, `transactionIndex` and `computeUnitsConsumed`. It keeps `finalized: false` and `independentSourcesVerified: false`. Two copies of one record can agree. This method checks the exchange alone. The example above also checks the separate setup.
 
 ## Integrate the read-only SDK
 

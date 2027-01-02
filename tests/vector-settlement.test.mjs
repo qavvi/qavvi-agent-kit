@@ -84,6 +84,7 @@ test("raw RPC numbers and a different ordering of balance rows match the archive
     m.postBalances = m.postBalances.map(Number);
     m.preTokenBalances.reverse();
     m.postTokenBalances.reverse();
+    m.loadedAccountsDataSize = 64 * 1024 * 1024;
     delete m.status;
     delete m.loadedAddresses;
     // Ignore untrusted display strings. Only integer base units are evidence.
@@ -192,6 +193,8 @@ test("only the exact signed v1 transaction and a successful observation within i
     { status: { Ok: false } },
     { computeUnitsConsumed: 1400001 },
     { computeUnitsConsumed: "-1" },
+    { loadedAccountsDataSize: 64 * 1024 * 1024 + 1 },
+    { loadedAccountsDataSize: "1" },
     { loadedAddresses: { writable: [], readonly: [policy.wallet] } },
     { rewards: [{ lamports: 1 }] },
   ])

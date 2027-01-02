@@ -215,12 +215,14 @@ test("the offline pair binds both sides to the approved bytes, terms and ID", ()
   });
 });
 
-test("reported zero stays distinct from unknown position and compute", () => {
+test("reported zero stays distinct from unknown position, compute and loaded bytes", () => {
   const first = structuredClone(record);
   const second = structuredClone(record);
   const compare = () => verifyEdgenetSwapPair(first, second, expected);
   delete first.transactionIndex;
   delete first.meta.computeUnitsConsumed;
+  delete first.meta.loadedAccountsDataSize;
+  second.meta.loadedAccountsDataSize = null;
   second.transactionIndex = second.meta.computeUnitsConsumed = null;
   const unknown = compare();
   assert.equal(unknown.transactionIndex, null);
@@ -231,6 +233,9 @@ test("reported zero stays distinct from unknown position and compute", () => {
   second.meta.computeUnitsConsumed = 0;
   assert.throws(compare, /disagree/);
   first.meta.computeUnitsConsumed = 0;
+  second.meta.loadedAccountsDataSize = 0;
+  assert.throws(compare, /disagree/);
+  first.meta.loadedAccountsDataSize = 0;
   assert.equal(compare().computeUnitsConsumed, 0);
 });
 
@@ -239,6 +244,8 @@ test("two consistent swap deltas still require identical absolute balances and p
     row => { row.slot++; },
     row => { row.transactionIndex++; },
     row => { row.meta.computeUnitsConsumed++; },
+    row => { row.meta.loadedAccountsDataSize++; },
+    row => { delete row.meta.loadedAccountsDataSize; },
     ...record.meta.preBalances.map((_, i) => ({ meta }) => {
       meta.preBalances[i]++;
       meta.postBalances[i]++;

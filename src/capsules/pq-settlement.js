@@ -126,7 +126,8 @@ function readSigned(bytes, expected) {
       expected.outputVault === accounts[7],
   );
   return {
-    keys, validUntil: Number(validUntil), computeUnitLimit: units,
+    keys, validUntil: Number(validUntil),
+    config: { mask, computeUnitLimit: units, loadedAccountsDataSizeLimit: limit },
     accounts, data, raydium: ix.program,
   };
 }
@@ -338,7 +339,7 @@ export async function verifyDevnetPqSwapSettlement({
     wire: signed,
     firstSlot: 1,
     lastSlot: path.validUntil,
-    computeUnitLimit: path.computeUnitLimit,
+    config: path.config,
     feeCap: cap,
   });
   const amountOut = checkRaydiumBalances(meta, path, expected);

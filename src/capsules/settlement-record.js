@@ -284,15 +284,15 @@ function checkStaticMeta(meta, computeUnitLimit) {
   requireValue(empty(meta.rewards));
 }
 
-// Both fixed v1 swap profiles sign a compute limit and use only static keys.
+// Both fixed v1 swap profiles sign compute and loaded account data limits.
 // Their callers verify the wire and approval separately, then reconcile the
 // profile-specific token movements and inner calls against this same result.
 export function checkV1SwapRecord(
   input,
-  { signature, wire, firstSlot, lastSlot, computeUnitLimit, feeCap },
+  { signature, wire, firstSlot, lastSlot, config, feeCap },
 ) {
   const { slot, version, transaction, meta } = executionRecord(
-    input, { transactionId: signature }, false,
+    input, { transactionId: signature, config }, false,
   );
   requireValue(
     version === 1 &&
@@ -312,7 +312,7 @@ export function checkV1SwapRecord(
       BigInt(meta.fee) <= feeCap,
     "Unconfirmed swap execution or network fee above the cap.",
   );
-  checkStaticMeta(meta, computeUnitLimit);
+  checkStaticMeta(meta, config.computeUnitLimit);
   return { slot, meta };
 }
 

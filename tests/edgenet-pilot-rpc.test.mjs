@@ -61,10 +61,25 @@ function fixture(t, record, transactionId) {
 
 const preflight = ["getGenesisHash", "simulateTransaction"];
 const observed = [...preflight, "sendTransaction", "getTransaction"];
-for (const [name, archive, limit] of [
-  ["transfer", transfer, 20_000],
-  ["swap", swap, 200_000],
+for (const [name, archive, limit, sizeLimit] of [
+  ["transfer", transfer, 20_000, 65_536],
+  ["swap", swap, 200_000, 1_048_576],
 ]) {
+  test(`Edgenet ${name} checks loaded bytes on each side of the mocked send`, async (t) => {
+    const { sim, meta, calls, run } = fixture(t, archive.record, archive.transactionId);
+    sim.loadedAccountsDataSize = sizeLimit + 1;
+    await assert.rejects(run(), /account data/);
+    assert.deepEqual(calls, preflight);
+    sim.loadedAccountsDataSize = sizeLimit;
+    delete meta.computeUnitsConsumed;
+    meta.loadedAccountsDataSize = sizeLimit + 1;
+    await assert.rejects(run(), /account data/);
+    assert.deepEqual(calls, observed);
+    meta.loadedAccountsDataSize = sizeLimit;
+    assert.equal((await run()).meta.loadedAccountsDataSize, sizeLimit);
+    assert.deepEqual(calls, observed);
+  });
+
   test(`Edgenet ${name} checks the signed limit before sending and after observation`, async (t) => {
     const { sim, meta, calls, run } = fixture(
       t,
@@ -90,14 +105,17 @@ for (const [name, archive, limit] of [
 }
 
 test("ambiguous RPC counts cannot become valid compute measurements during parsing", async (t) => {
-  const { run, edits, calls } = fixture(
+  const { run, edits, calls, sim, meta } = fixture(
     t,
     transfer.record,
     transfer.transactionId,
   );
+  sim.loadedAccountsDataSize = meta.loadedAccountsDataSize = 150;
   for (const [method, key] of [
     ["simulateTransaction", "unitsConsumed"],
     ["getTransaction", "computeUnitsConsumed"],
+    ["simulateTransaction", "loadedAccountsDataSize"],
+    ["getTransaction", "loadedAccountsDataSize"],
   ]) {
     const field = JSON.stringify(key) + ":150";
     for (const replacement of [

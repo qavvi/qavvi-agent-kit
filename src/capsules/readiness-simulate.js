@@ -1,7 +1,7 @@
 // Only local signature checks and the two read-only RPC methods below.
 // Every transaction signature is removed before the first network request.
 import { edgenetGenesis } from "./edgenet.js";
-import { decodeRpcJson } from "./readiness-archive.js";
+import { checkLoadedAccountsDataSize, decodeRpcJson } from "./readiness-archive.js";
 import { checkSignedComputeLimit, inspectReadiness } from "./readiness-inspect.js";
 
 const rpc = "https://edgenet.solana.com";
@@ -224,6 +224,7 @@ async function simulate({ wire, config }, sample, signal) {
       (units === null || (Number.isSafeInteger(units) && units >= 0)),
   );
   const error = describe(value.err);
+  checkLoadedAccountsDataSize(value, error ? undefined : config);
   if (!error) {
     checkSignedComputeLimit(config, units);
     check(

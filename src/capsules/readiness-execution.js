@@ -9,6 +9,7 @@ import {
 } from "./edgenet-swap.js";
 import {
   checkedTransactionIndex,
+  checkLoadedAccountsDataSize,
   checkResult,
   cloneExecutionRecord,
   decodeRecordJson,
@@ -55,6 +56,7 @@ export function signedBytesFromRecord(record) {
 export function parseReadinessRecord(bytes) {
   const record = decodeRecordJson(bytes);
   const wire = signedBytesFromRecord(record);
+  checkLoadedAccountsDataSize(ownField(record, "meta"));
   // A JSON version label alone cannot select the v1 archive exception.
   checkedTransactionIndex(
     record,
@@ -386,18 +388,19 @@ function replay({ tx, wire }, record, state, execution) {
 
 function inspect(signed, input, source) {
   const { tx, encoded } = signed;
+  // Bind the private snapshot to the signed wire before applying its limits.
+  const transaction = ownField(input, "transaction");
+  check(
+    ownField(input, "version") === tx.version &&
+      denseArray(transaction, 2) &&
+      transaction[1] === "base64" &&
+      transaction[0] === encoded,
+    "Version or signed bytes mismatch.",
+  );
   const record = source === "snapshot" && tx.version === 1
     ? normalizeArchive(input, tx)
     : executionRecord(input, tx);
-  check(
-    record.version === tx.version &&
-      count(record.slot) &&
-      record.slot > 0 &&
-      denseArray(record.transaction, 2) &&
-      record.transaction[1] === "base64" &&
-      record.transaction[0] === encoded,
-    "Slot, version or signed bytes mismatch.",
-  );
+  check(count(record.slot) && record.slot > 0, "Slot mismatch.");
   const { meta } = record;
   check(
     count(meta.fee) &&
@@ -521,6 +524,7 @@ export function matchTransferObservations(record, replay, reference, observed) {
     transferPosition(reference, observed) === index &&
       replay.slot === observed.slot && replay.feeLamports === observed.feeLamports &&
       replay.computeUnitsConsumed === observed.computeUnitsConsumed &&
+      checkLoadedAccountsDataSize(record.meta) === checkLoadedAccountsDataSize(reference.meta) &&
       replay.accountDeltas.length === observed.accountDeltas.length &&
       replay.accountDeltas.every((account, i) => {
         const other = observed.accountDeltas[i];

@@ -180,6 +180,26 @@ test("the native transfer profile bounds compute even when both fields agree", (
   assert.throws(() => summarizeBenchmark(run), /compute/);
 });
 
+test("the profile checks optional loaded bytes without changing the statistics", () => {
+  const run = sample();
+  const [legacy, native] = run.attempts.map((row) => row.record.meta);
+  const expected = summarizeBenchmark(run);
+  Object.setPrototypeOf(native, { loadedAccountsDataSize: 65_537 });
+  assert.deepEqual(summarizeBenchmark(run), expected);
+  legacy.loadedAccountsDataSize = 0xffff_ffff;
+  for (const bytes of [null, 0, 65_536]) {
+    native.loadedAccountsDataSize = bytes;
+    assert.deepEqual(summarizeBenchmark(run), expected);
+  }
+  native.loadedAccountsDataSize = 65_537;
+  assert.throws(() => summarizeBenchmark(run), /loaded account/);
+  native.loadedAccountsDataSize = null;
+  for (const bytes of [undefined, -0, -1, 1.5, "1", 0x1_0000_0000]) {
+    legacy.loadedAccountsDataSize = bytes;
+    assert.throws(() => validateBenchmark(run), /loaded account/);
+  }
+});
+
 test("a missing compute count excludes only that measurement on both routes", () => {
   const run = sample(2);
   const row = run.attempts[0];

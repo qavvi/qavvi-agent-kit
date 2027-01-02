@@ -276,9 +276,22 @@ test("records must match signed bytes, slot, fee, token movements and inner call
 
 test("offline vault records require numeric observations within the signed limits", () => {
   const limit = 512345;
-  const { record, expected } = fixture({ computeLimit: limit });
+  const byteLimit = 2_097_152;
+  const { record, expected } = fixture({
+    computeLimit: limit,
+    mutate: (message) => {
+      const offset = 42 + 15 * 32 + 4;
+      const view = new DataView(message.buffer, message.byteOffset);
+      view.setUint32(offset, byteLimit, true);
+    },
+  });
   const inspect = () => inspectVaultSettlement(record, expected);
   const original = inspect();
+  record.meta.loadedAccountsDataSize = byteLimit;
+  assert.deepEqual(inspect(), original);
+  record.meta.loadedAccountsDataSize++;
+  assert.throws(inspect, /signed byte limit/);
+  delete record.meta.loadedAccountsDataSize;
   record.signature = record.transactionId = expected.signature;
   for (const value of [null, 0, limit]) {
     record.transactionIndex = value;

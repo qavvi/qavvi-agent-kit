@@ -210,7 +210,7 @@ function checkRecord(row, record, before, to, minSlot) {
       (units === null || slotAtLeast(units, 1)),
     "Unexpected finalized wire, execution, fee or balance",
   );
-  checkPilotCompute(row.wireBase64, units);
+  checkPilotCompute(row.wireBase64, units, meta);
   return units;
 }
 
@@ -345,7 +345,7 @@ async function sendMeasured(row, minContextSlot, state, save) {
       slotAtLeast(sim.value.unitsConsumed, 1),
     "Malformed simulation",
   );
-  checkPilotCompute(row.wireBase64, sim.value.unitsConsumed);
+  checkPilotCompute(row.wireBase64, sim.value.unitsConsumed, sim.value);
   const params = [
     row.wireBase64,
     {

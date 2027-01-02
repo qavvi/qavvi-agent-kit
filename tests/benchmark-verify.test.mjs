@@ -199,14 +199,60 @@ test("matching row and metadata cannot overstate a signed native compute limit",
   }
 });
 
-test("benchmark bytes preserve fractional timings but reject ambiguous compute evidence", async () => {
+test("archive and RPC records respect the signed byte limit even without compute usage", async () => {
+  const run = fixture();
+  const [legacy, native] = run.attempts;
+  native.computeUnitsConsumed = null;
+  delete native.record.meta.computeUnitsConsumed;
+  for (const row of [run.funding, legacy])
+    row.record.meta.loadedAccountsDataSize = 65_537;
+  native.record.meta.loadedAccountsDataSize = 65_537;
+  await assert.rejects(verifyBenchmark(run, { rpc: true }), /loaded/i);
+  const bytes = Buffer.from(JSON.stringify(run));
+  assert.throws(
+    () =>
+      extractBenchmarkTransfer(bytes, {
+        expectedSha256: digest(bytes),
+        expectedTransactionId: legacy.transactionId,
+      }),
+    /loaded/i,
+  );
+  native.record.meta.loadedAccountsDataSize = 65_536;
+  run.funding.record.meta.loadedAccountsDataSize = "1";
+  await assert.rejects(verifyBenchmark(run, { rpc: true }), /loaded/i);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+  run.funding.record.meta.loadedAccountsDataSize = null;
+  const server = structuredClone([run.funding, legacy, native]);
+  delete native.record.meta.loadedAccountsDataSize;
+  globalThis.fetch.mock.mockImplementation(async (_, init) => {
+    const { id, jsonrpc, method, params } = JSON.parse(init.body);
+    const result =
+      method === "getGenesisHash"
+        ? run.genesisHash
+        : server.find((row) => row.transactionId === params[0]).record;
+    return Response.json({ id, jsonrpc, result });
+  });
+  const check = () => verifyBenchmark(run, { rpc: true });
+  assert.equal((await check()).rpcFinalizedTransfers, 2);
+  server[2].record.meta.loadedAccountsDataSize = 65_537;
+  await assert.rejects(check(), /loaded/i);
+});
+
+test("benchmark bytes preserve fractional timings but reject ambiguous resource counts", async () => {
   const run = fixture();
   run.attempts[1].signMs = 0.125;
+  run.attempts[1].record.meta.loadedAccountsDataSize = 65_536;
   const json = JSON.stringify(run);
   const bytes = Buffer.from(json);
   assert.deepEqual(await verifyBenchmark(bytes), await verifyBenchmark(run));
   const count = '"computeUnitsConsumed":150';
   for (const input of [
+    Buffer.from(
+      json.replace(
+        '"loadedAccountsDataSize":65536',
+        '"loadedAccountsDataSize":65536.00000000000001',
+      ),
+    ),
     Buffer.from(json.replaceAll(count, count + ".000000000000001")),
     Buffer.from(
       json.replaceAll(count, '"computeUnits\\u0043onsumed":20001,' + count),

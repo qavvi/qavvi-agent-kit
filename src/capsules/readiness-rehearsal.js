@@ -208,7 +208,7 @@ export async function rehearseEdgenetTransfer(options) {
           simulation.value.fee === edgenetFee),
       "The signed test payment failed preflight.",
     );
-    checkEdgenetCompute(wire, simulation.value.unitsConsumed);
+    checkEdgenetCompute(wire, simulation.value.unitsConsumed, simulation.value);
     await pin();
     onStage("sending", transactionId);
     const start = performance.now();

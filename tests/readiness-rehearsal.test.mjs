@@ -276,6 +276,14 @@ test("rehearsal checks the signed compute limit independently before and after s
   assert.equal(count("getTransaction"), 1);
 });
 
+test("rehearsal stops before sending when the simulation exceeds the signed byte budget", async () => {
+  const { count, run } = fixture({
+    editSimulation: (s) => s.replace('"unitsConsumed":150', '$&,"loadedAccountsDataSize":65537'),
+  });
+  await assert.rejects(run(), /signed byte limit/);
+  assert.equal(count("sendTransaction"), 0);
+});
+
 test("ambiguous simulation evidence stops the rehearsal before submission", async () => {
   for (const editSimulation of [
     (s) => s.replace('"err":', '"err":"untrusted provider text",$&'),

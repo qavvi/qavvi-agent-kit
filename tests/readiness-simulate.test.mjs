@@ -190,6 +190,15 @@ test("default three samples record local latency and failed execution without mi
   });
 });
 
+test("a successful simulation must fit the signed byte budget even without a CU count", async () => {
+  const reply = success(null);
+  reply.value.loadedAccountsDataSize = 65_537;
+  respond((method) => method === "getGenesisHash" ? edgenetGenesis : reply);
+  await assert.rejects(benchmarkEdgenet(native, { samples: 1 }), /signed byte limit/);
+  reply.value.loadedAccountsDataSize--;
+  assert.equal((await benchmarkEdgenet(native, { samples: 1 })).succeeded, 1);
+});
+
 test("simulation stops at the first success above the signed compute limit", async () => {
   const progress = [];
   const input = Uint8Array.from(native);

@@ -115,7 +115,8 @@ export interface EdgenetSwapPairReport extends EdgenetSwapSettlement<false> {
 }
 
 /** Compare two getTransaction results against one approved signed swap offline.
- * Throws on conflicting positions, compute usage or absolute SOL or SPL balances.
+ * Throws on conflicting positions, compute usage, loaded account data sizes
+ * or absolute SOL or SPL balances.
  * Agreement cannot establish finality or the independence of the data sources. */
 export function verifyEdgenetSwapPair(
   record: unknown,

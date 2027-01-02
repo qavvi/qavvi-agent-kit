@@ -53,8 +53,7 @@ function inspect(record, { result, wire }, finalized) {
       balances(meta.preBalances) &&
       balances(meta.postBalances),
   );
-  if (Object.hasOwn(meta, "computeUnitsConsumed"))
-    checkEdgenetCompute(wire, meta.computeUnitsConsumed);
+  checkEdgenetCompute(wire, Object.hasOwn(meta, "computeUnitsConsumed") ? meta.computeUnitsConsumed : null, meta);
   if (Object.hasOwn(meta, "status"))
     check(ownField(meta.status, "Ok") === null && Object.keys(meta.status).length === 1);
   if (meta.loadedAddresses != null) {

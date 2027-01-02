@@ -5,6 +5,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { blake3 } from "@noble/hashes/blake3.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { inspectTypedTransaction, SIMD_0759 } from "./typed-signers.js";
+import { checkLoadedAccountsDataSize } from "./readiness-archive.js";
 
 const domain = new TextEncoder().encode("solana-tx-message-v1");
 const v2Header = 42;
@@ -360,20 +361,24 @@ export function checkSignedComputeLimit(config, units) {
 }
 
 // Only after the transfer or swap inspector has verified the exact v2 wire.
-// Both fixed profiles sign mask 12, so the CU word follows the account keys.
-// Read it from that same copy without changing the measured guest or
-// repeating signature verification.
-export function checkEdgenetCompute(wire, units) {
-  if (units === null) return;
-  check(
-    Number.isSafeInteger(units) && units >= 0 && !Object.is(units, -0),
-    "Invalid reported compute usage.",
-  );
+// Both profiles sign mask 12. Read the two words after the account keys
+// from that verified copy, even if the provider omitted one measurement.
+export function checkEdgenetCompute(wire, units, meta) {
   const view = new DataView(wire.buffer, wire.byteOffset, wire.byteLength);
   const mask = view.getUint32(4, true);
   check(wire[0] === 0x82 && mask === 12, "Unexpected Edgenet compute profile.");
-  const computeUnitLimit = view.getUint32(v2Header + wire[41] * 32, true);
-  checkSignedComputeLimit({ mask, computeUnitLimit }, units);
+  const offset = v2Header + wire[41] * 32;
+  if (units !== null) {
+    check(
+      Number.isSafeInteger(units) && units >= 0 && !Object.is(units, -0),
+      "Invalid reported compute usage.",
+    );
+    checkSignedComputeLimit({ mask, computeUnitLimit: view.getUint32(offset, true) }, units);
+  }
+  return checkLoadedAccountsDataSize(meta, {
+    mask,
+    loadedAccountsDataSizeLimit: view.getUint32(offset + 4, true),
+  });
 }
 
 // Internal, isolated to the SIMD-0772 size rehearsal under SIMD-0742.

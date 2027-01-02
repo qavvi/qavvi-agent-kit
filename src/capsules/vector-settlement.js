@@ -129,6 +129,7 @@ function prepare(expected) {
     trade.accounts;
   return {
     report,
+    config,
     keys,
     source,
     poolAuthority,
@@ -148,8 +149,11 @@ function inspectRecord(input, path) {
     throw Object.assign(Error("No devnet swap record found."), {
       code: "QAVVI_NOT_FINALIZED",
     });
-  const { report, encoded, fee } = path;
-  const record = executionRecord(input, report);
+  const { report, encoded, fee, config } = path;
+  const record = executionRecord(input, {
+    transactionId: report.transactionId,
+    config,
+  });
   const slot = unsigned(record.slot);
   check(
     slot > 0n &&

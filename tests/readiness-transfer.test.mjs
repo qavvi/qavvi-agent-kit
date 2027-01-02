@@ -71,6 +71,8 @@ test("two SOL observations must replay the same pinned order and absolute balanc
       r => { r.transactionIndex = null; },
       r => { delete r.meta.computeUnitsConsumed; },
       r => { r.meta.computeUnitsConsumed++; },
+      r => { r.meta.loadedAccountsDataSize++; },
+      r => { delete r.meta.loadedAccountsDataSize; },
       r => { r.meta.preBalances[0]++; r.meta.postBalances[0]++; },
       r => { r.meta.preBalances[1]++; r.meta.postBalances[1]++; },
     ]) {
@@ -83,13 +85,15 @@ test("two SOL observations must replay the same pinned order and absolute balanc
   }
 });
 
-test("two unknown positions or compute counts agree but zero is a reported value", () => {
+test("unknown positions, compute counts and byte counts agree but zero is a reported value", () => {
   const first = structuredClone(classic.record);
   delete first.transactionIndex;
   delete first.meta.computeUnitsConsumed;
+  delete first.meta.loadedAccountsDataSize;
   const next = structuredClone(first);
   next.transactionIndex = null;
   next.meta.computeUnitsConsumed = null;
+  next.meta.loadedAccountsDataSize = null;
   const pair = () => verifyReadinessTransferPair(wire, first, next, budget);
   assert.equal(pair().transactionIndex, null);
   assert.equal(pair().computeUnitsConsumed, null);
@@ -99,6 +103,9 @@ test("two unknown positions or compute counts agree but zero is a reported value
   next.meta.computeUnitsConsumed = 0;
   assert.throws(pair, /disagree/);
   first.meta.computeUnitsConsumed = 0;
+  next.meta.loadedAccountsDataSize = 0;
+  assert.throws(pair, /disagree/);
+  first.meta.loadedAccountsDataSize = 0;
   assert.equal(pair().transactionIndex, 0);
   assert.equal(pair().computeUnitsConsumed, 0);
 });

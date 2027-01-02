@@ -321,8 +321,9 @@ function observation(record, { swap, wire }, finalized) {
       meta.returnData == null &&
       meta.fee === fee,
   );
-  if (Object.hasOwn(meta, "computeUnitsConsumed"))
-    checkEdgenetCompute(wire, meta.computeUnitsConsumed);
+  const loadedAccountsDataSize = checkEdgenetCompute(
+    wire, Object.hasOwn(meta, "computeUnitsConsumed") ? meta.computeUnitsConsumed : null, meta,
+  );
   if (Object.hasOwn(meta, "status"))
     check(ownField(meta.status, "Ok") === null && Object.keys(meta.status).length === 1);
   if (meta.loadedAddresses != null) {
@@ -366,6 +367,7 @@ function observation(record, { swap, wire }, finalized) {
   return {
     report,
     transactionIndex: transactionIndex ?? null,
+    loadedAccountsDataSize,
     computeUnitsConsumed: meta.computeUnitsConsumed ?? null,
     balances: [...pre, ...post, from, to, remaining, received],
   };
@@ -384,6 +386,7 @@ export function verifyEdgenetSwapPair(record, reference, expected) {
     first.report.slot === second.report.slot &&
       first.transactionIndex === second.transactionIndex &&
       first.computeUnitsConsumed === second.computeUnitsConsumed &&
+      first.loadedAccountsDataSize === second.loadedAccountsDataSize &&
       first.balances.every((value, i) => value === second.balances[i]),
     "Edgenet swap observations disagree.",
   );

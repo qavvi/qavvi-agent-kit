@@ -6,6 +6,7 @@ const stages = ["processed", "confirmed", "finalized"];
 const timeoutMs = 60_000;
 // Fixed in the v1 benchmark profile. Only verifyBenchmark checks the wire.
 const nativeTransferComputeLimit = 20_000;
+const nativeTransferLoadedDataLimit = 65_536;
 const elapsed = ["acceptMs", "processedMs", "confirmedMs", "finalizedMs"];
 const sizes = {
   ed25519: { wireBytes: 215, messageBytes: 150, signatureBytes: 64 },
@@ -140,6 +141,16 @@ function validateAttempt(a, ids) {
     "record",
   );
   check(count(a.feeLamports) && a.feeLamports === meta.fee, "fee");
+  if (Object.hasOwn(meta, "loadedAccountsDataSize")) {
+    const bytes = meta.loadedAccountsDataSize;
+    const limit =
+      a.scheme === "mlDsa44" ? nativeTransferLoadedDataLimit : 0xffff_ffff;
+    check(
+      bytes === null ||
+        (count(bytes) && !Object.is(bytes, -0) && bytes <= limit),
+      "loaded account data size",
+    );
+  }
   const units = Object.hasOwn(meta, "computeUnitsConsumed")
     ? meta.computeUnitsConsumed
     : null;

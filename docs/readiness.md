@@ -36,7 +36,7 @@ Save the base64 `getTransaction` result without the JSON-RPC envelope. Files may
 
 The reader checks the original spelling of numbers in these fields at every depth. Use unsigned safe integers without fractions or exponents.
 
-* Transaction fields include `slot`, `transactionIndex`, `version`, `fee` and `computeUnitsConsumed`.
+* Transaction fields include `slot`, `transactionIndex`, `version`, `fee`, `computeUnitsConsumed` and `loadedAccountsDataSize`.
 * Balance fields include `accountIndex`, `decimals` and entries in `preBalances` and `postBalances`. SPL display amounts can be fractional.
 * Inner instruction fields include `index`, `programIdIndex`, `stackHeight` and numeric entries in `accounts`. A fractional account index can otherwise round to a valid account number during parsing.
 
@@ -48,7 +48,11 @@ The record itself must supply `version`, `slot`, the base64 `transaction` pair a
 
 In this checkout, replay rejects a second field named `meta.error`, even if its value is null. For example, a record with `"err": null` and `"error": "AccountInUse"` cannot pass as a successful payment. A consistent failure in `meta.err` still produces a failed execution report. Wire-only inspection skips execution metadata.
 
-Replay also checks a successful v1 or v2 record against any explicit signed compute limit. For example, the [Edgenet transfer](../benchmarks/readiness-transfer.json) signs a limit of 20,000 compute units and reports 150. Changing only the reported count to 20,001 makes replay fail, even if the balances match. A count equal to the limit passes this check. A missing count stays unknown. Capsules 0.38.0 predates these two checks.
+Replay also checks a successful v1 or v2 record against any explicit signed compute limit. For example, the [Edgenet transfer](../benchmarks/readiness-transfer.json) signs a limit of 20,000 compute units and reports 150. Changing only the reported count to 20,001 makes replay fail, even if the balances match. A count equal to the limit passes this check. A missing count stays unknown. Capsules 0.38.0 predates these checks.
+
+This checkout also checks `meta.loadedAccountsDataSize` independently of compute. The same transfer reports 149 bytes against a signed limit of 65,536. Reporting 65,537 bytes for a successful transfer fails replay even if the provider omits compute usage. Supply an unquoted integer from 0 to 4,294,967,295 bytes, including in v1 archives. Omit the field or use `null` for an unknown count.
+
+The reader uses the [signed configuration mask](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md#transactionconfigmask) to distinguish a zero byte limit from an omitted limit. It checks the ceiling only on success, when the v1 or v2 message explicitly sets it. It checks number formats even on failures and never infers a network default. The byte count comes from the provider.
 
 These checks also apply to [transfer fee ceilings](#check-a-sol-transfer-against-a-fee-ceiling). JavaScript properties inherited from a prototype cannot fill missing fields. Approving a file digest identifies the bytes you chose. It cannot supply missing evidence or authenticate a reported slot.
 
@@ -280,7 +284,7 @@ const match = verifyReadinessTransferPair(
 console.log(match.solReferenceMatched, match.slot, match.transactionIndex);
 ```
 
-Both records must describe one successful direct SOL transfer with the same signature bytes, slot, transaction position, fee, reported compute and every account's starting and ending lamport balances. Use numeric fields for this comparison, even for v1 archives. An omitted or null position or compute count matches another unknown value. Zero is a known value. Differences in provider logs do not affect the result.
+Both records must describe one successful direct SOL transfer with the same signature bytes, slot, transaction position, fee, reported compute, loaded account data size and every account's starting and ending lamport balances. Use numeric fields for this comparison, even for v1 archives. An omitted or null position, compute count or byte count matches another unknown value. Zero is a known value. Differences in provider logs do not affect the result.
 
 The function throws on disagreement and makes no network calls. Matching copies of one file also pass. The result leaves `independentSourcesVerified` and `rpcFinalized` false. For a block and signature status check on archived mainnet payments, use the [public payment verifier](mainnet-payments.md#check-a-completed-public-transfer).
 
@@ -353,7 +357,7 @@ npx --no-install qavvi-readiness transfer.json --simulate 5
 
 The SDK verifies the original transaction locally and removes transaction signatures from a copy before [simulation](https://solana.com/docs/rpc/http/simulatetransaction). The public Edgenet endpoint sees account keys, instruction data and any signatures embedded in instructions. The RPC replaces the blockhash and skips signature checks. This measures client round trips and reported compute units against current Edgenet state. Programs, accounts and balances from other networks may be absent. Historical transactions can fail on current balances. Failed trials are counted and excluded from latency and compute percentiles. There is no settlement or finality measurement in simulation.
 
-A conflicting network ID or simulation result stops the entire benchmark. For example, a reply containing both `"err":"AccountNotFound"` and `"err":null` cannot count as a success. This checkout also stops when a successful simulation reports usage above the original signed v2 compute limit, even after earlier samples passed. The readiness and quantum CLIs exit 2 without printing a partial report. A single, well-formed execution failure still counts as a failed trial.
+A conflicting network ID or simulation result stops the entire benchmark. For example, a reply containing both `"err":"AccountNotFound"` and `"err":null` cannot count as a success. This checkout also stops when a successful simulation reports usage above either the signed compute limit or the signed account data limit, even after earlier samples passed. The readiness and quantum CLIs exit 2 without printing a partial report. A single, well-formed execution failure still counts as a failed trial.
 
 The benchmark checks the original JSON for duplicate keys, including escaped names, within 4 KiB for network identity and 64 KiB for simulation. Both allow up to 32 levels. Numeric `slot`, `unitsConsumed`, `fee`, `Custom` and numeric entries in `InstructionError` must be unsigned safe integers written without fractions or exponents. The Edgenet rehearsal and devnet payment command also check simulation replies before submission. These checks cannot establish whether the provider reported the true result.
 

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import bs58 from "bs58";
+import { checkLoadedAccountsDataSize } from "../src/capsules/readiness-archive.js";
 import {
   fetchReadinessExecution,
   lookupEdgenetExecution,
@@ -280,6 +281,58 @@ test("reported success respects the signed compute limit on v1 and v2 records", 
   }
 });
 
+test("the signed account data budget applies independently of compute usage", () => {
+  for (const [source, limit] of [
+    [payment.record, 65_536],
+    [swap.record, 1_048_576],
+    [archived, 67_108_864],
+  ]) {
+    const record = structuredClone(source);
+    delete record.meta.computeUnitsConsumed;
+    delete record.meta.loadedAccountsDataSize;
+    const expected = offline(record);
+    for (const size of [null, 0, limit]) {
+      record.meta.loadedAccountsDataSize = size;
+      assert.deepEqual(offline(record), expected);
+    }
+    record.meta.loadedAccountsDataSize = limit + 1;
+    assert.throws(() => offline(record), /signed byte limit/);
+    record.meta.loadedAccountsDataSize = "1";
+    assert.throws(() => offline(record), /loaded account data size/);
+  }
+  const meta = { loadedAccountsDataSize: 1 };
+  const config = { mask: 8, loadedAccountsDataSizeLimit: 0 };
+  assert.throws(() => checkLoadedAccountsDataSize(meta, config), /signed byte limit/);
+  assert.equal(checkLoadedAccountsDataSize(meta, { ...config, mask: 4 }), 1);
+});
+
+test("account data size must be a plain unsigned byte count in objects and raw records", () => {
+  const record = structuredClone(payment.migration);
+  for (const size of [-0, -1, 0.5, 2 ** 32, undefined, "1", false, {}, []]) {
+    record.meta.loadedAccountsDataSize = size;
+    assert.throws(() => offline(record), /loaded account data size/);
+  }
+  let called = false;
+  for (const descriptor of [
+    { value: 1, enumerable: false },
+    { get() { called = true; return 1; }, enumerable: true },
+  ]) {
+    Object.defineProperty(record.meta, "loadedAccountsDataSize", { ...descriptor, configurable: true });
+    assert.throws(() => offline(record), /metadata/);
+  }
+  assert.equal(called, false);
+  const snapshot = structuredClone(payment.record);
+  snapshot.meta.loadedAccountsDataSize = 65_536;
+  const json = JSON.stringify(snapshot);
+  const field = '"loadedAccountsDataSize":65536';
+  const parse = (text) => parseReadinessRecord(Buffer.from(json.replace(field, text)));
+  assert.equal(parse(field).record.meta.loadedAccountsDataSize, 65_536);
+  for (const invalid of [
+    field + ".00000000000001", field + "e0", '"loadedAccountsDataSize":-0',
+    '"loadedAccountsDataSiz\\u0065":65537,' + field,
+  ]) assert.throws(() => parse(invalid));
+});
+
 test("archived v1 decimals match numeric snapshots without asserting Vector execution", () => {
   const record = structuredClone(archived);
   const report = offline(record);
@@ -510,6 +563,7 @@ test("a v2 transfer includes its signed priority fee in the payer debit", () => 
       // The signed mask declares only a priority fee. The absent limit
       // decodes to zero but does not impose a zero-unit budget.
       computeUnitsConsumed: 150,
+      loadedAccountsDataSize: 149,
       preBalances: [2_000_000, 0, 1],
       postBalances: [994_963, 1_000_000, 1],
     },
@@ -565,6 +619,7 @@ test("a failed execution charges only a fee and never reports successful transfe
     status: { Err: err },
     postBalances: [1995000, 0, 1],
     computeUnitsConsumed: 20_001,
+    loadedAccountsDataSize: 65_537,
   });
   const result = offline(record);
   assert.equal(result.execution, "failed");
@@ -676,6 +731,10 @@ test("live lookup only sends the locally verified ID after pinning and matches t
   response.meta.computeUnitsConsumed = 20_001;
   await assert.rejects(fetchReadinessExecution(valid), /signed compute limit/);
   await assert.rejects(lookupEdgenetExecution(payment.transactionId), /signed compute limit/);
+  delete response.meta.computeUnitsConsumed;
+  response.meta.loadedAccountsDataSize = 65_537;
+  await assert.rejects(fetchReadinessExecution(valid), /signed byte limit/);
+  await assert.rejects(lookupEdgenetExecution(payment.transactionId), /signed byte limit/);
 });
 
 test("unsigned wires, endpoint overrides and cancellation fail closed", async () => {

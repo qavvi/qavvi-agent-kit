@@ -149,6 +149,14 @@ test("requires a successful, unexpired v1 Vector transaction with an intact paye
     assert.throws(() => inspect(record));
 });
 
+test("Vector compute checks the signed byte limit independently of the logs", () => {
+  const record = structuredClone(initial);
+  record.meta.loadedAccountsDataSize = 64 * 1024 * 1024;
+  assert.deepEqual(inspect(record), inspect(initial));
+  record.meta.loadedAccountsDataSize++;
+  assert.throws(() => inspect(record), /signed byte limit/);
+});
+
 test("rejects reported totals that disagree with the logs or exceed the signed budget", () => {
   for (const computeUnitsConsumed of [
     undefined,

@@ -51,6 +51,7 @@ function inspect(value) {
   const cap = amount(maxFeeLamports);
   const wire = copyBytes(signedTransaction, wireLength);
   const view = new DataView(wire.buffer);
+  const mask = view.getUint32(4, true);
   const units = view.getUint32(config, true);
   const loadedBytes = view.getUint32(config + 4, true);
   check(
@@ -58,7 +59,7 @@ function inspect(value) {
       wire[1] === 1 &&
       wire[2] === 0 &&
       wire[3] === 7 &&
-      view.getUint32(4, true) === 12 && // No priority fee or extra parameters
+      mask === 12 && // No priority fee or extra parameters
       wire[40] === 1 &&
       wire[41] === 15 &&
       units > 0 &&
@@ -143,11 +144,16 @@ function inspect(value) {
   );
   const path = {
     keys,
+    config: {
+      mask,
+      computeUnitLimit: units,
+      loadedAccountsDataSizeLimit: loadedBytes,
+    },
     raydium: cpi.program,
     data: cpi.data,
     accounts: cpi.accounts.map((key) => key.address),
   };
-  return { terms, path, wire, cap, computeUnitLimit: units };
+  return { terms, path, wire, cap };
 }
 
 // Local signatures alone give no evidence of execution or finality.
@@ -155,7 +161,7 @@ export function inspectVaultTransaction(expected) {
   return Object.freeze(inspect(expected).terms);
 }
 
-function settle(record, { terms, path, wire, cap, computeUnitLimit }, finalized) {
+function settle(record, { terms, path, wire, cap }, finalized) {
   if (record === null) {
     const error = Error("No finalized vault transaction found.");
     error.code = "QAVVI_NOT_FINALIZED";
@@ -166,7 +172,7 @@ function settle(record, { terms, path, wire, cap, computeUnitLimit }, finalized)
     wire,
     firstSlot: terms.reviewSlot,
     lastSlot: terms.validUntilSlot,
-    computeUnitLimit,
+    config: path.config,
     feeCap: cap,
   });
   const amountOut = checkRaydiumBalances(

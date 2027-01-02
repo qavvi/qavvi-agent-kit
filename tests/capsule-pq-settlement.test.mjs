@@ -486,12 +486,25 @@ test("V1 settlement binds the RPC identity and position to a single result", asy
   assert.equal(calls.length, 2 * (4 + invalid.length));
 });
 
-test("V1 compute checks use the signed limit, including a nondefault limit", async () => {
+test("V1 swaps enforce separate signed limits for compute and loaded account bytes", async () => {
   const limit = 432100;
+  const byteLimit = 1_234_567;
   const { options, meta } = fixture({
-    mutate: ({ configValues }) => configValues.writeUInt32LE(limit, 0),
+    mutate: ({ configValues }) => {
+      configValues.writeUInt32LE(limit, 0);
+      configValues.writeUInt32LE(byteLimit, 4);
+    },
   });
   const baseline = await verify(options);
+  for (const size of [null, 0, byteLimit]) {
+    meta.loadedAccountsDataSize = size;
+    assert.deepEqual(await verify(options), baseline);
+  }
+  for (const size of [byteLimit + 1, String(byteLimit)]) {
+    meta.loadedAccountsDataSize = size;
+    await assert.rejects(verify(options), /account data/);
+  }
+  delete meta.loadedAccountsDataSize;
   for (const units of [null, 0, 1, limit]) {
     meta.computeUnitsConsumed = units;
     assert.deepEqual(await verify(options), baseline);

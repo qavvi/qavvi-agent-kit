@@ -4,6 +4,7 @@ const integerFields = new Set([
   "transactionIndex",
   "fee",
   "computeUnitsConsumed",
+  "loadedAccountsDataSize",
   "accountIndex",
   "decimals",
   "index",
@@ -14,7 +15,7 @@ const integerArrays = new Set(["preBalances", "postBalances", "accounts"]);
 const transactionNumbers = { fields: integerFields, arrays: integerArrays };
 // The benchmark also reports instruction failures. Preflight checks the fee.
 const simulationNumbers = {
-  fields: new Set(["slot", "unitsConsumed", "fee", "Custom"]),
+  fields: new Set(["slot", "unitsConsumed", "loadedAccountsDataSize", "fee", "Custom"]),
   arrays: new Set(["InstructionError"]),
 };
 const vectorIntegers = new Set(["minimumLeaf", "slot", "space"]);
@@ -124,7 +125,6 @@ const benchmarkIntegers = new Set([
   ...integerFields,
   "blockTime",
   "costUnits",
-  "loadedAccountsDataSize",
   "pairs",
   "pair",
   "order",
@@ -243,10 +243,28 @@ export function checkedTransactionIndex(record, allowDecimal) {
   return exact(value);
 }
 
+// This RPC field counts bytes, independently of compute units. Solana Kit
+// exposes a number even in archives that store bigint fields as strings.
+export function checkLoadedAccountsDataSize(meta, config) {
+  if (meta == null || !Object.hasOwn(meta, "loadedAccountsDataSize")) return null;
+  const bytes = meta.loadedAccountsDataSize;
+  if (bytes === null) return null;
+  if (!Number.isInteger(bytes) || bytes < 0 || bytes > 0xffff_ffff || Object.is(bytes, -0))
+    throw Error("Invalid loaded account data size.");
+  // The mask distinguishes an explicit zero from an omitted request.
+  if ((config?.mask & 8) && bytes > config.loadedAccountsDataSizeLimit)
+    throw Error("Reported loaded account data exceeds the signed byte limit.");
+  return bytes;
+}
+
 // Solana reports execution in meta.err. An additional error field is
-// ambiguous even when its value is null. Never echo provider diagnostics.
-function rejectExtraError(meta) {
-  if (meta != null && Object.hasOwn(meta, "error"))
+// ambiguous even when its value is null. A supplied byte count must
+// survive cloning as plain data. Never echo provider diagnostics.
+function checkMetaFields(meta) {
+  if (meta == null) return;
+  const size = Object.getOwnPropertyDescriptor(meta, "loadedAccountsDataSize");
+  if (Object.hasOwn(meta, "error") ||
+      (size && (!size.enumerable || !Object.hasOwn(size, "value"))))
     throw Error("Invalid transaction metadata.");
 }
 
@@ -254,7 +272,7 @@ export function cloneExecutionRecord(input) {
   // structuredClone drops non-enumerable fields. Check a supplied data
   // property before cloning, without calling a metadata getter twice.
   if (input != null)
-    rejectExtraError(Object.getOwnPropertyDescriptor(input, "meta")?.value);
+    checkMetaFields(Object.getOwnPropertyDescriptor(input, "meta")?.value);
   return structuredClone(input);
 }
 
@@ -273,8 +291,12 @@ export function executionRecord(input, tx, allowDecimalIndex) {
   const { meta } = record;
   if (!meta || typeof meta !== "object" || Array.isArray(meta))
     throw Error("Invalid transaction archive.");
-  rejectExtraError(meta);
+  checkMetaFields(meta);
   record.meta = { __proto__: null, ...meta };
+  checkLoadedAccountsDataSize(
+    record.meta,
+    record.meta.err === null ? ownField(tx, "config") : undefined,
+  );
   return record;
 }
 
